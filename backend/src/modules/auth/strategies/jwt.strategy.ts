@@ -9,6 +9,7 @@ export interface JwtPayload {
   sub: string;
   username: string;
   role: string;
+  roles?: string[];
 }
 
 @Injectable()
@@ -34,6 +35,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         username: true,
         fullName: true,
         role: true,
+        roles: true,
         isActive: true,
         doctorProfile: { select: { id: true } },
       },
@@ -43,11 +45,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('Tài khoản không tồn tại hoặc đã bị khóa');
     }
 
+    const roles = user.roles?.length ? user.roles : [user.role];
+
     return {
       id: user.id,
       username: user.username,
       fullName: user.fullName,
       role: user.role,
+      roles,
       doctorId: user.doctorProfile?.id ?? null,
     };
   }

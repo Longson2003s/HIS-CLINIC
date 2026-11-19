@@ -5,16 +5,23 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Activity,
-  BarChart3,
   ClipboardList,
   FlaskConical,
+  LayoutDashboard,
   LogOut,
+  Pill,
   Receipt,
   Settings,
   ShieldCheck,
   Stethoscope,
 } from 'lucide-react';
-import { ROLE_LABELS, useAuthStore } from '@/store/auth.store';
+import {
+  getUserRoles,
+  hasAnyRole,
+  ROLE_BADGE_CLASSES,
+  ROLE_LABELS,
+  useAuthStore,
+} from '@/store/auth.store';
 import { UserRole } from '@/types/his.types';
 
 interface NavItem {
@@ -25,6 +32,12 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
+  {
+    href: '/reports',
+    label: 'Dashboard & Báo cáo',
+    roles: ['ADMIN', 'CASHIER', 'DOCTOR'],
+    icon: LayoutDashboard,
+  },
   {
     href: '/reception',
     label: 'Tiếp nhận & Hàng đợi',
@@ -45,21 +58,21 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: '/cashier',
-    label: 'Thu ngân & Nhà thuốc',
+    label: 'Thu ngân / Viện phí',
     roles: ['CASHIER', 'ADMIN'],
     icon: Receipt,
+  },
+  {
+    href: '/pharmacy',
+    label: 'Nhà thuốc & Bán lẻ',
+    roles: ['CASHIER', 'DOCTOR', 'ADMIN'],
+    icon: Pill,
   },
   {
     href: '/admin',
     label: 'Quản trị & Danh mục',
     roles: ['ADMIN'],
     icon: Settings,
-  },
-  {
-    href: '/reports',
-    label: 'Báo cáo & Liên thông BYT',
-    roles: ['ADMIN', 'CASHIER'],
-    icon: BarChart3,
   },
 ];
 
@@ -94,8 +107,9 @@ export function AppShell({ title, allowedRoles, children }: AppShellProps) {
     );
   }
 
-  const isAuthorized = !allowedRoles || allowedRoles.includes(user.role);
-  const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(user.role));
+  const userRoles = getUserRoles(user);
+  const isAuthorized = !allowedRoles || hasAnyRole(user, allowedRoles);
+  const visibleNav = NAV_ITEMS.filter((item) => hasAnyRole(user, item.roles));
 
   return (
     <div className="flex min-h-screen bg-slate-50">
@@ -135,9 +149,16 @@ export function AppShell({ title, allowedRoles, children }: AppShellProps) {
         <div className="border-t border-slate-200 p-4">
           <div className="mb-3 rounded-lg bg-slate-50 p-3">
             <div className="text-xs font-semibold text-slate-900">{user.fullName}</div>
-            <div className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-teal-700">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              {ROLE_LABELS[user.role]}
+            <div className="mt-1.5 flex flex-wrap items-center gap-1">
+              {userRoles.map((r) => (
+                <span
+                  key={r}
+                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${ROLE_BADGE_CLASSES[r]}`}
+                >
+                  <ShieldCheck className="h-3 w-3" />
+                  {ROLE_LABELS[r]}
+                </span>
+              ))}
             </div>
           </div>
           <button
@@ -170,8 +191,8 @@ export function AppShell({ title, allowedRoles, children }: AppShellProps) {
             <div className="mx-auto max-w-lg rounded-xl border border-rose-200 bg-rose-50 p-6 text-center">
               <h2 className="text-base font-bold text-rose-800">Không có quyền truy cập (RBAC)</h2>
               <p className="mt-2 text-sm text-rose-700">
-                Vai trò <strong>{ROLE_LABELS[user.role]}</strong> không được phép truy cập phân hệ
-                này.
+                Vai trò <strong>{userRoles.map((r) => ROLE_LABELS[r]).join(', ')}</strong> không
+                được phép truy cập phân hệ này.
               </p>
             </div>
           )}

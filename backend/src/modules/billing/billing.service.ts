@@ -21,6 +21,7 @@ import { formatDateCompact, getLocalDateOnly } from '../../common/utils/date.uti
 import {
   ApproveVoidInvoiceDto,
   CreateInvoiceDto,
+  CreateRetailSaleDto,
   RequestVoidInvoiceDto,
   VietQrWebhookDto,
 } from './dto/billing.dto';
@@ -240,6 +241,10 @@ export class BillingService {
           invoiceCode,
           visitId: visit.id,
           patientId: visit.patientId,
+          customerName: visit.patient.fullName,
+          customerPhone: visit.patient.phone,
+          isRetailPharmacy: false,
+          notes: dto.notes?.trim() || null,
           cashierId,
           invoiceType: dto.invoiceType,
           paymentMethod: dto.paymentMethod,
@@ -259,11 +264,12 @@ export class BillingService {
           items: true,
           patient: { select: { id: true, patientCode: true, fullName: true, phone: true } },
           visit: { select: { id: true, visitCode: true, status: true } },
+          cashier: { select: { id: true, fullName: true, username: true } },
         },
       });
 
       if (isInstantPaid) {
-        await this.applyPaidEffectsTx(tx, created.id, visit.id);
+        await this.applyPaidEffectsTx(tx, created.id, visit.id, false);
       }
 
       return created;
@@ -291,11 +297,13 @@ export class BillingService {
    * Áp dụng hiệu lực tài chính khi phiếu thu chuyển sang PAID:
    * 1. Cập nhật is_paid = true trên toàn bộ service_orders & prescriptions thuộc phiếu thu
    * 2. Nếu có công khám (EXAMINATION): bật visit.isExamPaid = true và tự đẩy WAITING_PAYMENT_EXAM -> WAITING_FOR_DOCTOR
+   * 3. Nếu là đơn bán lẻ nhà thuốc (isRetailPharmacy): tự động trừ tồn kho thuốc
    */
   private async applyPaidEffectsTx(
     tx: Prisma.TransactionClient,
     invoiceId: string,
-    visitId: string,
+    visitId: string | null,
+    isRetailPharmacy: boolean,
   ) {
     const now = new Date();
     const items = await tx.invoiceItem.findMany({ where: { invoiceId } });
@@ -321,8 +329,20 @@ export class BillingService {
       });
     }
 
+    if (isRetailPharmacy) {
+      for (const item of items) {
+        if (item.medicineId) {
+          const qty = Math.ceil(Number(item.quantity));
+          await tx.medicine.update({
+            where: { id: item.medicineId },
+            data: { stockQuantity: { decrement: qty } },
+          });
+        }
+      }
+    }
+
     const hasExamination = items.some((i) => i.itemType === InvoiceItemType.EXAMINATION);
-    if (hasExamination) {
+    if (hasExamination && visitId) {
       const visit = await tx.visit.findUnique({ where: { id: visitId } });
       if (visit) {
         await tx.visit.update({
@@ -421,7 +441,7 @@ export class BillingService {
         include: { items: true },
       });
 
-      await this.applyPaidEffectsTx(tx, inv.id, inv.visitId);
+      await this.applyPaidEffectsTx(tx, inv.id, inv.visitId, inv.isRetailPharmacy);
       return inv;
     });
 
@@ -557,6 +577,18 @@ export class BillingService {
         });
       }
 
+      // Hoàn tồn kho nếu hủy hóa đơn bán lẻ nhà thuốc
+      if (invoice.isRetailPharmacy) {
+        for (const item of invoice.items) {
+          if (item.medicineId) {
+            await tx.medicine.update({
+              where: { id: item.medicineId },
+              data: { stockQuantity: { increment: Math.ceil(Number(item.quantity)) } },
+            });
+          }
+        }
+      }
+
       return tx.invoice.update({
         where: { id: invoiceId },
         data: {
@@ -580,20 +612,257 @@ export class BillingService {
     return voided;
   }
 
+  /**
+   * Tổng hợp doanh thu Thu ngân theo Ngày, Tháng, Năm (múi giờ Việt Nam UTC+7)
+   */
+  async getCashierSummary(dateStr?: string) {
+    const now = new Date();
+    const vnOffsetMs = 7 * 3600 * 1000;
+    const refVn = dateStr
+      ? new Date(`${dateStr.slice(0, 10)}T00:00:00+07:00`)
+      : new Date(now.getTime() + vnOffsetMs);
+
+    const year = dateStr ? Number(dateStr.slice(0, 4)) : refVn.getUTCFullYear();
+    const month = dateStr ? Number(dateStr.slice(5, 7)) : refVn.getUTCMonth() + 1;
+    const day = dateStr ? Number(dateStr.slice(8, 10)) : refVn.getUTCDate();
+
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const dayStart = new Date(`${year}-${pad(month)}-${pad(day)}T00:00:00+07:00`);
+    const dayEnd = new Date(dayStart.getTime() + 86400 * 1000);
+
+    const monthStart = new Date(`${year}-${pad(month)}-01T00:00:00+07:00`);
+    const nextMonthYear = month === 12 ? year + 1 : year;
+    const nextMonth = month === 12 ? 1 : month + 1;
+    const monthEnd = new Date(`${nextMonthYear}-${pad(nextMonth)}-01T00:00:00+07:00`);
+
+    const yearStart = new Date(`${year}-01-01T00:00:00+07:00`);
+    const yearEnd = new Date(`${year + 1}-01-01T00:00:00+07:00`);
+
+    const [yearPaidInvoices, pendingVietQrCount, voidPendingCount] = await Promise.all([
+      this.prisma.invoice.findMany({
+        where: {
+          status: InvoiceStatus.PAID,
+          paidAt: { gte: yearStart, lt: yearEnd },
+        },
+        select: {
+          totalAmount: true,
+          paymentMethod: true,
+          isRetailPharmacy: true,
+          invoiceType: true,
+          paidAt: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.invoice.count({
+        where: { status: InvoiceStatus.PENDING, paymentMethod: PaymentMethod.VIETQR },
+      }),
+      this.prisma.invoice.count({
+        where: { status: InvoiceStatus.VOID_PENDING_APPROVAL },
+      }),
+    ]);
+
+    const emptyBucket = () => ({
+      totalAmount: 0,
+      invoiceCount: 0,
+      cashAmount: 0,
+      vietqrAmount: 0,
+      otherAmount: 0,
+      clinicAmount: 0,
+      pharmacyRetailAmount: 0,
+    });
+
+    const todayBucket = emptyBucket();
+    const monthBucket = emptyBucket();
+    const yearBucket = emptyBucket();
+
+    const addToBucket = (
+      bucket: ReturnType<typeof emptyBucket>,
+      inv: (typeof yearPaidInvoices)[number],
+    ) => {
+      const amount = Number(inv.totalAmount);
+      bucket.totalAmount += amount;
+      bucket.invoiceCount += 1;
+      if (inv.paymentMethod === PaymentMethod.CASH) bucket.cashAmount += amount;
+      else if (inv.paymentMethod === PaymentMethod.VIETQR) bucket.vietqrAmount += amount;
+      else bucket.otherAmount += amount;
+
+      if (inv.isRetailPharmacy) bucket.pharmacyRetailAmount += amount;
+      else bucket.clinicAmount += amount;
+    };
+
+    for (const inv of yearPaidInvoices) {
+      const ts = (inv.paidAt ?? inv.createdAt).getTime();
+      addToBucket(yearBucket, inv);
+      if (ts >= monthStart.getTime() && ts < monthEnd.getTime()) {
+        addToBucket(monthBucket, inv);
+      }
+      if (ts >= dayStart.getTime() && ts < dayEnd.getTime()) {
+        addToBucket(todayBucket, inv);
+      }
+    }
+
+    return {
+      referenceDate: `${year}-${pad(month)}-${pad(day)}`,
+      referenceMonth: `${pad(month)}/${year}`,
+      referenceYear: String(year),
+      day: todayBucket,
+      month: monthBucket,
+      year: yearBucket,
+      pendingVietQrCount,
+      voidPendingCount,
+    };
+  }
+
+  /**
+   * Chi tiết phiếu thu để in (Phiếu thu viện phí / Hóa đơn bán lẻ nhà thuốc)
+   */
+  async getInvoiceDetail(invoiceId: string) {
+    const [invoice, clinic] = await Promise.all([
+      this.prisma.invoice.findUnique({
+        where: { id: invoiceId },
+        include: {
+          patient: {
+            select: {
+              id: true,
+              patientCode: true,
+              fullName: true,
+              phone: true,
+              address: true,
+              dob: true,
+              gender: true,
+            },
+          },
+          visit: {
+            select: {
+              id: true,
+              visitCode: true,
+              queueNumber: true,
+              queueDate: true,
+              room: { select: { name: true } },
+            },
+          },
+          cashier: { select: { id: true, fullName: true, username: true } },
+          voidRequestedBy: { select: { id: true, fullName: true } },
+          voidApprovedBy: { select: { id: true, fullName: true } },
+          items: {
+            include: {
+              medicine: {
+                select: {
+                  id: true,
+                  internalCode: true,
+                  nationalDrugCode: true,
+                  unit: true,
+                  concentration: true,
+                },
+              },
+              serviceOrder: {
+                select: {
+                  orderCode: true,
+                  service: { select: { code: true, unit: true } },
+                },
+              },
+            },
+            orderBy: { createdAt: 'asc' },
+          },
+        },
+      }),
+      this.prisma.clinicConfig.findFirst({
+        where: { isActive: true },
+        select: {
+          maCskcb: true,
+          clinicName: true,
+          address: true,
+          phone: true,
+          taxCode: true,
+        },
+      }),
+    ]);
+
+    if (!invoice) throw new NotFoundException('Không tìm thấy phiếu thu');
+
+    return {
+      ...invoice,
+      clinic,
+    };
+  }
+
+  /**
+   * Lịch sử thu tiền (hỗ trợ lọc theo Ngày / Tháng / Năm / Tất cả, nguồn, phương thức, từ khóa)
+   */
   async listInvoices(params: {
+    period?: 'day' | 'month' | 'year' | 'all';
     date?: string;
+    from?: string;
+    to?: string;
     status?: InvoiceStatus;
     invoiceType?: InvoiceType;
+    paymentMethod?: PaymentMethod;
+    isRetailPharmacy?: boolean;
+    search?: string;
+    limit?: number;
   }) {
-    const startOfDay = params.date ? getLocalDateOnly(params.date) : undefined;
-    const endOfDay = startOfDay ? new Date(startOfDay.getTime() + 86400000) : undefined;
+    const now = new Date();
+    const vnNow = new Date(now.getTime() + 7 * 3600 * 1000);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const refStr =
+      params.date?.slice(0, 10) ||
+      `${vnNow.getUTCFullYear()}-${pad(vnNow.getUTCMonth() + 1)}-${pad(vnNow.getUTCDate())}`;
+
+    const year = Number(refStr.slice(0, 4));
+    const month = Number(refStr.slice(5, 7));
+    const day = Number(refStr.slice(8, 10));
+
+    let gteDate: Date | undefined;
+    let ltDate: Date | undefined;
+
+    if (params.from || params.to) {
+      if (params.from) gteDate = new Date(`${params.from.slice(0, 10)}T00:00:00+07:00`);
+      if (params.to) {
+        const toStart = new Date(`${params.to.slice(0, 10)}T00:00:00+07:00`);
+        ltDate = new Date(toStart.getTime() + 86400 * 1000);
+      }
+    } else if (params.period === 'day' || (params.date && !params.period)) {
+      gteDate = new Date(`${year}-${pad(month)}-${pad(day)}T00:00:00+07:00`);
+      ltDate = new Date(gteDate.getTime() + 86400 * 1000);
+    } else if (params.period === 'month') {
+      gteDate = new Date(`${year}-${pad(month)}-01T00:00:00+07:00`);
+      const nextY = month === 12 ? year + 1 : year;
+      const nextM = month === 12 ? 1 : month + 1;
+      ltDate = new Date(`${nextY}-${pad(nextM)}-01T00:00:00+07:00`);
+    } else if (params.period === 'year') {
+      gteDate = new Date(`${year}-01-01T00:00:00+07:00`);
+      ltDate = new Date(`${year + 1}-01-01T00:00:00+07:00`);
+    }
+
+    const q = params.search?.trim();
 
     return this.prisma.invoice.findMany({
       where: {
         ...(params.status ? { status: params.status } : {}),
         ...(params.invoiceType ? { invoiceType: params.invoiceType } : {}),
-        ...(startOfDay && endOfDay
-          ? { createdAt: { gte: startOfDay, lt: endOfDay } }
+        ...(params.paymentMethod ? { paymentMethod: params.paymentMethod } : {}),
+        ...(typeof params.isRetailPharmacy === 'boolean'
+          ? { isRetailPharmacy: params.isRetailPharmacy }
+          : {}),
+        ...(gteDate || ltDate
+          ? {
+              createdAt: {
+                ...(gteDate ? { gte: gteDate } : {}),
+                ...(ltDate ? { lt: ltDate } : {}),
+              },
+            }
+          : {}),
+        ...(q
+          ? {
+              OR: [
+                { invoiceCode: { contains: q, mode: 'insensitive' } },
+                { customerName: { contains: q, mode: 'insensitive' } },
+                { customerPhone: { contains: q, mode: 'insensitive' } },
+                { patient: { fullName: { contains: q, mode: 'insensitive' } } },
+                { patient: { phone: { contains: q, mode: 'insensitive' } } },
+                { visit: { visitCode: { contains: q, mode: 'insensitive' } } },
+              ],
+            }
           : {}),
       },
       include: {
@@ -605,7 +874,207 @@ export class BillingService {
         items: true,
       },
       orderBy: { createdAt: 'desc' },
-      take: 100,
+      take: params.limit && params.limit > 0 ? Math.min(params.limit, 300) : 150,
     });
+  }
+
+  // ===========================================================================
+  // NHÀ THUỐC TÁCH RIÊNG: KÊ ĐƠN BÁN LẺ THU TIỀN & PHÁT THUỐC THEO ĐƠN BÁC SĨ
+  // ===========================================================================
+
+  async getPharmacyDispenseQueue(date?: string) {
+    const targetDate = getLocalDateOnly(date);
+
+    const prescriptions = await this.prisma.prescription.findMany({
+      where: {
+        status: 'ACTIVE',
+        visit: { queueDate: targetDate },
+      },
+      include: {
+        items: true,
+        patient: { select: { id: true, patientCode: true, fullName: true, phone: true } },
+        visit: { select: { id: true, visitCode: true, status: true } },
+        doctor: { select: { id: true, fullName: true, maLienThongBacSi: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const mapped = prescriptions.map((rx) => ({
+      ...rx,
+      totalMedicineAmount: rx.items.reduce((sum, item) => sum + Number(item.totalPrice), 0),
+    }));
+
+    return {
+      date: targetDate.toISOString().slice(0, 10),
+      unpaidPrescriptions: mapped.filter((r) => !r.isPaid),
+      readyToDispense: mapped.filter((r) => r.isPaid && !r.isDispensed),
+      dispensedToday: mapped.filter((r) => r.isDispensed),
+    };
+  }
+
+  async createRetailPharmacySale(
+    dto: CreateRetailSaleDto,
+    cashierId: string,
+    ipAddress?: string,
+  ) {
+    const medicineIds = [...new Set(dto.items.map((i) => i.medicineId))];
+    const [medicines, clinicConfig, patient] = await Promise.all([
+      this.prisma.medicine.findMany({
+        where: { id: { in: medicineIds }, isActive: true },
+      }),
+      this.prisma.clinicConfig.findFirst({ where: { isActive: true } }),
+      dto.patientId
+        ? this.prisma.patient.findUnique({ where: { id: dto.patientId } })
+        : Promise.resolve(null),
+    ]);
+
+    const medMap = new Map(medicines.map((m) => [m.id, m]));
+    const invoiceItemsData: {
+      itemType: InvoiceItemType;
+      medicineId: string;
+      usageInstruction: string | null;
+      description: string;
+      quantity: number;
+      unitPrice: number;
+      totalPrice: number;
+    }[] = [];
+
+    // Aggregate quantities per medicine to verify stock accurately
+    const requestedQtyByMed = new Map<string, number>();
+    for (const row of dto.items) {
+      const med = medMap.get(row.medicineId);
+      if (!med) {
+        throw new BadRequestException(`Thuốc (${row.medicineId}) không tồn tại hoặc đã ngưng kinh doanh`);
+      }
+      const nextQty = (requestedQtyByMed.get(med.id) || 0) + row.quantity;
+      if (nextQty > med.stockQuantity) {
+        throw new BadRequestException(
+          `Thuốc "${med.name}" không đủ tồn kho (còn ${med.stockQuantity} ${med.unit}, yêu cầu ${nextQty})`,
+        );
+      }
+      requestedQtyByMed.set(med.id, nextQty);
+
+      const unitPrice = Number(med.unitPrice);
+      const totalPrice = Number((unitPrice * row.quantity).toFixed(2));
+      invoiceItemsData.push({
+        itemType: InvoiceItemType.MEDICINE,
+        medicineId: med.id,
+        usageInstruction: row.usageInstruction?.trim() || null,
+        description: `${med.name} (${med.unit})`,
+        quantity: row.quantity,
+        unitPrice,
+        totalPrice,
+      });
+    }
+
+    const subtotalAmount = invoiceItemsData.reduce((sum, i) => sum + i.totalPrice, 0);
+    const discountAmount = dto.discountAmount ?? 0;
+    if (discountAmount > subtotalAmount) {
+      throw new BadRequestException('Số tiền giảm giá không được vượt quá tổng tiền đơn thuốc');
+    }
+    const totalAmount = Math.max(0, subtotalAmount - discountAmount);
+
+    const today = getLocalDateOnly();
+    const compactDate = formatDateCompact(today);
+    const randomCode = crypto.randomBytes(2).toString('hex').toUpperCase();
+    const invoiceCount = await this.prisma.invoice.count();
+    const invoiceCode = `NT${compactDate}-${String(invoiceCount + 1).padStart(4, '0')}`;
+
+    const isInstantPaid = dto.paymentMethod !== PaymentMethod.VIETQR;
+    const vietqrTransactionRef =
+      dto.paymentMethod === PaymentMethod.VIETQR
+        ? `NTQR${compactDate}${String(invoiceCount + 1).padStart(4, '0')}${randomCode}`
+        : null;
+
+    let vietqrPayload: Prisma.InputJsonValue | typeof Prisma.JsonNull = Prisma.JsonNull;
+    if (dto.paymentMethod === PaymentMethod.VIETQR && vietqrTransactionRef) {
+      const bankBin = clinicConfig?.vietqrBankBin || '970436';
+      const accountNo = clinicConfig?.vietqrAccountNo || '0071001234567';
+      const accountName = clinicConfig?.vietqrAccountName || 'NHA THUOC PHONG KHAM';
+      const qrImageUrl = `https://img.vietqr.io/image/${bankBin}-${accountNo}-compact2.png?amount=${Math.round(
+        totalAmount,
+      )}&addInfo=${encodeURIComponent(vietqrTransactionRef)}&accountName=${encodeURIComponent(
+        accountName,
+      )}`;
+      vietqrPayload = {
+        bankBin,
+        accountNo,
+        accountName,
+        transactionRef: vietqrTransactionRef,
+        amount: totalAmount,
+        qrImageUrl,
+      };
+    }
+
+    const resolvedCustomerName =
+      dto.customerName?.trim() || patient?.fullName || 'Khách mua lẻ nhà thuốc';
+    const resolvedCustomerPhone = dto.customerPhone?.trim() || patient?.phone || null;
+
+    const invoice = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.invoice.create({
+        data: {
+          invoiceCode,
+          visitId: null,
+          patientId: patient?.id || null,
+          customerName: resolvedCustomerName,
+          customerPhone: resolvedCustomerPhone,
+          isRetailPharmacy: true,
+          notes: dto.notes?.trim() || null,
+          cashierId,
+          invoiceType: InvoiceType.MEDICINE,
+          paymentMethod: dto.paymentMethod,
+          status: isInstantPaid ? InvoiceStatus.PAID : InvoiceStatus.PENDING,
+          subtotalAmount,
+          discountAmount,
+          totalAmount,
+          paidAmount: isInstantPaid ? totalAmount : 0,
+          paidAt: isInstantPaid ? new Date() : null,
+          vietqrTransactionRef,
+          vietqrPayload,
+          items: {
+            create: invoiceItemsData,
+          },
+        },
+        include: {
+          items: {
+            include: {
+              medicine: {
+                select: {
+                  id: true,
+                  internalCode: true,
+                  nationalDrugCode: true,
+                  unit: true,
+                },
+              },
+            },
+          },
+          patient: { select: { id: true, patientCode: true, fullName: true, phone: true } },
+          cashier: { select: { id: true, fullName: true, username: true } },
+        },
+      });
+
+      if (isInstantPaid) {
+        await this.applyPaidEffectsTx(tx, created.id, null, true);
+      }
+
+      return created;
+    });
+
+    await this.auditLog.record({
+      userId: cashierId,
+      action: isInstantPaid ? 'PHARMACY_RETAIL_SALE_PAID' : 'PHARMACY_RETAIL_SALE_VIETQR',
+      entityType: 'Invoice',
+      entityId: invoice.id,
+      newValues: {
+        invoiceCode: invoice.invoiceCode,
+        customerName: resolvedCustomerName,
+        itemCount: invoiceItemsData.length,
+        totalAmount,
+        paymentMethod: dto.paymentMethod,
+      },
+      ipAddress,
+    });
+
+    return invoice;
   }
 }

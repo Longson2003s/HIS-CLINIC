@@ -135,9 +135,10 @@ model User {
   email        String?   @unique @db.VarChar(150)
   passwordHash String    @map("password_hash") @db.Text
   fullName     String    @map("full_name") @db.VarChar(150)
-  phone        String?   @db.VarChar(20)
+  phone        String?    @db.VarChar(20)
   role         UserRole
-  isActive     Boolean   @default(true) @map("is_active")
+  roles        UserRole[] @default([])
+  isActive     Boolean    @default(true) @map("is_active")
   lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz(6)
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -165,13 +166,34 @@ model ClinicConfig {
   /// Mã CSKCB 5 ký tự do Bộ Y tế cấp (dùng sinh national_prescription_code 14 ký tự)
   maCskcb                          String   @unique @map("ma_cskcb") @db.VarChar(5)
   clinicName                       String   @map("clinic_name") @db.VarChar(255)
+  healthDepartment                 String?  @map("health_department") @db.VarChar(150)
+  organizationForm                 String?  @map("organization_form") @db.VarChar(150)
+  province                         String?  @db.VarChar(100)
+  ward                             String?  @db.VarChar(150)
   address                          String   @db.Text
   phone                            String?  @db.VarChar(20)
+  secondaryPhone                   String?  @map("secondary_phone") @db.VarChar(20)
+  email                            String?  @db.VarChar(150)
+  contactEmailPortal               String?  @map("contact_email_portal") @db.VarChar(150)
+  website                          String?  @db.VarChar(150)
   taxCode                          String?  @map("tax_code") @db.VarChar(30)
+  businessLicenseDate              String?  @map("business_license_date") @db.VarChar(100)
+  insuranceCode                    String?  @map("insurance_code") @db.VarChar(20)
+  operatingLicenseNo               String?  @map("operating_license_no") @db.VarChar(100)
+  operatingLicenseDate             String?  @map("operating_license_date") @db.VarChar(30)
+  operatingLicenseIssuer           String?  @map("operating_license_issuer") @db.VarChar(150)
   representativeName               String?  @map("representative_name") @db.VarChar(150)
+  representativeCccd               String?  @map("representative_cccd") @db.VarChar(30)
+  representativeCchnNo             String?  @map("representative_cchn_no") @db.VarChar(100)
+  representativeCchnDate           String?  @map("representative_cchn_date") @db.VarChar(30)
+  representativeCchnIssuer         String?  @map("representative_cchn_issuer") @db.VarChar(150)
+  workingHours                     String?  @map("working_hours") @db.Text
+  professionalScope                String?  @map("professional_scope") @db.Text
+  invoiceEntityName                String?  @map("invoice_entity_name") @db.VarChar(255)
+  invoiceAddress                   String?  @map("invoice_address") @db.Text
   /// URL API Cổng đơn thuốc quốc gia
   apiEndpoint                      String   @default("https://donthuocquocgia.vn/api/v1") @map("api_endpoint") @db.VarChar(255)
-  /// Token cơ sở KCB được mã hóa AES-256-GCM trước khi lưu DB
+  /// Token / Mật khẩu liên thông CSKCB được mã hóa AES-256-GCM trước khi lưu DB
   clinicToken                      String   @map("clinic_token") @db.Text
   /// Cấu hình luồng thu phí khám: true -> WAITING_PAYMENT_EXAM, false -> WAITING_FOR_DOCTOR
   requireExamPaymentBeforeConsult  Boolean  @default(true) @map("require_exam_payment_before_consult")
@@ -211,21 +233,26 @@ model Room {
 }
 
 model Doctor {
-  id                   String   @id @default(uuid()) @db.Uuid
-  userId               String?  @unique @map("user_id") @db.Uuid
-  fullName             String   @map("full_name") @db.VarChar(150)
-  specialty            String?  @db.VarChar(150)
-  licenseNumber        String?  @map("license_number") @db.VarChar(50)
+  id                      String   @id @default(uuid()) @db.Uuid
+  userId                  String?  @unique @map("user_id") @db.Uuid
+  fullName                String   @map("full_name") @db.VarChar(150)
+  dob                     String?  @db.VarChar(20)
+  cccd                    String?  @db.VarChar(30)
+  specialty               String?  @db.VarChar(200)
+  licenseNumber           String?  @map("license_number") @db.VarChar(50)
+  licenseIssueDate        String?  @map("license_issue_date") @db.VarChar(30)
+  licenseIssuer           String?  @map("license_issuer") @db.VarChar(150)
+  scopeAdjustmentDecision String?  @map("scope_adjustment_decision") @db.Text
   /// Mã liên thông bác sĩ do Bộ Y tế cấp (bắt buộc khi đẩy đơn thuốc quốc gia)
-  maLienThongBacSi     String   @unique @map("ma_lien_thong_bac_si") @db.VarChar(50)
-  /// Token bác sĩ được mã hóa AES-256-GCM dùng xác thực khi đẩy đơn
-  doctorToken          String   @map("doctor_token") @db.Text
+  maLienThongBacSi        String   @unique @map("ma_lien_thong_bac_si") @db.VarChar(50)
+  /// Token / Mật khẩu bác sĩ được mã hóa AES-256-GCM dùng xác thực khi đẩy đơn
+  doctorToken             String   @map("doctor_token") @db.Text
   /// Chứng thư số / thông tin ký số của bác sĩ
-  digitalSignatureCert String?  @map("digital_signature_cert") @db.Text
-  defaultRoomId        String?  @map("default_room_id") @db.Uuid
-  isActive             Boolean  @default(true) @map("is_active")
-  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  digitalSignatureCert    String?  @map("digital_signature_cert") @db.Text
+  defaultRoomId           String?  @map("default_room_id") @db.Uuid
+  isActive                Boolean  @default(true) @map("is_active")
+  createdAt               DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Relations
   user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
@@ -336,29 +363,55 @@ model Visit {
 }
 
 // =============================================================================
-// 7. DỊCH VỤ KỸ THUẬT, CHỈ ĐỊNH CLS & KẾT QUẢ CLS
+// 7. DANH MỤC KỸ THUẬT CHUẨN BỘ Y TẾ, DỊCH VỤ, CHỈ ĐỊNH CLS & KẾT QUẢ CLS
 // =============================================================================
 
-model Service {
-  id                  String          @id @default(uuid()) @db.Uuid
-  code                String          @unique @db.VarChar(50)
-  nationalServiceCode String?         @map("national_service_code") @db.VarChar(50)
-  name                String          @db.VarChar(255)
-  category            ServiceCategory
-  unit                String          @default("Lần") @db.VarChar(50)
-  unitPrice           Decimal         @map("unit_price") @db.Decimal(12, 2)
-  defaultRoomId       String?         @map("default_room_id") @db.Uuid
-  /// Giá trị tham chiếu cho xét nghiệm (JSONB)
-  referenceRange      Json?           @map("reference_range") @db.JsonB
-  isActive            Boolean         @default(true) @map("is_active")
-  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+/// Danh mục kỹ thuật chuẩn Bộ Y tế (TT 43/2013, TT 21/2017, TT 23/2024/TT-BYT & Mã tương đương BHXH)
+model StandardTechnicalCatalog {
+  code           String          @id @db.VarChar(50)
+  name           String          @db.VarChar(300)
+  specialtyGroup String          @map("specialty_group") @db.VarChar(150)
+  category       ServiceCategory
+  /// Phân loại PTTT: DB (Đặc biệt), L1 (Loại 1), L2 (Loại 2), L3 (Loại 3), KPL (Không phân loại)
+  surgicalClass  String?         @map("surgical_class") @db.VarChar(30)
+  circularRef    String          @default("TT 23/2024/TT-BYT") @map("circular_ref") @db.VarChar(100)
+  referencePrice Decimal?        @map("reference_price") @db.Decimal(12, 2)
+  isActive       Boolean         @default(true) @map("is_active")
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Relations
-  defaultRoom   Room?          @relation(fields: [defaultRoomId], references: [id], onDelete: SetNull)
-  serviceOrders ServiceOrder[]
+  services Service[]
 
   @@index([category, isActive])
+  @@index([specialtyGroup])
+  @@map("standard_technical_catalog")
+}
+
+model Service {
+  id                    String          @id @default(uuid()) @db.Uuid
+  code                  String          @unique @db.VarChar(50)
+  nationalServiceCode   String?         @map("national_service_code") @db.VarChar(50)
+  standardTechnicalCode String?         @map("standard_technical_code") @db.VarChar(50)
+  name                  String          @db.VarChar(255)
+  category              ServiceCategory
+  unit                  String          @default("Lần") @db.VarChar(50)
+  unitPrice             Decimal         @map("unit_price") @db.Decimal(12, 2)
+  defaultRoomId         String?         @map("default_room_id") @db.Uuid
+  /// Giá trị tham chiếu cho xét nghiệm (JSONB)
+  referenceRange        Json?           @map("reference_range") @db.JsonB
+  isActive              Boolean         @default(true) @map("is_active")
+  createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  defaultRoom       Room?                     @relation(fields: [defaultRoomId], references: [id], onDelete: SetNull)
+  standardTechnical StandardTechnicalCatalog? @relation(fields: [standardTechnicalCode], references: [code], onDelete: SetNull)
+  serviceOrders     ServiceOrder[]
+
+  @@index([category, isActive])
+  @@index([nationalServiceCode])
+  @@index([standardTechnicalCode])
   @@map("services")
 }
 
@@ -439,6 +492,7 @@ model Medicine {
 
   // Relations
   prescriptionItems PrescriptionItem[]
+  invoiceItems      InvoiceItem[]
 
   @@index([nationalDrugCode])
   @@index([name])
@@ -554,8 +608,12 @@ model NationalSyncLog {
 model Invoice {
   id                   String        @id @default(uuid()) @db.Uuid
   invoiceCode          String        @unique @map("invoice_code") @db.VarChar(30)
-  visitId              String        @map("visit_id") @db.Uuid
-  patientId            String        @map("patient_id") @db.Uuid
+  visitId              String?       @map("visit_id") @db.Uuid
+  patientId            String?       @map("patient_id") @db.Uuid
+  customerName         String?       @map("customer_name") @db.VarChar(150)
+  customerPhone        String?       @map("customer_phone") @db.VarChar(20)
+  isRetailPharmacy     Boolean       @default(false) @map("is_retail_pharmacy")
+  notes                String?       @db.Text
   cashierId            String        @map("cashier_id") @db.Uuid
   invoiceType          InvoiceType   @map("invoice_type")
   paymentMethod        PaymentMethod @default(CASH) @map("payment_method")
@@ -577,8 +635,8 @@ model Invoice {
   updatedAt            DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Relations
-  visit           Visit         @relation(fields: [visitId], references: [id], onDelete: Restrict)
-  patient         Patient       @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  visit           Visit?        @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  patient         Patient?      @relation(fields: [patientId], references: [id], onDelete: Restrict)
   cashier         User          @relation("InvoiceCashier", fields: [cashierId], references: [id], onDelete: Restrict)
   voidRequestedBy User?         @relation("InvoiceVoidRequester", fields: [voidRequestedById], references: [id], onDelete: SetNull)
   voidApprovedBy  User?         @relation("InvoiceVoidApprover", fields: [voidApprovedById], references: [id], onDelete: SetNull)
@@ -587,30 +645,35 @@ model Invoice {
   @@index([visitId, invoiceType])
   @@index([patientId, createdAt(sort: Desc)])
   @@index([status, paidAt])
+  @@index([isRetailPharmacy, createdAt(sort: Desc)])
   @@index([cashierId, createdAt(sort: Desc)])
   @@map("invoices")
 }
 
 model InvoiceItem {
-  id             String          @id @default(uuid()) @db.Uuid
-  invoiceId      String          @map("invoice_id") @db.Uuid
-  itemType       InvoiceItemType @map("item_type")
-  serviceOrderId String?         @map("service_order_id") @db.Uuid
-  prescriptionId String?         @map("prescription_id") @db.Uuid
-  description    String          @db.VarChar(255)
-  quantity       Decimal         @db.Decimal(10, 2)
-  unitPrice      Decimal         @map("unit_price") @db.Decimal(12, 2)
-  totalPrice     Decimal         @map("total_price") @db.Decimal(12, 2)
-  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  id               String          @id @default(uuid()) @db.Uuid
+  invoiceId        String          @map("invoice_id") @db.Uuid
+  itemType         InvoiceItemType @map("item_type")
+  serviceOrderId   String?         @map("service_order_id") @db.Uuid
+  prescriptionId   String?         @map("prescription_id") @db.Uuid
+  medicineId       String?         @map("medicine_id") @db.Uuid
+  usageInstruction String?         @map("usage_instruction") @db.Text
+  description      String          @db.VarChar(255)
+  quantity         Decimal         @db.Decimal(10, 2)
+  unitPrice        Decimal         @map("unit_price") @db.Decimal(12, 2)
+  totalPrice       Decimal         @map("total_price") @db.Decimal(12, 2)
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
 
   // Relations
   invoice      Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
   serviceOrder ServiceOrder? @relation(fields: [serviceOrderId], references: [id], onDelete: SetNull)
   prescription Prescription? @relation(fields: [prescriptionId], references: [id], onDelete: SetNull)
+  medicine     Medicine?     @relation(fields: [medicineId], references: [id], onDelete: SetNull)
 
   @@index([invoiceId])
   @@index([serviceOrderId])
   @@index([prescriptionId])
+  @@index([medicineId])
   @@map("invoice_items")
 }
 

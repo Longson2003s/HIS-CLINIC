@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { InvoiceType, PaymentMethod } from '@prisma/client';
+import { Type } from 'class-transformer';
 import {
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsEnum,
@@ -9,7 +11,9 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  MaxLength,
   Min,
+  ValidateNested,
 } from 'class-validator';
 
 export class CreateInvoiceDto {
@@ -48,6 +52,71 @@ export class CreateInvoiceDto {
   @IsNumber()
   @Min(0)
   discountAmount?: number;
+
+  @ApiPropertyOptional({ example: 'Thu phí khám ngoại trú' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+}
+
+export class RetailPharmacyItemDto {
+  @ApiProperty({ description: 'UUID thuốc trong danh mục thuốc phòng khám' })
+  @IsUUID()
+  medicineId!: string;
+
+  @ApiProperty({ example: 10, description: 'Số lượng bán lẻ' })
+  @IsNumber()
+  @Min(1)
+  quantity!: number;
+
+  @ApiPropertyOptional({ example: 'Uống sáng 1 viên, tối 1 viên sau ăn' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  usageInstruction?: string;
+}
+
+export class CreateRetailSaleDto {
+  @ApiPropertyOptional({ example: 'Nguyễn Văn A (Khách lẻ)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  customerName?: string;
+
+  @ApiPropertyOptional({ example: '0909123456' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  customerPhone?: string;
+
+  @ApiPropertyOptional({ description: 'UUID bệnh nhân nếu liên kết hồ sơ có sẵn' })
+  @IsOptional()
+  @IsUUID()
+  patientId?: string;
+
+  @ApiProperty({ enum: PaymentMethod, default: PaymentMethod.CASH })
+  @IsEnum(PaymentMethod)
+  paymentMethod!: PaymentMethod;
+
+  @ApiPropertyOptional({ default: 0, example: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  discountAmount?: number;
+
+  @ApiPropertyOptional({ example: 'Tư vấn uống nhiều nước, theo dõi sốt' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+
+  @ApiProperty({ type: [RetailPharmacyItemDto] })
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Đơn bán lẻ phải có ít nhất 1 loại thuốc' })
+  @ValidateNested({ each: true })
+  @Type(() => RetailPharmacyItemDto)
+  items!: RetailPharmacyItemDto[];
 }
 
 export class VietQrWebhookDto {

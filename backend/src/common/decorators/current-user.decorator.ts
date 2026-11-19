@@ -6,6 +6,7 @@ export interface AuthenticatedUser {
   username: string;
   fullName: string;
   role: UserRole;
+  roles: UserRole[];
   doctorId?: string | null;
 }
 

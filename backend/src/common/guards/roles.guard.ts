@@ -24,9 +24,12 @@ export class RolesGuard implements CanActivate {
       throw new ForbiddenException('Không xác định được thông tin người dùng');
     }
 
-    if (!requiredRoles.includes(user.role)) {
+    const userRoles = user.roles?.length ? user.roles : [user.role];
+    const hasPermission = requiredRoles.some((role) => userRoles.includes(role));
+
+    if (!hasPermission) {
       throw new ForbiddenException(
-        `Vai trò ${user.role} không có quyền thực hiện thao tác này (Yêu cầu: ${requiredRoles.join(', ')})`,
+        `Vai trò [${userRoles.join(', ')}] không có quyền thực hiện thao tác này (Yêu cầu: ${requiredRoles.join(', ')})`,
       );
     }
 

@@ -38,6 +38,53 @@ export class PrescriptionsController {
     return this.prescriptionsService.createPrescription(dto, user.id, user.doctorId, ip);
   }
 
+  @Get('national-sync/overview')
+  @Roles(UserRole.ADMIN, UserRole.DOCTOR)
+  @ApiOperation({
+    summary:
+      '[ADMIN/DOCTOR] Tổng quan & kiểm tra chuẩn mã BYT toàn bộ đơn thuốc quốc gia (donthuocquocgia.vn)',
+  })
+  @ApiQuery({ name: 'syncStatus', enum: NationalSyncStatus, required: false })
+  @ApiQuery({ name: 'search', type: String, required: false })
+  @ApiQuery({ name: 'limit', type: Number, required: false })
+  getNationalSyncOverview(
+    @Query('syncStatus') syncStatus?: NationalSyncStatus,
+    @Query('search') search?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.prescriptionsService.getNationalSyncOverview({
+      syncStatus,
+      search,
+      limit: limit ? Number(limit) : 100,
+    });
+  }
+
+  @Post('national-sync/sync-all')
+  @Roles(UserRole.ADMIN, UserRole.DOCTOR)
+  @ApiOperation({
+    summary:
+      '[ADMIN/DOCTOR] Liên thông tất cả đơn thuốc quốc gia đạt chuẩn mã Bộ Y tế lên donthuocquocgia.vn',
+  })
+  syncAllNationalPrescriptions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Ip() ip: string,
+  ) {
+    return this.prescriptionsService.syncAllEligiblePrescriptions(user.id, ip);
+  }
+
+  @Post('national-sync/standardize-codes')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      '[ADMIN] Chuẩn hóa 5 ký tự đầu mã đơn thuốc (14 ký tự) theo Mã CSKCB hiện tại & đẩy lại cổng BYT',
+  })
+  standardizeMismatchedCskcbCodes(
+    @CurrentUser() user: AuthenticatedUser,
+    @Ip() ip: string,
+  ) {
+    return this.prescriptionsService.standardizeMismatchedCskcbCodes(user.id, ip);
+  }
+
   @Get('sync-logs')
   @Roles(UserRole.ADMIN, UserRole.DOCTOR)
   @ApiOperation({ summary: 'Danh sách log đồng bộ Cổng đơn thuốc quốc gia (national_sync_logs)' })

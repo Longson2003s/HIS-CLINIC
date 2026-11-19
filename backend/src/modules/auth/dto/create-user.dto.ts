@@ -1,6 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
 import {
+  ArrayMinSize,
+  ArrayUnique,
+  IsArray,
   IsBoolean,
   IsEmail,
   IsEnum,
@@ -40,9 +43,27 @@ export class CreateUserDto {
   @MaxLength(20)
   phone?: string;
 
-  @ApiProperty({ enum: UserRole, example: UserRole.DOCTOR })
+  @ApiPropertyOptional({
+    enum: UserRole,
+    example: UserRole.DOCTOR,
+    description: 'Vai trò chính (tương thích ngược nếu không truyền mảng roles)',
+  })
+  @IsOptional()
   @IsEnum(UserRole)
-  role!: UserRole;
+  role?: UserRole;
+
+  @ApiPropertyOptional({
+    enum: UserRole,
+    isArray: true,
+    example: [UserRole.DOCTOR, UserRole.CASHIER],
+    description: 'Danh sách nhiều vai trò RBAC cho 1 tài khoản (1..4 vai trò)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Tài khoản phải có ít nhất 1 vai trò RBAC' })
+  @ArrayUnique()
+  @IsEnum(UserRole, { each: true })
+  roles?: UserRole[];
 
   @ApiPropertyOptional({ default: true })
   @IsOptional()

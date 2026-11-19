@@ -1,6 +1,8 @@
 import {
+  BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Ip,
   Param,
@@ -9,23 +11,37 @@ import {
   Post,
   Put,
   Query,
+  Res,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { DrugType, RoomType, ServiceCategory, UserRole } from '@prisma/client';
+import type { Response } from 'express';
 import { AuthenticatedUser, CurrentUser, Roles } from '../../common/decorators';
 import { CatalogsService } from './catalogs.service';
+import { CatalogsImportService } from './catalogs-import.service';
 import { UpsertClinicConfigDto } from './dto/clinic-config.dto';
 import { CreateRoomDto, UpdateRoomDto } from './dto/room.dto';
 import { CreateDoctorDto, UpdateDoctorDto } from './dto/doctor.dto';
 import { CreateServiceDto, UpdateServiceDto } from './dto/service.dto';
 import { CreateMedicineDto, UpdateMedicineDto } from './dto/medicine.dto';
 import { BulkImportIcd10Dto, CreateIcd10Dto, UpdateIcd10Dto } from './dto/icd10.dto';
+import {
+  CreateStandardTechnicalDto,
+  LinkServiceStandardTechnicalDto,
+  UpdateStandardTechnicalDto,
+} from './dto/standard-technical.dto';
 
 @ApiTags('Catalogs & Clinic Config')
 @ApiBearerAuth()
 @Controller('catalogs')
 export class CatalogsController {
-  constructor(private readonly catalogsService: CatalogsService) {}
+  constructor(
+    private readonly catalogsService: CatalogsService,
+    private readonly catalogsImportService: CatalogsImportService,
+  ) {}
 
   // --- Clinic Config ---
   @Get('clinic-config')
@@ -80,6 +96,17 @@ export class CatalogsController {
     return this.catalogsService.updateRoom(id, dto, actor.id, ip);
   }
 
+  @Roles(UserRole.ADMIN)
+  @Delete('rooms/:id')
+  @ApiOperation({ summary: '[ADMIN] Xóa phòng khám / phòng CLS' })
+  deleteRoom(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Ip() ip: string,
+  ) {
+    return this.catalogsService.deleteRoom(id, actor.id, ip);
+  }
+
   // --- Doctors ---
   @Get('doctors')
   @ApiOperation({ summary: 'Danh sách bác sĩ (ẩn doctor_token)' })
@@ -115,22 +142,171 @@ export class CatalogsController {
     return this.catalogsService.updateDoctor(id, dto, actor.id, ip);
   }
 
-  // --- Services ---
-  @Get('services')
-  @ApiOperation({ summary: 'Danh mục dịch vụ kỹ thuật (Công khám, Xét nghiệm, CĐHA)' })
+  @Roles(UserRole.ADMIN)
+  @Delete('doctors/:id')
+  @ApiOperation({ summary: '[ADMIN] Xóa hồ sơ bác sĩ' })
+  deleteDoctor(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Ip() ip: string,
+  ) {
+    return this.catalogsService.deleteDoctor(id, actor.id, ip);
+  }
+
+  // --- Standard Technical Catalog (Danh mục kỹ thuật chuẩn BYT) ---
+  @Get('standard-technicals')
+  @ApiOperation({
+    summary: 'Tra cứu Danh mục kỹ thuật chuẩn Bộ Y tế (TT 43/2013, TT 23/2024/TT-BYT)',
+  })
   @ApiQuery({ name: 'category', enum: ServiceCategory, required: false })
   @ApiQuery({ name: 'isActive', type: Boolean, required: false })
   @ApiQuery({ name: 'search', type: String, required: false })
+  @ApiQuery({ name: 'limit', type: Number, required: false })
+  listStandardTechnicals(
+    @Query('category') category?: ServiceCategory,
+    @Query('isActive') isActive?: string,
+    @Query('search') search?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.catalogsService.listStandardTechnicals({
+      category,
+      isActive: isActive === undefined ? undefined : isActive === 'true',
+      search,
+      limit: limit ? Number(limit) : undefined,
+    });
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Post('standard-technicals')
+  @ApiOperation({ summary: '[ADMIN] Thêm / cập nhật mã Danh mục kỹ thuật chuẩn BYT' })
+  createStandardTechnical(
+    @Body() dto: CreateStandardTechnicalDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Ip() ip: string,
+  ) {
+    return this.catalogsService.createStandardTechnical(dto, actor.id, ip);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Patch('standard-technicals/:code')
+  @ApiOperation({ summary: '[ADMIN] Cập nhật tên, nhóm & giá tham chiếu DMKT chuẩn BYT' })
+  updateStandardTechnical(
+    @Param('code') code: string,
+    @Body() dto: UpdateStandardTechnicalDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Ip() ip: string,
+  ) {
+    return this.catalogsService.updateStandardTechnical(code, dto, actor.id, ip);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Get('standard-technicals/import-template')
+  @ApiOperation({ summary: '[ADMIN] Tải file mẫu Excel (.xlsx) Danh mục kỹ thuật chuẩn BYT' })
+  downloadStandardTechnicalTemplate(@Res() res: Response) {
+    const buffer = this.catalogsImportService.buildStandardTechnicalTemplateXlsx();
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="Mau_DMKT_Chuan_BYT.xlsx"',
+    );
+    res.send(buffer);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Post('standard-technicals/import-xlsx')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: { file: { type: 'string', format: 'binary' } },
+    },
+  })
+  @ApiOperation({ summary: '[ADMIN] Import file Excel (.xlsx) Danh mục kỹ thuật chuẩn BYT' })
+  importStandardTechnicalsXlsx(
+    @UploadedFile() file: Express.Multer.File,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Ip() ip: string,
+  ) {
+    if (!file) throw new BadRequestException('Vui lòng chọn file .xlsx để tải lên');
+    return this.catalogsImportService.importStandardTechnicalsXlsx(file.buffer, actor.id, ip);
+  }
+
+  // --- Services ---
+  @Get('services')
+  @ApiOperation({
+    summary: 'Danh mục dịch vụ kỹ thuật (Công khám, Xét nghiệm, CĐHA) kèm liên kết chuẩn BYT',
+  })
+  @ApiQuery({ name: 'category', enum: ServiceCategory, required: false })
+  @ApiQuery({ name: 'isActive', type: Boolean, required: false })
+  @ApiQuery({ name: 'search', type: String, required: false })
+  @ApiQuery({ name: 'linkedOnly', type: Boolean, required: false })
   listServices(
     @Query('category') category?: ServiceCategory,
     @Query('isActive') isActive?: string,
     @Query('search') search?: string,
+    @Query('linkedOnly') linkedOnly?: string,
   ) {
     return this.catalogsService.listServices({
       category,
       isActive: isActive === undefined ? undefined : isActive === 'true',
       search,
+      linkedOnly: linkedOnly === undefined ? undefined : linkedOnly === 'true',
     });
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Get('services/import-template')
+  @ApiOperation({ summary: '[ADMIN] Tải file mẫu Excel (.xlsx) Danh mục kỹ thuật phòng khám' })
+  downloadServicesTemplate(@Res() res: Response) {
+    const buffer = this.catalogsImportService.buildServicesTemplateXlsx();
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="Mau_Import_Danh_Muc_Ky_Thuat.xlsx"',
+    );
+    res.send(buffer);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Post('services/import-xlsx')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: { file: { type: 'string', format: 'binary' } },
+    },
+  })
+  @ApiOperation({
+    summary:
+      '[ADMIN] Import file Excel (.xlsx) Danh mục kỹ thuật & tự động liên kết chuẩn Bộ Y tế',
+  })
+  importServicesXlsx(
+    @UploadedFile() file: Express.Multer.File,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Ip() ip: string,
+  ) {
+    if (!file) throw new BadRequestException('Vui lòng chọn file .xlsx để tải lên');
+    return this.catalogsImportService.importServicesXlsx(file.buffer, actor.id, ip);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Post('services/auto-link-standard')
+  @ApiOperation({
+    summary: '[ADMIN] Tự động liên kết tất cả dịch vụ chưa gắn mã sang Danh mục kỹ thuật chuẩn BYT',
+  })
+  autoLinkServicesToStandard(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Ip() ip: string,
+  ) {
+    return this.catalogsService.autoLinkAllServicesToStandardTechnical(actor.id, ip);
   }
 
   @Roles(UserRole.ADMIN)
@@ -142,6 +318,23 @@ export class CatalogsController {
     @Ip() ip: string,
   ) {
     return this.catalogsService.createService(dto, actor.id, ip);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Patch('services/:id/link-standard')
+  @ApiOperation({ summary: '[ADMIN] Liên kết dịch vụ với Danh mục kỹ thuật chuẩn Bộ Y tế' })
+  linkServiceStandard(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: LinkServiceStandardTechnicalDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Ip() ip: string,
+  ) {
+    return this.catalogsService.linkServiceToStandardTechnical(
+      id,
+      dto.standardTechnicalCode,
+      actor.id,
+      ip,
+    );
   }
 
   @Roles(UserRole.ADMIN)
@@ -175,6 +368,55 @@ export class CatalogsController {
       search,
       limit: limit ? Number(limit) : undefined,
     });
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.DOCTOR)
+  @Get('medicines/dav-lookup')
+  @ApiOperation({
+    summary: 'Tra cứu trực tiếp Số ĐKLH & tên thuốc chuẩn trên Cổng Cục Quản lý Dược BYT',
+  })
+  @ApiQuery({ name: 'q', type: String, required: true })
+  @ApiQuery({ name: 'limit', type: Number, required: false })
+  lookupDavDrugPortal(@Query('q') q: string, @Query('limit') limit?: string) {
+    return this.catalogsImportService.lookupDavDrugPortal(q, limit ? Number(limit) : 10);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Get('medicines/import-template')
+  @ApiOperation({ summary: '[ADMIN] Tải file mẫu Excel (.xlsx) Danh mục thuốc chuẩn BYT' })
+  downloadMedicinesTemplate(@Res() res: Response) {
+    const buffer = this.catalogsImportService.buildMedicinesTemplateXlsx();
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="Mau_Import_Thuoc_Chuan_BYT.xlsx"',
+    );
+    res.send(buffer);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Post('medicines/import-xlsx')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: { file: { type: 'string', format: 'binary' } },
+    },
+  })
+  @ApiOperation({
+    summary: '[ADMIN] Import file Excel (.xlsx) Danh mục thuốc (bắt buộc mã dược quốc gia chuẩn BYT)',
+  })
+  importMedicinesXlsx(
+    @UploadedFile() file: Express.Multer.File,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Ip() ip: string,
+  ) {
+    if (!file) throw new BadRequestException('Vui lòng chọn file .xlsx để tải lên');
+    return this.catalogsImportService.importMedicinesXlsx(file.buffer, actor.id, ip);
   }
 
   @Roles(UserRole.ADMIN)

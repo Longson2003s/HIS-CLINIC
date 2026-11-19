@@ -26,6 +26,15 @@ export class CreateServiceDto {
   @MaxLength(50)
   nationalServiceCode?: string;
 
+  @ApiPropertyOptional({
+    example: '22.0001',
+    description: 'Mã liên kết Danh mục kỹ thuật chuẩn Bộ Y tế (standard_technical_catalog.code)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  standardTechnicalCode?: string;
+
   @ApiProperty({ example: 'Định lượng HbA1c máu' })
   @IsString()
   @IsNotEmpty()
@@ -69,6 +78,12 @@ export class UpdateServiceDto {
   @IsString()
   @MaxLength(50)
   nationalServiceCode?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  standardTechnicalCode?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()

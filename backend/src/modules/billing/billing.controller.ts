@@ -10,7 +10,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { InvoiceStatus, InvoiceType, UserRole } from '@prisma/client';
+import { InvoiceStatus, InvoiceType, PaymentMethod, UserRole } from '@prisma/client';
 import {
   AuthenticatedUser,
   CurrentUser,
@@ -21,14 +21,26 @@ import { BillingService } from './billing.service';
 import {
   ApproveVoidInvoiceDto,
   CreateInvoiceDto,
+  CreateRetailSaleDto,
   RequestVoidInvoiceDto,
   VietQrWebhookDto,
 } from './dto/billing.dto';
 
-@ApiTags('Billing & Cashier (Viện phí / VietQR)')
+@ApiTags('Billing, Cashier & Pharmacy (Thu ngân / Nhà thuốc / VietQR)')
 @Controller('billing')
 export class BillingController {
   constructor(private readonly billingService: BillingService) {}
+
+  @ApiBearerAuth()
+  @Roles(UserRole.CASHIER, UserRole.ADMIN)
+  @Get('summary')
+  @ApiOperation({
+    summary: 'Tổng hợp doanh thu Thu ngân theo Ngày, Tháng, Năm (Viện phí + Nhà thuốc bán lẻ)',
+  })
+  @ApiQuery({ name: 'date', required: false, description: 'YYYY-MM-DD (mặc định hôm nay)' })
+  getCashierSummary(@Query('date') date?: string) {
+    return this.billingService.getCashierSummary(date);
+  }
 
   @ApiBearerAuth()
   @Roles(UserRole.CASHIER, UserRole.ADMIN)
@@ -40,18 +52,75 @@ export class BillingController {
   }
 
   @ApiBearerAuth()
-  @Roles(UserRole.CASHIER, UserRole.ADMIN)
-  @Get('invoices')
-  @ApiOperation({ summary: 'Danh sách phiếu thu viện phí' })
+  @Roles(UserRole.CASHIER, UserRole.DOCTOR, UserRole.ADMIN)
+  @Get('pharmacy/dispense-queue')
+  @ApiOperation({ summary: '[NHÀ THUỐC] Danh sách đơn thuốc bác sĩ kê (chờ thu tiền / chờ phát thuốc)' })
   @ApiQuery({ name: 'date', required: false })
+  getPharmacyDispenseQueue(@Query('date') date?: string) {
+    return this.billingService.getPharmacyDispenseQueue(date);
+  }
+
+  @ApiBearerAuth()
+  @Roles(UserRole.CASHIER, UserRole.DOCTOR, UserRole.ADMIN)
+  @Post('pharmacy/retail-sale')
+  @ApiOperation({
+    summary: '[NHÀ THUỐC] Kê đơn bán lẻ thu tiền (Tiền mặt / VietQR / Thẻ) & tự động trừ tồn kho',
+  })
+  createRetailSale(
+    @Body() dto: CreateRetailSaleDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Ip() ip: string,
+  ) {
+    return this.billingService.createRetailPharmacySale(dto, actor.id, ip);
+  }
+
+  @ApiBearerAuth()
+  @Roles(UserRole.CASHIER, UserRole.DOCTOR, UserRole.ADMIN)
+  @Get('invoices')
+  @ApiOperation({ summary: 'Lịch sử phiếu thu (lọc theo ngày / tháng / năm / bán lẻ / tìm kiếm)' })
+  @ApiQuery({ name: 'period', required: false, enum: ['day', 'month', 'year', 'all'] })
+  @ApiQuery({ name: 'date', required: false })
+  @ApiQuery({ name: 'from', required: false })
+  @ApiQuery({ name: 'to', required: false })
   @ApiQuery({ name: 'status', enum: InvoiceStatus, required: false })
   @ApiQuery({ name: 'invoiceType', enum: InvoiceType, required: false })
+  @ApiQuery({ name: 'paymentMethod', enum: PaymentMethod, required: false })
+  @ApiQuery({ name: 'isRetailPharmacy', type: Boolean, required: false })
+  @ApiQuery({ name: 'search', type: String, required: false })
+  @ApiQuery({ name: 'limit', type: Number, required: false })
   listInvoices(
+    @Query('period') period?: 'day' | 'month' | 'year' | 'all',
     @Query('date') date?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
     @Query('status') status?: InvoiceStatus,
     @Query('invoiceType') invoiceType?: InvoiceType,
+    @Query('paymentMethod') paymentMethod?: PaymentMethod,
+    @Query('isRetailPharmacy') isRetailPharmacy?: string,
+    @Query('search') search?: string,
+    @Query('limit') limit?: string,
   ) {
-    return this.billingService.listInvoices({ date, status, invoiceType });
+    return this.billingService.listInvoices({
+      period,
+      date,
+      from,
+      to,
+      status,
+      invoiceType,
+      paymentMethod,
+      isRetailPharmacy:
+        isRetailPharmacy === undefined ? undefined : isRetailPharmacy === 'true',
+      search,
+      limit: limit ? Number(limit) : undefined,
+    });
+  }
+
+  @ApiBearerAuth()
+  @Roles(UserRole.CASHIER, UserRole.DOCTOR, UserRole.ADMIN)
+  @Get('invoices/:id')
+  @ApiOperation({ summary: 'Chi tiết phiếu thu / hóa đơn bán lẻ để in phiếu' })
+  getInvoiceDetail(@Param('id', ParseUUIDPipe) id: string) {
+    return this.billingService.getInvoiceDetail(id);
   }
 
   @ApiBearerAuth()

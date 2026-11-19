@@ -28,12 +28,77 @@ export function getDefaultRouteForRole(role: UserRole): string {
   }
 }
 
+export function getUserRoles(user: AuthUser | null | undefined): UserRole[] {
+  if (!user) return [];
+  if (Array.isArray(user.roles) && user.roles.length > 0) {
+    return Array.from(new Set(user.roles));
+  }
+  return user.role ? [user.role] : [];
+}
+
+export function hasRole(user: AuthUser | null | undefined, role: UserRole): boolean {
+  return getUserRoles(user).includes(role);
+}
+
+export function hasAnyRole(user: AuthUser | null | undefined, allowedRoles: UserRole[]): boolean {
+  const roles = getUserRoles(user);
+  return allowedRoles.some((r) => roles.includes(r));
+}
+
+export function getDefaultRouteForUser(user: AuthUser): string {
+  const roles = getUserRoles(user);
+  if (roles.includes('ADMIN')) return '/admin';
+  if (roles.includes('DOCTOR')) return '/doctor';
+  if (roles.includes('CASHIER')) return '/cashier';
+  if (roles.includes('RECEPTIONIST')) return '/reception';
+  return getDefaultRouteForRole(user.role);
+}
+
 export const ROLE_LABELS: Record<UserRole, string> = {
   RECEPTIONIST: 'Lễ tân / Tiếp nhận',
   DOCTOR: 'Bác sĩ khám bệnh',
   CASHIER: 'Thu ngân / Nhà thuốc',
   ADMIN: 'Quản trị viên (ADMIN)',
 };
+
+export const ROLE_BADGE_CLASSES: Record<UserRole, string> = {
+  RECEPTIONIST: 'bg-sky-50 text-sky-700 border-sky-200',
+  DOCTOR: 'bg-teal-50 text-teal-700 border-teal-200',
+  CASHIER: 'bg-amber-50 text-amber-800 border-amber-200',
+  ADMIN: 'bg-purple-50 text-purple-700 border-purple-200',
+};
+
+export const ALL_USER_ROLES: Array<{
+  value: UserRole;
+  code: string;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: 'RECEPTIONIST',
+    code: 'RECEPTIONIST',
+    label: 'Lễ tân / Tiếp nhận',
+    description: 'Tiếp nhận bệnh nhân, tạo lượt khám & quản lý hàng đợi',
+  },
+  {
+    value: 'DOCTOR',
+    code: 'DOCTOR',
+    label: 'Bác sĩ khám & kê đơn',
+    description: 'Khám lâm sàng, chỉ định & trả kết quả CLS, kê đơn thuốc QG, xem nhà thuốc',
+  },
+  {
+    value: 'CASHIER',
+    code: 'CASHIER',
+    label: 'Thu ngân / Nhà thuốc',
+    description: 'Thu viện phí, in phiếu thu, bán lẻ nhà thuốc & xem báo cáo doanh thu',
+  },
+  {
+    value: 'ADMIN',
+    code: 'ADMIN',
+    label: 'Quản trị hệ thống (ADMIN)',
+    description: 'Toàn quyền cấu hình CSKCB, danh mục, phân quyền RBAC & báo cáo tổng hợp',
+  },
+];
 
 export const useAuthStore = create<AuthState>((set) => ({
   token: null,

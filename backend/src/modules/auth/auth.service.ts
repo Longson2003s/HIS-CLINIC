@@ -1,11 +1,12 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { UserRole } from '@prisma/client';
+import { Prisma, UserRole } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogService } from '../../common/services/audit-log.service';
@@ -20,6 +21,7 @@ const USER_PUBLIC_SELECT = {
   fullName: true,
   phone: true,
   role: true,
+  roles: true,
   isActive: true,
   lastLoginAt: true,
   createdAt: true,
@@ -34,6 +36,22 @@ const USER_PUBLIC_SELECT = {
     },
   },
 } as const;
+
+function normalizeRoles(roles?: UserRole[] | null, fallbackRole?: UserRole | null): UserRole[] {
+  const deduped = Array.from(new Set((roles || []).filter(Boolean)));
+  if (deduped.length > 0) return deduped;
+  if (fallbackRole) return [fallbackRole];
+  return [];
+}
+
+function withNormalizedRoles<T extends { role: UserRole; roles?: UserRole[] | null }>(
+  user: T,
+): T & { roles: UserRole[] } {
+  return {
+    ...user,
+    roles: normalizeRoles(user.roles, user.role),
+  };
+}
 
 @Injectable()
 export class AuthService {
@@ -72,6 +90,8 @@ export class AuthService {
       throw new UnauthorizedException('Sai tên đăng nhập hoặc mật khẩu');
     }
 
+    const effectiveRoles = normalizeRoles(user.roles, user.role);
+
     await this.prisma.user.update({
       where: { id: user.id },
       data: { lastLoginAt: new Date() },
@@ -81,6 +101,7 @@ export class AuthService {
       sub: user.id,
       username: user.username,
       role: user.role,
+      roles: effectiveRoles,
     });
 
     await this.auditLog.record({
@@ -88,7 +109,7 @@ export class AuthService {
       action: 'AUTH_LOGIN',
       entityType: 'User',
       entityId: user.id,
-      newValues: { role: user.role },
+      newValues: { role: user.role, roles: effectiveRoles },
       ipAddress,
     });
 
@@ -101,6 +122,7 @@ export class AuthService {
         fullName: user.fullName,
         phone: user.phone,
         role: user.role,
+        roles: effectiveRoles,
         doctorProfile: user.doctorProfile,
       },
     };
@@ -114,30 +136,44 @@ export class AuthService {
     if (!user) {
       throw new NotFoundException('Không tìm thấy người dùng');
     }
-    return user;
+    return withNormalizedRoles(user);
   }
 
   async listUsers(params: { role?: UserRole; isActive?: boolean; search?: string }) {
-    return this.prisma.user.findMany({
-      where: {
-        ...(params.role ? { role: params.role } : {}),
-        ...(typeof params.isActive === 'boolean' ? { isActive: params.isActive } : {}),
-        ...(params.search
-          ? {
-              OR: [
-                { username: { contains: params.search, mode: 'insensitive' } },
-                { fullName: { contains: params.search, mode: 'insensitive' } },
-                { phone: { contains: params.search, mode: 'insensitive' } },
-              ],
-            }
-          : {}),
-      },
+    const andConditions: Prisma.UserWhereInput[] = [];
+    if (params.role) {
+      andConditions.push({
+        OR: [{ role: params.role }, { roles: { has: params.role } }],
+      });
+    }
+    if (typeof params.isActive === 'boolean') {
+      andConditions.push({ isActive: params.isActive });
+    }
+    if (params.search) {
+      andConditions.push({
+        OR: [
+          { username: { contains: params.search, mode: 'insensitive' } },
+          { fullName: { contains: params.search, mode: 'insensitive' } },
+          { phone: { contains: params.search, mode: 'insensitive' } },
+        ],
+      });
+    }
+
+    const users = await this.prisma.user.findMany({
+      where: andConditions.length > 0 ? { AND: andConditions } : {},
       select: USER_PUBLIC_SELECT,
       orderBy: [{ role: 'asc' }, { createdAt: 'desc' }],
     });
+
+    return users.map(withNormalizedRoles);
   }
 
   async createUser(dto: CreateUserDto, actorId: string, ipAddress?: string) {
+    const effectiveRoles = normalizeRoles(dto.roles, dto.role);
+    if (effectiveRoles.length === 0) {
+      throw new BadRequestException('Vui lòng chọn ít nhất 1 vai trò RBAC cho tài khoản');
+    }
+
     const existing = await this.prisma.user.findFirst({
       where: {
         OR: [
@@ -158,7 +194,8 @@ export class AuthService {
         passwordHash,
         fullName: dto.fullName.trim(),
         phone: dto.phone?.trim() || null,
-        role: dto.role,
+        role: effectiveRoles[0],
+        roles: effectiveRoles,
         isActive: dto.isActive ?? true,
       },
       select: USER_PUBLIC_SELECT,
@@ -173,12 +210,13 @@ export class AuthService {
         username: created.username,
         fullName: created.fullName,
         role: created.role,
+        roles: created.roles,
         isActive: created.isActive,
       },
       ipAddress,
     });
 
-    return created;
+    return withNormalizedRoles(created);
   }
 
   async updateUser(id: string, dto: UpdateUserDto, actorId: string, ipAddress?: string) {
@@ -187,12 +225,54 @@ export class AuthService {
       throw new NotFoundException('Không tìm thấy tài khoản');
     }
 
-    const updateData: Record<string, unknown> = {};
-    if (dto.email !== undefined) updateData.email = dto.email ? dto.email.trim().toLowerCase() : null;
+    const existingRoles = normalizeRoles(existing.roles, existing.role);
+    const updateData: Prisma.UserUpdateInput = {};
+
+    if (dto.email !== undefined) {
+      const normalizedEmail = dto.email ? dto.email.trim().toLowerCase() : null;
+      if (normalizedEmail && normalizedEmail !== existing.email) {
+        const conflict = await this.prisma.user.findUnique({
+          where: { email: normalizedEmail },
+        });
+        if (conflict && conflict.id !== id) {
+          throw new ConflictException('Email này đã được sử dụng bởi tài khoản khác');
+        }
+      }
+      updateData.email = normalizedEmail;
+    }
+
     if (dto.fullName !== undefined) updateData.fullName = dto.fullName.trim();
     if (dto.phone !== undefined) updateData.phone = dto.phone?.trim() || null;
-    if (dto.role !== undefined) updateData.role = dto.role;
-    if (dto.isActive !== undefined) updateData.isActive = dto.isActive;
+
+    if (dto.roles !== undefined) {
+      const nextRoles = normalizeRoles(dto.roles);
+      if (nextRoles.length === 0) {
+        throw new BadRequestException('Tài khoản phải có ít nhất 1 vai trò RBAC');
+      }
+      if (id === actorId && !nextRoles.includes(UserRole.ADMIN)) {
+        throw new BadRequestException(
+          'Không thể tự gỡ quyền ADMIN của chính tài khoản đang đăng nhập',
+        );
+      }
+      updateData.roles = nextRoles;
+      updateData.role = nextRoles[0];
+    } else if (dto.role !== undefined) {
+      if (id === actorId && dto.role !== UserRole.ADMIN) {
+        throw new BadRequestException(
+          'Không thể tự gỡ quyền ADMIN của chính tài khoản đang đăng nhập',
+        );
+      }
+      updateData.role = dto.role;
+      updateData.roles = [dto.role];
+    }
+
+    if (dto.isActive !== undefined) {
+      if (id === actorId && dto.isActive === false) {
+        throw new BadRequestException('Không thể tự khóa tài khoản đang đăng nhập');
+      }
+      updateData.isActive = dto.isActive;
+    }
+
     if (dto.password) {
       updateData.passwordHash = await bcrypt.hash(dto.password, 10);
     }
@@ -211,17 +291,19 @@ export class AuthService {
       oldValues: {
         fullName: existing.fullName,
         role: existing.role,
+        roles: existingRoles,
         isActive: existing.isActive,
       },
       newValues: {
         fullName: updated.fullName,
         role: updated.role,
+        roles: updated.roles,
         isActive: updated.isActive,
         passwordChanged: Boolean(dto.password),
       },
       ipAddress,
     });
 
-    return updated;
+    return withNormalizedRoles(updated);
   }
 }

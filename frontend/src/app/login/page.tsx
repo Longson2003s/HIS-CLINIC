@@ -4,7 +4,7 @@ import { FormEvent, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Activity, Lock, ShieldCheck, User } from 'lucide-react';
 import { apiClient } from '@/lib/api';
-import { getDefaultRouteForRole, useAuthStore } from '@/store/auth.store';
+import { getDefaultRouteForUser, useAuthStore } from '@/store/auth.store';
 import { AuthUser } from '@/types/his.types';
 
 const DEMO_ACCOUNTS = [
@@ -33,7 +33,7 @@ export default function LoginPage() {
         { username, password },
       );
       setSession(data.accessToken, data.user);
-      router.replace(getDefaultRouteForRole(data.user.role));
+      router.replace(getDefaultRouteForUser(data.user));
     } catch (err: unknown) {
       const message =
         (err as { response?: { data?: { message?: string | string[] } } })?.response?.data

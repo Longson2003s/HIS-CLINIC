@@ -21,22 +21,28 @@ export default function HomePage() {
       desc: 'Kiểm soát chặt cờ is_paid = true trước khi thực hiện & trả kết quả về màn hình bác sĩ.',
     },
     {
-      title: 'Thu ngân & Nhà thuốc',
+      title: 'Dashboard Tổng quan & Xuất Báo cáo',
+      role: 'ADMIN / CASHIER / DOCTOR',
+      href: '/reports',
+      desc: 'Tổng quan KPI, biểu đồ doanh thu, xuất Excel báo cáo doanh thu, chỉ định dịch vụ & đơn đẩy cổng BYT.',
+    },
+    {
+      title: 'Thu ngân / Viện phí',
       role: 'CASHIER',
       href: '/cashier',
-      desc: 'Tách đợt thu Công khám / CLS / Thuốc, hỗ trợ Tiền mặt & VietQR webhook.',
+      desc: 'Giao diện thu tiền Công khám / CLS / Thuốc, in phiếu thu, lịch sử thu & tổng thu Ngày / Tháng / Năm.',
+    },
+    {
+      title: 'Nhà thuốc & Bán lẻ',
+      role: 'CASHIER / DOCTOR',
+      href: '/pharmacy',
+      desc: 'Hiển thị đầy đủ danh mục thuốc chuẩn BYT, kê đơn bán lẻ thu tiền, trừ tồn kho & phát thuốc theo đơn.',
     },
     {
       title: 'Quản trị & Danh mục BYT',
       role: 'ADMIN',
       href: '/admin',
-      desc: 'Cấu hình CSKCB, RBAC 4 vai trò, Bác sĩ, Dịch vụ, Thuốc mã QG & ICD-10.',
-    },
-    {
-      title: 'Báo cáo & Giám sát BYT',
-      role: 'ADMIN / CASHIER',
-      href: '/reports',
-      desc: 'Doanh thu theo ca, mặt bệnh ICD-10 & giám sát đẩy đơn donthuocquocgia.vn.',
+      desc: 'Import Excel thuốc & DMKT, liên kết DMKT chuẩn BYT, điều chỉnh giá & liên thông đơn thuốc quốc gia.',
     },
   ];
 

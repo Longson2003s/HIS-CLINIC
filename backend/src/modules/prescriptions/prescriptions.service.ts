@@ -16,6 +16,10 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogService } from '../../common/services/audit-log.service';
 import { calculateAgeInMonths, getLocalDateOnly } from '../../common/utils/date.util';
 import {
+  validateVietnamNationalDrugCode,
+  validateVietnamNationalPrescriptionCode,
+} from '../../common/utils/moh-standards.util';
+import {
   NationalGatewayClient,
   NationalSyncService,
 } from '../national-sync';
@@ -126,9 +130,10 @@ export class PrescriptionsService {
       if (!med) {
         throw new BadRequestException(`Thuốc (${item.medicineId}) không tồn tại hoặc đã khóa`);
       }
-      if (!med.nationalDrugCode || !med.nationalDrugCode.trim()) {
+      const drugCodeCheck = validateVietnamNationalDrugCode(med.nationalDrugCode);
+      if (!drugCodeCheck.valid) {
         throw new BadRequestException(
-          `PRE-VALIDATION FAILED: Thuốc "${med.name}" thiếu Mã dược quốc gia (national_drug_code), không thể liên thông donthuocquocgia.vn`,
+          `PRE-VALIDATION FAILED: Thuốc "${med.name}" có Mã dược quốc gia "${med.nationalDrugCode || ''}" chưa đúng chuẩn Bộ Y tế (${drugCodeCheck.reason}), không thể liên thông donthuocquocgia.vn`,
         );
       }
       const unitPrice = Number(med.unitPrice);
@@ -136,7 +141,7 @@ export class PrescriptionsService {
       return {
         medicine: med,
         medicineId: med.id,
-        nationalDrugCode: med.nationalDrugCode.trim(),
+        nationalDrugCode: drugCodeCheck.normalized,
         medicineName: med.name,
         unit: med.unit,
         quantity: item.quantity,
@@ -828,5 +833,511 @@ export class PrescriptionsService {
       orderBy: { createdAt: 'desc' },
       take: params.limit ? Math.min(params.limit, 200) : 50,
     });
+  }
+
+  /**
+   * 7. TỔNG QUAN & KIỂM TRA CHUẨN MÃ BYT TẤT CẢ ĐƠN THUỐC QUỐC GIA
+   */
+  async getNationalSyncOverview(params: {
+    syncStatus?: NationalSyncStatus;
+    search?: string;
+    limit?: number;
+  }) {
+    const [clinicConfig, statusGroups, prescriptions] = await Promise.all([
+      this.prisma.clinicConfig.findFirst({
+        where: { isActive: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.prescription.groupBy({
+        by: ['syncStatus'],
+        _count: { _all: true },
+      }),
+      this.prisma.prescription.findMany({
+        where: {
+          ...(params.syncStatus ? { syncStatus: params.syncStatus } : {}),
+          ...(params.search?.trim()
+            ? {
+                OR: [
+                  {
+                    nationalPrescriptionCode: {
+                      contains: params.search.trim(),
+                      mode: 'insensitive',
+                    },
+                  },
+                  {
+                    patient: {
+                      fullName: { contains: params.search.trim(), mode: 'insensitive' },
+                    },
+                  },
+                  {
+                    patient: {
+                      phone: { contains: params.search.trim(), mode: 'insensitive' },
+                    },
+                  },
+                ],
+              }
+            : {}),
+        },
+        include: {
+          patient: { select: { id: true, patientCode: true, fullName: true, phone: true } },
+          doctor: {
+            select: {
+              id: true,
+              fullName: true,
+              maLienThongBacSi: true,
+              doctorToken: true,
+            },
+          },
+          items: {
+            select: {
+              id: true,
+              medicineName: true,
+              nationalDrugCode: true,
+              quantity: true,
+              unit: true,
+            },
+          },
+          syncLogs: {
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            select: {
+              id: true,
+              action: true,
+              syncStatus: true,
+              httpStatus: true,
+              errorMessage: true,
+              lastSyncedAt: true,
+              retryCount: true,
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: params.limit ? Math.min(params.limit, 200) : 100,
+      }),
+    ]);
+
+    const summary: Record<NationalSyncStatus, number> = {
+      PENDING: 0,
+      SUCCESS: 0,
+      FAILED: 0,
+      CANCELLED: 0,
+    };
+    let totalPrescriptions = 0;
+    for (const g of statusGroups) {
+      summary[g.syncStatus] = g._count._all;
+      totalPrescriptions += g._count._all;
+    }
+
+    let compliantCount = 0;
+    let nonCompliantCount = 0;
+
+    const items = prescriptions.map((rx) => {
+      const codeCheck = validateVietnamNationalPrescriptionCode(
+        rx.nationalPrescriptionCode,
+        clinicConfig?.maCskcb,
+      );
+      const invalidDrugCodes = rx.items
+        .map((it) => ({
+          medicineName: it.medicineName,
+          nationalDrugCode: it.nationalDrugCode,
+          check: validateVietnamNationalDrugCode(it.nationalDrugCode),
+        }))
+        .filter((x) => !x.check.valid)
+        .map((x) => ({
+          medicineName: x.medicineName,
+          nationalDrugCode: x.nationalDrugCode,
+          reason: x.check.reason,
+        }));
+
+      const hasDoctorCredentials = Boolean(
+        rx.doctor.maLienThongBacSi?.trim() && rx.doctor.doctorToken?.trim(),
+      );
+      const isMohCompliant =
+        codeCheck.valid && invalidDrugCodes.length === 0 && hasDoctorCredentials;
+
+      if (isMohCompliant) compliantCount++;
+      else nonCompliantCount++;
+
+      const { doctorToken: _hidden, ...safeDoctor } = rx.doctor;
+      return {
+        id: rx.id,
+        nationalPrescriptionCode: rx.nationalPrescriptionCode,
+        prescriptionType: rx.prescriptionType,
+        status: rx.status,
+        syncStatus: rx.syncStatus,
+        createdAt: rx.createdAt,
+        patient: rx.patient,
+        doctor: safeDoctor,
+        items: rx.items,
+        latestSyncLog: rx.syncLogs[0] || null,
+        mohCompliance: {
+          isCompliant: isMohCompliant,
+          prescriptionCodeValid: codeCheck.valid,
+          prescriptionCodeFormat: codeCheck.standardFormat || null,
+          prescriptionCodeReason: codeCheck.reason || null,
+          hasDoctorCredentials,
+          invalidDrugCodes,
+        },
+      };
+    });
+
+    return {
+      gateway: {
+        configured: Boolean(clinicConfig && clinicConfig.maCskcb && clinicConfig.clinicToken),
+        maCskcb: clinicConfig?.maCskcb || null,
+        clinicName: clinicConfig?.clinicName || null,
+        apiEndpoint: clinicConfig?.apiEndpoint || 'https://donthuocquocgia.vn/api/v1',
+        mockMode: (process.env.NATIONAL_RX_MOCK_MODE ?? 'true').toLowerCase() !== 'false',
+      },
+      summary: {
+        totalPrescriptions,
+        compliantCount,
+        nonCompliantCount,
+        ...summary,
+      },
+      items,
+    };
+  }
+
+  /**
+   * 8. LIÊN THÔNG TẤT CẢ ĐƠN THUỐC QUỐC GIA ĐẠT CHUẨN MÃ BỘ Y TẾ (PENDING + FAILED)
+   */
+  async syncAllEligiblePrescriptions(actorId: string, ipAddress?: string) {
+    const clinicConfig = await this.prisma.clinicConfig.findFirst({
+      where: { isActive: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!clinicConfig || !/^[A-Za-z0-9]{5}$/.test(clinicConfig.maCskcb)) {
+      throw new BadRequestException(
+        'Chưa cấu hình Mã CSKCB 5 ký tự (clinic_configs) để liên thông Cổng đơn thuốc quốc gia',
+      );
+    }
+
+    const candidates = await this.prisma.prescription.findMany({
+      where: {
+        status: PrescriptionStatus.ACTIVE,
+        syncStatus: { in: [NationalSyncStatus.PENDING, NationalSyncStatus.FAILED] },
+      },
+      include: {
+        patient: true,
+        doctor: true,
+        items: true,
+      },
+      orderBy: { createdAt: 'asc' },
+      take: 200,
+    });
+
+    let syncedCount = 0;
+    let queuedCount = 0;
+    let nonCompliantCount = 0;
+    let errorCount = 0;
+    const details: {
+      nationalPrescriptionCode: string;
+      status: string;
+      message?: string;
+    }[] = [];
+
+    for (const rx of candidates) {
+      const codeCheck = validateVietnamNationalPrescriptionCode(
+        rx.nationalPrescriptionCode,
+        clinicConfig.maCskcb,
+      );
+      const invalidItems = rx.items.filter(
+        (it) => !validateVietnamNationalDrugCode(it.nationalDrugCode).valid,
+      );
+
+      if (!codeCheck.valid || invalidItems.length > 0) {
+        nonCompliantCount++;
+        details.push({
+          nationalPrescriptionCode: rx.nationalPrescriptionCode,
+          status: 'NON_COMPLIANT',
+          message: !codeCheck.valid
+            ? codeCheck.reason
+            : `Có ${invalidItems.length} thuốc thiếu/sai Mã dược quốc gia BYT`,
+        });
+        continue;
+      }
+
+      if (!rx.doctor.maLienThongBacSi?.trim() || !rx.doctor.doctorToken?.trim()) {
+        nonCompliantCount++;
+        details.push({
+          nationalPrescriptionCode: rx.nationalPrescriptionCode,
+          status: 'NON_COMPLIANT',
+          message: `Bác sĩ ${rx.doctor.fullName} thiếu mã liên thông hoặc doctor_token BYT`,
+        });
+        continue;
+      }
+
+      const payload = this.gatewayClient.buildSubmitPayload({
+        clinicConfig,
+        doctor: rx.doctor,
+        patient: rx.patient,
+        prescription: rx,
+      });
+
+      const syncLog = await this.prisma.$transaction(async (tx) => {
+        await tx.prescription.update({
+          where: { id: rx.id },
+          data: { syncStatus: NationalSyncStatus.PENDING },
+        });
+        return tx.nationalSyncLog.create({
+          data: {
+            prescriptionId: rx.id,
+            action: NationalSyncAction.SUBMIT,
+            syncStatus: NationalSyncStatus.PENDING,
+            retryCount: 0,
+            requestPayload: payload as Prisma.InputJsonValue,
+          },
+        });
+      });
+
+      try {
+        await this.nationalSyncService.enqueuePrescriptionSync(rx.id, syncLog.id);
+        queuedCount++;
+        details.push({
+          nationalPrescriptionCode: rx.nationalPrescriptionCode,
+          status: 'QUEUED',
+        });
+      } catch {
+        const directRes = await this.gatewayClient.submitPrescription(
+          {
+            clinicConfig,
+            doctor: rx.doctor,
+            patient: rx.patient,
+            prescription: rx,
+          },
+          payload,
+        );
+        if (directRes.success) {
+          await this.prisma.$transaction([
+            this.prisma.nationalSyncLog.update({
+              where: { id: syncLog.id },
+              data: {
+                syncStatus: NationalSyncStatus.SUCCESS,
+                httpStatus: directRes.httpStatus,
+                responsePayload: directRes.responsePayload as Prisma.InputJsonValue,
+                lastSyncedAt: new Date(),
+              },
+            }),
+            this.prisma.prescription.update({
+              where: { id: rx.id },
+              data: { syncStatus: NationalSyncStatus.SUCCESS },
+            }),
+          ]);
+          syncedCount++;
+          details.push({
+            nationalPrescriptionCode: rx.nationalPrescriptionCode,
+            status: 'SYNCED_DIRECT',
+          });
+        } else {
+          await this.prisma.$transaction([
+            this.prisma.nationalSyncLog.update({
+              where: { id: syncLog.id },
+              data: {
+                syncStatus: NationalSyncStatus.FAILED,
+                httpStatus: directRes.httpStatus,
+                errorMessage: directRes.errorMessage || 'Lỗi liên thông cổng BYT',
+                responsePayload: directRes.responsePayload as Prisma.InputJsonValue,
+              },
+            }),
+            this.prisma.prescription.update({
+              where: { id: rx.id },
+              data: { syncStatus: NationalSyncStatus.FAILED },
+            }),
+          ]);
+          errorCount++;
+          details.push({
+            nationalPrescriptionCode: rx.nationalPrescriptionCode,
+            status: 'FAILED',
+            message: directRes.errorMessage,
+          });
+        }
+      }
+    }
+
+    await this.auditLog.record({
+      userId: actorId,
+      action: 'PRESCRIPTION_BATCH_SYNC_ALL_NATIONAL',
+      entityType: 'Prescription',
+      entityId: 'BATCH_SYNC',
+      newValues: {
+        totalChecked: candidates.length,
+        queuedCount,
+        syncedCount,
+        nonCompliantCount,
+        errorCount,
+      },
+      ipAddress,
+    });
+
+    return {
+      totalChecked: candidates.length,
+      queuedCount,
+      syncedCount,
+      nonCompliantCount,
+      errorCount,
+      details,
+    };
+  }
+
+  /**
+   * 9. CHUẨN HÓA MÃ ĐƠN THUỐC 14 KÝ TỰ KHI PHÒNG KHÁM CẬP NHẬT MÃ CSKCB MỚI (VD: 79001 -> 79EWP)
+   * Cập nhật prefix 5 ký tự CSKCB trên prescription, đồng bộ lại requestPayload/invoiceItem và đẩy lại cổng BYT
+   */
+  async standardizeMismatchedCskcbCodes(actorId: string, ipAddress?: string) {
+    const clinicConfig = await this.prisma.clinicConfig.findFirst({
+      where: { isActive: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!clinicConfig || !/^[A-Za-z0-9]{5}$/.test(clinicConfig.maCskcb)) {
+      throw new BadRequestException(
+        'Chưa cấu hình Mã CSKCB 5 ký tự hợp lệ trong clinic_configs',
+      );
+    }
+
+    const facilityCode = clinicConfig.maCskcb.trim().toUpperCase();
+    const allPrescriptions = await this.prisma.prescription.findMany({
+      include: {
+        patient: true,
+        doctor: true,
+        items: true,
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    const mismatched = allPrescriptions.filter(
+      (rx) => !rx.nationalPrescriptionCode.toUpperCase().startsWith(facilityCode),
+    );
+
+    const updatedList: { oldCode: string; newCode: string; requeued: boolean }[] = [];
+
+    for (const rx of mismatched) {
+      const oldCode = rx.nationalPrescriptionCode;
+      // Preserve 7-char random suffix & prescriptionType if valid, otherwise regenerate clean 14-char code
+      const suffixPart = oldCode.slice(5);
+      let newCode = /^[A-Z0-9]{7}-[chn]$/.test(suffixPart)
+        ? `${facilityCode}${suffixPart}`
+        : generateNationalPrescriptionCode(facilityCode, rx.prescriptionType);
+
+      // Ensure uniqueness
+      const collision = await this.prisma.prescription.findUnique({
+        where: { nationalPrescriptionCode: newCode },
+        select: { id: true },
+      });
+      if (collision) {
+        newCode = generateNationalPrescriptionCode(facilityCode, rx.prescriptionType);
+      }
+
+      const rebuiltPayload = this.gatewayClient.buildSubmitPayload({
+        clinicConfig,
+        doctor: rx.doctor,
+        patient: rx.patient,
+        prescription: {
+          ...rx,
+          nationalPrescriptionCode: newCode,
+        },
+      });
+
+      const createdLog = await this.prisma.$transaction(async (tx) => {
+        await tx.prescription.update({
+          where: { id: rx.id },
+          data: {
+            nationalPrescriptionCode: newCode,
+            syncStatus:
+              rx.status === PrescriptionStatus.ACTIVE
+                ? NationalSyncStatus.PENDING
+                : rx.syncStatus,
+          },
+        });
+
+        // Update invoice item descriptions referencing old code
+        const linkedInvoiceItems = await tx.invoiceItem.findMany({
+          where: { prescriptionId: rx.id },
+        });
+        for (const invItem of linkedInvoiceItems) {
+          if (invItem.description.includes(oldCode)) {
+            await tx.invoiceItem.update({
+              where: { id: invItem.id },
+              data: { description: invItem.description.replace(oldCode, newCode) },
+            });
+          }
+        }
+
+        if (rx.status === PrescriptionStatus.ACTIVE) {
+          return tx.nationalSyncLog.create({
+            data: {
+              prescriptionId: rx.id,
+              action: NationalSyncAction.SUBMIT,
+              syncStatus: NationalSyncStatus.PENDING,
+              retryCount: 0,
+              requestPayload: rebuiltPayload as Prisma.InputJsonValue,
+            },
+          });
+        }
+        return null;
+      });
+
+      let requeued = false;
+      if (createdLog) {
+        try {
+          await this.nationalSyncService.enqueuePrescriptionSync(rx.id, createdLog.id);
+          requeued = true;
+        } catch {
+          const directRes = await this.gatewayClient.submitPrescription(
+            {
+              clinicConfig,
+              doctor: rx.doctor,
+              patient: rx.patient,
+              prescription: { ...rx, nationalPrescriptionCode: newCode },
+            },
+            rebuiltPayload,
+          );
+          await this.prisma.$transaction([
+            this.prisma.nationalSyncLog.update({
+              where: { id: createdLog.id },
+              data: {
+                syncStatus: directRes.success
+                  ? NationalSyncStatus.SUCCESS
+                  : NationalSyncStatus.FAILED,
+                httpStatus: directRes.httpStatus,
+                responsePayload: directRes.responsePayload as Prisma.InputJsonValue,
+                lastSyncedAt: directRes.success ? new Date() : null,
+                errorMessage: directRes.errorMessage || null,
+              },
+            }),
+            this.prisma.prescription.update({
+              where: { id: rx.id },
+              data: {
+                syncStatus: directRes.success
+                  ? NationalSyncStatus.SUCCESS
+                  : NationalSyncStatus.FAILED,
+              },
+            }),
+          ]);
+          requeued = directRes.success;
+        }
+      }
+
+      updatedList.push({ oldCode, newCode, requeued });
+    }
+
+    await this.auditLog.record({
+      userId: actorId,
+      action: 'PRESCRIPTION_STANDARDIZE_CSKCB_CODES',
+      entityType: 'Prescription',
+      entityId: facilityCode,
+      newValues: {
+        targetMaCskcb: facilityCode,
+        updatedCount: updatedList.length,
+        changes: updatedList,
+      },
+      ipAddress,
+    });
+
+    return {
+      targetMaCskcb: facilityCode,
+      updatedCount: updatedList.length,
+      details: updatedList,
+    };
   }
 }

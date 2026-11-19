@@ -8,12 +8,20 @@ import { DrugType, Prisma, RoomType, ServiceCategory } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogService } from '../../common/services/audit-log.service';
 import { encryptSecret } from '../../common/utils/crypto.util';
+import {
+  normalizeVietnameseKey,
+  validateVietnamNationalDrugCode,
+} from '../../common/utils/moh-standards.util';
 import { UpsertClinicConfigDto } from './dto/clinic-config.dto';
 import { CreateRoomDto, UpdateRoomDto } from './dto/room.dto';
 import { CreateDoctorDto, UpdateDoctorDto } from './dto/doctor.dto';
 import { CreateServiceDto, UpdateServiceDto } from './dto/service.dto';
 import { CreateMedicineDto, UpdateMedicineDto } from './dto/medicine.dto';
 import { BulkImportIcd10Dto, CreateIcd10Dto, UpdateIcd10Dto } from './dto/icd10.dto';
+import {
+  CreateStandardTechnicalDto,
+  UpdateStandardTechnicalDto,
+} from './dto/standard-technical.dto';
 
 @Injectable()
 export class CatalogsService {
@@ -57,10 +65,31 @@ export class CatalogsService {
     const payload = {
       maCskcb: dto.maCskcb.trim().toUpperCase(),
       clinicName: dto.clinicName.trim(),
+      healthDepartment: dto.healthDepartment?.trim() || null,
+      organizationForm: dto.organizationForm?.trim() || null,
+      province: dto.province?.trim() || null,
+      ward: dto.ward?.trim() || null,
       address: dto.address.trim(),
       phone: dto.phone?.trim() || null,
+      secondaryPhone: dto.secondaryPhone?.trim() || null,
+      email: dto.email?.trim() || null,
+      contactEmailPortal: dto.contactEmailPortal?.trim() || null,
+      website: dto.website?.trim() || null,
       taxCode: dto.taxCode?.trim() || null,
+      businessLicenseDate: dto.businessLicenseDate?.trim() || null,
+      insuranceCode: dto.insuranceCode?.trim() || null,
+      operatingLicenseNo: dto.operatingLicenseNo?.trim() || null,
+      operatingLicenseDate: dto.operatingLicenseDate?.trim() || null,
+      operatingLicenseIssuer: dto.operatingLicenseIssuer?.trim() || null,
       representativeName: dto.representativeName?.trim() || null,
+      representativeCccd: dto.representativeCccd?.trim() || null,
+      representativeCchnNo: dto.representativeCchnNo?.trim() || null,
+      representativeCchnDate: dto.representativeCchnDate?.trim() || null,
+      representativeCchnIssuer: dto.representativeCchnIssuer?.trim() || null,
+      workingHours: dto.workingHours?.trim() || null,
+      professionalScope: dto.professionalScope?.trim() || null,
+      invoiceEntityName: dto.invoiceEntityName?.trim() || null,
+      invoiceAddress: dto.invoiceAddress?.trim() || null,
       apiEndpoint: dto.apiEndpoint?.trim() || 'https://donthuocquocgia.vn/api/v1',
       clinicToken: encryptedToken,
       requireExamPaymentBeforeConsult:
@@ -148,9 +177,24 @@ export class CatalogsService {
     const existing = await this.prisma.room.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Không tìm thấy phòng');
 
+    let nextCode: string | undefined;
+    if (dto.code !== undefined) {
+      nextCode = dto.code.trim().toUpperCase();
+      if (!nextCode) {
+        throw new BadRequestException('Mã phòng không được để trống');
+      }
+      if (nextCode !== existing.code) {
+        const conflict = await this.prisma.room.findUnique({ where: { code: nextCode } });
+        if (conflict) {
+          throw new ConflictException(`Mã phòng ${nextCode} đã tồn tại`);
+        }
+      }
+    }
+
     const updated = await this.prisma.room.update({
       where: { id },
       data: {
+        ...(nextCode !== undefined ? { code: nextCode } : {}),
         ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
         ...(dto.department !== undefined ? { department: dto.department.trim() } : {}),
         ...(dto.roomType !== undefined ? { roomType: dto.roomType } : {}),
@@ -163,12 +207,72 @@ export class CatalogsService {
       action: 'ROOM_UPDATE',
       entityType: 'Room',
       entityId: id,
-      oldValues: { name: existing.name, isActive: existing.isActive },
-      newValues: { name: updated.name, isActive: updated.isActive },
+      oldValues: {
+        code: existing.code,
+        name: existing.name,
+        department: existing.department,
+        roomType: existing.roomType,
+        isActive: existing.isActive,
+      },
+      newValues: {
+        code: updated.code,
+        name: updated.name,
+        department: updated.department,
+        roomType: updated.roomType,
+        isActive: updated.isActive,
+      },
       ipAddress,
     });
 
     return updated;
+  }
+
+  async deleteRoom(id: string, actorId: string, ipAddress?: string) {
+    const existing = await this.prisma.room.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Không tìm thấy phòng');
+
+    const [visitCount, orderCount] = await Promise.all([
+      this.prisma.visit.count({ where: { roomId: id } }),
+      this.prisma.serviceOrder.count({ where: { assignedRoomId: id } }),
+    ]);
+
+    if (visitCount > 0 || orderCount > 0) {
+      throw new ConflictException(
+        `Không thể xóa phòng "${existing.name}" vì đang có ${visitCount} lượt khám và ${orderCount} phiếu chỉ định CLS liên kết. Vui lòng chuyển sang trạng thái "Ngưng hoạt động" để bảo toàn lịch sử khám bệnh.`,
+      );
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.doctor.updateMany({
+        where: { defaultRoomId: id },
+        data: { defaultRoomId: null },
+      }),
+      this.prisma.service.updateMany({
+        where: { defaultRoomId: id },
+        data: { defaultRoomId: null },
+      }),
+      this.prisma.room.delete({ where: { id } }),
+    ]);
+
+    await this.auditLog.record({
+      userId: actorId,
+      action: 'ROOM_DELETE',
+      entityType: 'Room',
+      entityId: id,
+      oldValues: {
+        code: existing.code,
+        name: existing.name,
+        department: existing.department,
+        roomType: existing.roomType,
+      },
+      ipAddress,
+    });
+
+    return {
+      deleted: true,
+      id,
+      message: `Đã xóa phòng ${existing.code} - ${existing.name}`,
+    };
   }
 
   // ===========================================================================
@@ -190,7 +294,7 @@ export class CatalogsService {
           : {}),
       },
       include: {
-        user: { select: { id: true, username: true, role: true, isActive: true } },
+        user: { select: { id: true, username: true, role: true, roles: true, isActive: true } },
         defaultRoom: { select: { id: true, code: true, name: true, department: true } },
       },
       orderBy: { fullName: 'asc' },
@@ -212,10 +316,19 @@ export class CatalogsService {
     }
 
     if (dto.userId) {
-      const user = await this.prisma.user.findUnique({ where: { id: dto.userId } });
+      const user = await this.prisma.user.findUnique({
+        where: { id: dto.userId },
+        include: { doctorProfile: { select: { id: true, fullName: true } } },
+      });
       if (!user) throw new NotFoundException('Không tìm thấy tài khoản người dùng liên kết');
-      if (user.role !== 'DOCTOR') {
+      const userRoles = user.roles?.length ? user.roles : [user.role];
+      if (!userRoles.includes('DOCTOR')) {
         throw new BadRequestException('Tài khoản liên kết hồ sơ bác sĩ phải có vai trò DOCTOR');
+      }
+      if (user.doctorProfile) {
+        throw new ConflictException(
+          `Tài khoản ${user.username} đã được liên kết với bác sĩ ${user.doctorProfile.fullName}`,
+        );
       }
     }
 
@@ -223,8 +336,13 @@ export class CatalogsService {
       data: {
         userId: dto.userId || null,
         fullName: dto.fullName.trim(),
+        dob: dto.dob?.trim() || null,
+        cccd: dto.cccd?.trim() || null,
         specialty: dto.specialty?.trim() || null,
         licenseNumber: dto.licenseNumber?.trim() || null,
+        licenseIssueDate: dto.licenseIssueDate?.trim() || null,
+        licenseIssuer: dto.licenseIssuer?.trim() || null,
+        scopeAdjustmentDecision: dto.scopeAdjustmentDecision?.trim() || null,
         maLienThongBacSi: maLienThong,
         doctorToken: encryptSecret(dto.doctorToken.trim()),
         digitalSignatureCert: dto.digitalSignatureCert?.trim() || null,
@@ -232,7 +350,7 @@ export class CatalogsService {
         isActive: dto.isActive ?? true,
       },
       include: {
-        user: { select: { id: true, username: true, role: true } },
+        user: { select: { id: true, username: true, role: true, roles: true } },
         defaultRoom: { select: { id: true, code: true, name: true } },
       },
     });
@@ -258,20 +376,55 @@ export class CatalogsService {
     const existing = await this.prisma.doctor.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Không tìm thấy bác sĩ');
 
+    if (dto.maLienThongBacSi !== undefined) {
+      const nextMa = dto.maLienThongBacSi.trim();
+      if (!nextMa) {
+        throw new BadRequestException('Mã liên thông bác sĩ không được để trống');
+      }
+      if (nextMa !== existing.maLienThongBacSi) {
+        const conflict = await this.prisma.doctor.findUnique({
+          where: { maLienThongBacSi: nextMa },
+        });
+        if (conflict) {
+          throw new ConflictException(`Mã liên thông bác sĩ ${nextMa} đã tồn tại`);
+        }
+      }
+    }
+
     if (dto.userId) {
-      const user = await this.prisma.user.findUnique({ where: { id: dto.userId } });
-      if (!user || user.role !== 'DOCTOR') {
+      const user = await this.prisma.user.findUnique({
+        where: { id: dto.userId },
+        include: { doctorProfile: { select: { id: true, fullName: true } } },
+      });
+      const userRoles = user ? (user.roles?.length ? user.roles : [user.role]) : [];
+      if (!user || !userRoles.includes('DOCTOR')) {
         throw new BadRequestException('Tài khoản liên kết không hợp lệ hoặc không có vai trò DOCTOR');
+      }
+      if (user.doctorProfile && user.doctorProfile.id !== id) {
+        throw new ConflictException(
+          `Tài khoản ${user.username} đã được liên kết với bác sĩ ${user.doctorProfile.fullName}`,
+        );
       }
     }
 
     const updated = await this.prisma.doctor.update({
       where: { id },
       data: {
-        ...(dto.userId !== undefined ? { userId: dto.userId } : {}),
+        ...(dto.userId !== undefined ? { userId: dto.userId || null } : {}),
         ...(dto.fullName !== undefined ? { fullName: dto.fullName.trim() } : {}),
+        ...(dto.dob !== undefined ? { dob: dto.dob?.trim() || null } : {}),
+        ...(dto.cccd !== undefined ? { cccd: dto.cccd?.trim() || null } : {}),
         ...(dto.specialty !== undefined ? { specialty: dto.specialty?.trim() || null } : {}),
         ...(dto.licenseNumber !== undefined ? { licenseNumber: dto.licenseNumber?.trim() || null } : {}),
+        ...(dto.licenseIssueDate !== undefined
+          ? { licenseIssueDate: dto.licenseIssueDate?.trim() || null }
+          : {}),
+        ...(dto.licenseIssuer !== undefined
+          ? { licenseIssuer: dto.licenseIssuer?.trim() || null }
+          : {}),
+        ...(dto.scopeAdjustmentDecision !== undefined
+          ? { scopeAdjustmentDecision: dto.scopeAdjustmentDecision?.trim() || null }
+          : {}),
         ...(dto.maLienThongBacSi !== undefined
           ? { maLienThongBacSi: dto.maLienThongBacSi.trim() }
           : {}),
@@ -281,11 +434,11 @@ export class CatalogsService {
         ...(dto.digitalSignatureCert !== undefined
           ? { digitalSignatureCert: dto.digitalSignatureCert?.trim() || null }
           : {}),
-        ...(dto.defaultRoomId !== undefined ? { defaultRoomId: dto.defaultRoomId } : {}),
+        ...(dto.defaultRoomId !== undefined ? { defaultRoomId: dto.defaultRoomId || null } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       },
       include: {
-        user: { select: { id: true, username: true, role: true } },
+        user: { select: { id: true, username: true, role: true, roles: true } },
         defaultRoom: { select: { id: true, code: true, name: true } },
       },
     });
@@ -313,30 +466,210 @@ export class CatalogsService {
     return { ...safe, hasDoctorToken: true };
   }
 
+  async deleteDoctor(id: string, actorId: string, ipAddress?: string) {
+    const existing = await this.prisma.doctor.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Không tìm thấy hồ sơ bác sĩ');
+
+    const [visitCount, prescriptionCount] = await Promise.all([
+      this.prisma.visit.count({ where: { doctorId: id } }),
+      this.prisma.prescription.count({ where: { doctorId: id } }),
+    ]);
+
+    if (visitCount > 0 || prescriptionCount > 0) {
+      throw new ConflictException(
+        `Không thể xóa hồ sơ bác sĩ "${existing.fullName}" vì đã có ${visitCount} lượt khám và ${prescriptionCount} đơn thuốc liên thông quốc gia. Vui lòng chuyển sang trạng thái "Ngưng hoạt động" để bảo toàn hồ sơ bệnh án.`,
+      );
+    }
+
+    await this.prisma.doctor.delete({ where: { id } });
+
+    await this.auditLog.record({
+      userId: actorId,
+      action: 'DOCTOR_DELETE',
+      entityType: 'Doctor',
+      entityId: id,
+      oldValues: {
+        fullName: existing.fullName,
+        maLienThongBacSi: existing.maLienThongBacSi,
+        licenseNumber: existing.licenseNumber,
+      },
+      ipAddress,
+    });
+
+    return {
+      deleted: true,
+      id,
+      message: `Đã xóa hồ sơ bác sĩ ${existing.fullName}`,
+    };
+  }
+
   // ===========================================================================
-  // 4. SERVICES (CÔNG KHÁM & DỊCH VỤ CẬN LÂM SÀNG)
+  // 4. SERVICES & STANDARD TECHNICAL CATALOG (DANH MỤC KỸ THUẬT CHUẨN BYT)
   // ===========================================================================
+
+  async listStandardTechnicals(params: {
+    category?: ServiceCategory;
+    isActive?: boolean;
+    search?: string;
+    limit?: number;
+  }) {
+    const q = params.search?.trim();
+    return this.prisma.standardTechnicalCatalog.findMany({
+      where: {
+        ...(typeof params.isActive === 'boolean' ? { isActive: params.isActive } : {}),
+        ...(params.category ? { category: params.category } : {}),
+        ...(q
+          ? {
+              OR: [
+                { code: { contains: q, mode: 'insensitive' } },
+                { name: { contains: q, mode: 'insensitive' } },
+                { specialtyGroup: { contains: q, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+      },
+      include: {
+        _count: { select: { services: true } },
+      },
+      take: params.limit && params.limit > 0 ? Math.min(params.limit, 500) : 200,
+      orderBy: [{ code: 'asc' }],
+    });
+  }
+
+  async createStandardTechnical(
+    dto: CreateStandardTechnicalDto,
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const code = dto.code.trim().toUpperCase();
+    const saved = await this.prisma.standardTechnicalCatalog.upsert({
+      where: { code },
+      update: {
+        name: dto.name.trim(),
+        specialtyGroup: dto.specialtyGroup.trim(),
+        category: dto.category,
+        surgicalClass: dto.surgicalClass?.trim() || 'KPL',
+        circularRef: dto.circularRef?.trim() || 'TT 23/2024/TT-BYT',
+        referencePrice: dto.referencePrice ?? null,
+        isActive: dto.isActive ?? true,
+      },
+      create: {
+        code,
+        name: dto.name.trim(),
+        specialtyGroup: dto.specialtyGroup.trim(),
+        category: dto.category,
+        surgicalClass: dto.surgicalClass?.trim() || 'KPL',
+        circularRef: dto.circularRef?.trim() || 'TT 23/2024/TT-BYT',
+        referencePrice: dto.referencePrice ?? null,
+        isActive: dto.isActive ?? true,
+      },
+    });
+
+    await this.auditLog.record({
+      userId: actorId,
+      action: 'STANDARD_TECHNICAL_UPSERT',
+      entityType: 'StandardTechnicalCatalog',
+      entityId: saved.code,
+      newValues: {
+        code: saved.code,
+        name: saved.name,
+        category: saved.category,
+        referencePrice: saved.referencePrice ? Number(saved.referencePrice) : null,
+      },
+      ipAddress,
+    });
+
+    return saved;
+  }
+
+  async updateStandardTechnical(
+    codeParam: string,
+    dto: UpdateStandardTechnicalDto,
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const code = decodeURIComponent(codeParam).trim().toUpperCase();
+    const existing = await this.prisma.standardTechnicalCatalog.findUnique({ where: { code } });
+    if (!existing) {
+      throw new NotFoundException(`Không tìm thấy mã kỹ thuật chuẩn BYT ${code}`);
+    }
+
+    const updated = await this.prisma.standardTechnicalCatalog.update({
+      where: { code },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.specialtyGroup !== undefined
+          ? { specialtyGroup: dto.specialtyGroup.trim() }
+          : {}),
+        ...(dto.category !== undefined ? { category: dto.category } : {}),
+        ...(dto.surgicalClass !== undefined
+          ? { surgicalClass: dto.surgicalClass?.trim() || null }
+          : {}),
+        ...(dto.circularRef !== undefined ? { circularRef: dto.circularRef.trim() } : {}),
+        ...(dto.referencePrice !== undefined ? { referencePrice: dto.referencePrice } : {}),
+        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+      },
+      include: {
+        _count: { select: { services: true } },
+      },
+    });
+
+    await this.auditLog.record({
+      userId: actorId,
+      action: 'STANDARD_TECHNICAL_UPDATE',
+      entityType: 'StandardTechnicalCatalog',
+      entityId: code,
+      oldValues: {
+        name: existing.name,
+        referencePrice: existing.referencePrice ? Number(existing.referencePrice) : null,
+        isActive: existing.isActive,
+      },
+      newValues: {
+        name: updated.name,
+        referencePrice: updated.referencePrice ? Number(updated.referencePrice) : null,
+        isActive: updated.isActive,
+      },
+      ipAddress,
+    });
+
+    return updated;
+  }
 
   async listServices(params: {
     category?: ServiceCategory;
     isActive?: boolean;
     search?: string;
+    linkedOnly?: boolean;
   }) {
     return this.prisma.service.findMany({
       where: {
         ...(params.category ? { category: params.category } : {}),
         ...(typeof params.isActive === 'boolean' ? { isActive: params.isActive } : {}),
+        ...(params.linkedOnly === true ? { standardTechnicalCode: { not: null } } : {}),
+        ...(params.linkedOnly === false ? { standardTechnicalCode: null } : {}),
         ...(params.search
           ? {
               OR: [
                 { code: { contains: params.search, mode: 'insensitive' } },
                 { name: { contains: params.search, mode: 'insensitive' } },
+                { nationalServiceCode: { contains: params.search, mode: 'insensitive' } },
+                { standardTechnicalCode: { contains: params.search, mode: 'insensitive' } },
               ],
             }
           : {}),
       },
       include: {
         defaultRoom: { select: { id: true, code: true, name: true } },
+        standardTechnical: {
+          select: {
+            code: true,
+            name: true,
+            specialtyGroup: true,
+            surgicalClass: true,
+            circularRef: true,
+            referencePrice: true,
+          },
+        },
       },
       orderBy: [{ category: 'asc' }, { name: 'asc' }],
     });
@@ -347,10 +680,31 @@ export class CatalogsService {
     const exists = await this.prisma.service.findUnique({ where: { code } });
     if (exists) throw new ConflictException(`Mã dịch vụ ${code} đã tồn tại`);
 
+    let standardTechnicalCode: string | null = dto.standardTechnicalCode?.trim().toUpperCase() || null;
+    if (standardTechnicalCode) {
+      const std = await this.prisma.standardTechnicalCatalog.findUnique({
+        where: { code: standardTechnicalCode },
+      });
+      if (!std) {
+        throw new BadRequestException(
+          `Mã kỹ thuật chuẩn BYT "${standardTechnicalCode}" chưa tồn tại trong danh mục kỹ thuật chuẩn`,
+        );
+      }
+    } else if (dto.nationalServiceCode?.trim()) {
+      const candidate = dto.nationalServiceCode.trim().toUpperCase();
+      const std = await this.prisma.standardTechnicalCatalog.findUnique({
+        where: { code: candidate },
+      });
+      if (std) {
+        standardTechnicalCode = std.code;
+      }
+    }
+
     const created = await this.prisma.service.create({
       data: {
         code,
-        nationalServiceCode: dto.nationalServiceCode?.trim() || null,
+        nationalServiceCode: dto.nationalServiceCode?.trim().toUpperCase() || standardTechnicalCode,
+        standardTechnicalCode,
         name: dto.name.trim(),
         category: dto.category,
         unit: dto.unit?.trim() || 'Lần',
@@ -361,6 +715,16 @@ export class CatalogsService {
       },
       include: {
         defaultRoom: { select: { id: true, code: true, name: true } },
+        standardTechnical: {
+          select: {
+            code: true,
+            name: true,
+            specialtyGroup: true,
+            surgicalClass: true,
+            circularRef: true,
+            referencePrice: true,
+          },
+        },
       },
     });
 
@@ -369,7 +733,12 @@ export class CatalogsService {
       action: 'SERVICE_CREATE',
       entityType: 'Service',
       entityId: created.id,
-      newValues: { code: created.code, name: created.name, unitPrice: Number(created.unitPrice) },
+      newValues: {
+        code: created.code,
+        name: created.name,
+        standardTechnicalCode: created.standardTechnicalCode,
+        unitPrice: Number(created.unitPrice),
+      },
       ipAddress,
     });
 
@@ -380,11 +749,34 @@ export class CatalogsService {
     const existing = await this.prisma.service.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Không tìm thấy dịch vụ');
 
+    let resolvedStandardCode: string | null | undefined = undefined;
+    if (dto.standardTechnicalCode !== undefined) {
+      if (dto.standardTechnicalCode === null || dto.standardTechnicalCode.trim() === '') {
+        resolvedStandardCode = null;
+      } else {
+        const candidate = dto.standardTechnicalCode.trim().toUpperCase();
+        const std = await this.prisma.standardTechnicalCatalog.findUnique({
+          where: { code: candidate },
+        });
+        if (!std) {
+          throw new BadRequestException(
+            `Mã kỹ thuật chuẩn BYT "${candidate}" không tồn tại trong Danh mục kỹ thuật chuẩn`,
+          );
+        }
+        resolvedStandardCode = std.code;
+      }
+    }
+
     const updated = await this.prisma.service.update({
       where: { id },
       data: {
         ...(dto.nationalServiceCode !== undefined
-          ? { nationalServiceCode: dto.nationalServiceCode?.trim() || null }
+          ? { nationalServiceCode: dto.nationalServiceCode?.trim().toUpperCase() || null }
+          : resolvedStandardCode !== undefined
+            ? { nationalServiceCode: resolvedStandardCode }
+            : {}),
+        ...(resolvedStandardCode !== undefined
+          ? { standardTechnicalCode: resolvedStandardCode }
           : {}),
         ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
         ...(dto.category !== undefined ? { category: dto.category } : {}),
@@ -403,6 +795,16 @@ export class CatalogsService {
       },
       include: {
         defaultRoom: { select: { id: true, code: true, name: true } },
+        standardTechnical: {
+          select: {
+            code: true,
+            name: true,
+            specialtyGroup: true,
+            surgicalClass: true,
+            circularRef: true,
+            referencePrice: true,
+          },
+        },
       },
     });
 
@@ -411,16 +813,116 @@ export class CatalogsService {
       action: 'SERVICE_UPDATE',
       entityType: 'Service',
       entityId: id,
-      oldValues: { name: existing.name, unitPrice: Number(existing.unitPrice) },
-      newValues: { name: updated.name, unitPrice: Number(updated.unitPrice) },
+      oldValues: {
+        name: existing.name,
+        standardTechnicalCode: existing.standardTechnicalCode,
+        unitPrice: Number(existing.unitPrice),
+      },
+      newValues: {
+        name: updated.name,
+        standardTechnicalCode: updated.standardTechnicalCode,
+        unitPrice: Number(updated.unitPrice),
+      },
       ipAddress,
     });
 
     return updated;
   }
 
+  async linkServiceToStandardTechnical(
+    serviceId: string,
+    standardTechnicalCode: string | null | undefined,
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    return this.updateService(
+      serviceId,
+      {
+        standardTechnicalCode: standardTechnicalCode || null,
+        nationalServiceCode: standardTechnicalCode || undefined,
+      },
+      actorId,
+      ipAddress,
+    );
+  }
+
+  async autoLinkAllServicesToStandardTechnical(actorId: string, ipAddress?: string) {
+    const [unlinkedServices, standardCatalog] = await Promise.all([
+      this.prisma.service.findMany({
+        where: { standardTechnicalCode: null },
+      }),
+      this.prisma.standardTechnicalCatalog.findMany({ where: { isActive: true } }),
+    ]);
+
+    const stdByCode = new Map(standardCatalog.map((s) => [s.code.toUpperCase(), s]));
+    const stdEntries = standardCatalog.map((s) => ({
+      ...s,
+      normName: normalizeVietnameseKey(s.name),
+    }));
+
+    let linkedCount = 0;
+    const matchedDetails: { serviceCode: string; serviceName: string; standardCode: string }[] = [];
+
+    for (const svc of unlinkedServices) {
+      let matchedCode: string | null = null;
+
+      if (svc.nationalServiceCode) {
+        const direct = stdByCode.get(svc.nationalServiceCode.trim().toUpperCase());
+        if (direct) matchedCode = direct.code;
+      }
+
+      if (!matchedCode) {
+        const svcNorm = normalizeVietnameseKey(svc.name);
+        const exact = stdEntries.find((s) => s.normName === svcNorm);
+        if (exact) {
+          matchedCode = exact.code;
+        } else {
+          const partial = stdEntries.find(
+            (s) =>
+              s.category === svc.category &&
+              ((svcNorm.length >= 8 && s.normName.includes(svcNorm)) ||
+                (s.normName.length >= 8 && svcNorm.includes(s.normName))),
+          );
+          if (partial) matchedCode = partial.code;
+        }
+      }
+
+      if (matchedCode) {
+        await this.prisma.service.update({
+          where: { id: svc.id },
+          data: {
+            standardTechnicalCode: matchedCode,
+            nationalServiceCode: matchedCode,
+          },
+        });
+        linkedCount++;
+        matchedDetails.push({
+          serviceCode: svc.code,
+          serviceName: svc.name,
+          standardCode: matchedCode,
+        });
+      }
+    }
+
+    await this.auditLog.record({
+      userId: actorId,
+      action: 'SERVICE_AUTO_LINK_STANDARD_TECHNICAL',
+      entityType: 'Service',
+      entityId: 'AUTO_LINK',
+      newValues: { checkedCount: unlinkedServices.length, linkedCount },
+      ipAddress,
+    });
+
+    return {
+      checkedCount: unlinkedServices.length,
+      linkedCount,
+      unmatchedCount: unlinkedServices.length - linkedCount,
+      details: matchedDetails,
+    };
+  }
+
   // ===========================================================================
-  // 5. MEDICINES (DANH MỤC THUỐC BẮT BUỘC MÃ DƯỢC QUỐC GIA)
+  // 5. MEDICINES (DANH MỤC THUỐC BẮT BUỘC MÃ DƯỢC QUỐC GIA CHUẨN BYT)
   // ===========================================================================
 
   async listMedicines(params: {
@@ -429,7 +931,7 @@ export class CatalogsService {
     search?: string;
     limit?: number;
   }) {
-    return this.prisma.medicine.findMany({
+    const items = await this.prisma.medicine.findMany({
       where: {
         ...(params.drugType ? { drugType: params.drugType } : {}),
         ...(typeof params.isActive === 'boolean' ? { isActive: params.isActive } : {}),
@@ -444,16 +946,23 @@ export class CatalogsService {
             }
           : {}),
       },
-      take: params.limit && params.limit > 0 ? Math.min(params.limit, 200) : 100,
+      take: params.limit && params.limit > 0 ? Math.min(params.limit, 1000) : 500,
       orderBy: { name: 'asc' },
     });
+
+    return items.map((med) => ({
+      ...med,
+      mohCodeCompliance: validateVietnamNationalDrugCode(med.nationalDrugCode),
+    }));
   }
 
   async createMedicine(dto: CreateMedicineDto, actorId: string, ipAddress?: string) {
     const internalCode = dto.internalCode.trim().toUpperCase();
-    const nationalDrugCode = dto.nationalDrugCode.trim();
-    if (!nationalDrugCode) {
-      throw new BadRequestException('Bắt buộc phải nhập Mã dược quốc gia / Số ĐKLH');
+    const mohCheck = validateVietnamNationalDrugCode(dto.nationalDrugCode);
+    if (!mohCheck.valid) {
+      throw new BadRequestException(
+        mohCheck.reason || 'Bắt buộc phải nhập Mã dược quốc gia / Số ĐKLH chuẩn Bộ Y tế',
+      );
     }
 
     const exists = await this.prisma.medicine.findUnique({ where: { internalCode } });
@@ -462,7 +971,7 @@ export class CatalogsService {
     const created = await this.prisma.medicine.create({
       data: {
         internalCode,
-        nationalDrugCode,
+        nationalDrugCode: mohCheck.normalized,
         name: dto.name.trim(),
         activeIngredient: dto.activeIngredient.trim(),
         concentration: dto.concentration?.trim() || null,
@@ -490,23 +999,28 @@ export class CatalogsService {
       ipAddress,
     });
 
-    return created;
+    return { ...created, mohCodeCompliance: mohCheck };
   }
 
   async updateMedicine(id: string, dto: UpdateMedicineDto, actorId: string, ipAddress?: string) {
     const existing = await this.prisma.medicine.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Không tìm thấy thuốc');
 
-    if (dto.nationalDrugCode !== undefined && !dto.nationalDrugCode.trim()) {
-      throw new BadRequestException('Mã dược quốc gia / Số ĐKLH không được phép để trống');
+    let normalizedDrugCode: string | undefined = undefined;
+    if (dto.nationalDrugCode !== undefined) {
+      const mohCheck = validateVietnamNationalDrugCode(dto.nationalDrugCode);
+      if (!mohCheck.valid) {
+        throw new BadRequestException(
+          mohCheck.reason || 'Mã dược quốc gia / Số ĐKLH không đúng chuẩn Bộ Y tế',
+        );
+      }
+      normalizedDrugCode = mohCheck.normalized;
     }
 
     const updated = await this.prisma.medicine.update({
       where: { id },
       data: {
-        ...(dto.nationalDrugCode !== undefined
-          ? { nationalDrugCode: dto.nationalDrugCode.trim() }
-          : {}),
+        ...(normalizedDrugCode !== undefined ? { nationalDrugCode: normalizedDrugCode } : {}),
         ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
         ...(dto.activeIngredient !== undefined
           ? { activeIngredient: dto.activeIngredient.trim() }
@@ -530,19 +1044,26 @@ export class CatalogsService {
       entityType: 'Medicine',
       entityId: id,
       oldValues: {
+        name: existing.name,
         nationalDrugCode: existing.nationalDrugCode,
         unitPrice: Number(existing.unitPrice),
         stockQuantity: existing.stockQuantity,
+        isActive: existing.isActive,
       },
       newValues: {
+        name: updated.name,
         nationalDrugCode: updated.nationalDrugCode,
         unitPrice: Number(updated.unitPrice),
         stockQuantity: updated.stockQuantity,
+        isActive: updated.isActive,
       },
       ipAddress,
     });
 
-    return updated;
+    return {
+      ...updated,
+      mohCodeCompliance: validateVietnamNationalDrugCode(updated.nationalDrugCode),
+    };
   }
 
   // ===========================================================================

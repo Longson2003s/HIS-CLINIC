@@ -32,6 +32,12 @@ export class CreateRoomDto {
 }
 
 export class UpdateRoomDto {
+  @ApiPropertyOptional({ example: 'PK-NOI-02' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  code?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
