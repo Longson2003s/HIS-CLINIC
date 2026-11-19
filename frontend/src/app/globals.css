@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+:root {
+  --his-primary: #0f766e;
+  --his-primary-hover: #115e59;
+  --his-surface: #ffffff;
+  --his-bg: #f8fafc;
+}
+
+body {
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}

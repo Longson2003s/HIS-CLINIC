@@ -1,0 +1,639 @@
+// =============================================================================
+// HIS PHÒNG KHÁM NGOẠI TRÚ (OUTPATIENT CLINIC HIS - VIETNAM)
+// Prisma Schema (PostgreSQL 16)
+// State-driven Architecture + National Prescription Gateway (donthuocquocgia.vn)
+// =============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// =============================================================================
+// ENUMS
+// =============================================================================
+
+enum UserRole {
+  RECEPTIONIST // Lễ tân / Tiếp nhận
+  DOCTOR       // Bác sĩ khám, chỉ định CLS & kê đơn
+  CASHIER      // Thu ngân / Dược (hủy phiếu thu phải có ADMIN duyệt)
+  ADMIN        // Quản trị cấu hình, danh mục, báo cáo & audit
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum RoomType {
+  CONSULTATION // Phòng khám chuyên khoa
+  LAB          // Phòng Xét nghiệm
+  IMAGING      // Phòng Chẩn đoán hình ảnh (Siêu âm, X-quang, CT...)
+  PROCEDURE    // Phòng Thủ thuật
+  PHARMACY     // Nhà thuốc
+  CASHIER      // Quầy thu ngân
+}
+
+/// Vòng đời lượt khám ngoại trú (State-driven Architecture)
+enum VisitStatus {
+  WAITING_PAYMENT_EXAM // Chờ thu tiền công khám (tùy cấu hình clinic_configs)
+  WAITING_FOR_DOCTOR   // Đã vào hàng đợi phòng khám, chờ bác sĩ gọi
+  IN_CONSULTATION      // Bác sĩ đang khám lâm sàng
+  WAITING_FOR_CLS      // Đã chỉ định CLS, chờ đóng tiền & trả kết quả CLS
+  COMPLETED            // Đã chốt chẩn đoán ICD-10 & kê đơn / hoàn tất khám
+  CANCELLED            // Hủy lượt khám
+}
+
+enum ServiceCategory {
+  EXAMINATION // Công khám bệnh
+  LAB         // Xét nghiệm
+  IMAGING     // Chẩn đoán hình ảnh
+  PROCEDURE   // Thủ thuật
+  OTHER       // Khác
+}
+
+enum ServiceOrderStatus {
+  ORDERED     // Bác sĩ mới chỉ định (chờ thu ngân thu tiền nếu is_paid = false)
+  IN_PROGRESS // Đã thanh toán (is_paid = true) & phòng CLS đang thực hiện
+  COMPLETED   // Đã trả kết quả về màn hình bác sĩ
+  CANCELLED   // Đã hủy chỉ định
+}
+
+/// Phân loại thuốc chuẩn quản lý kê đơn Bộ Y tế
+enum DrugType {
+  NORMAL       // Thuốc thông thường -> loại đơn 'c'
+  ANTIBIOTIC   // Kháng sinh -> loại đơn 'c' (theo dõi giám sát kháng sinh)
+  PSYCHOTROPIC // Thuốc hướng thần -> loại đơn 'h'
+  NARCOTIC     // Thuốc gây nghiện -> loại đơn 'n'
+}
+
+/// Mã loại đơn 1 ký tự theo chuẩn Thông tư 27/2021/TT-BYT
+enum PrescriptionType {
+  c // Đơn thuốc cơ bản / thông thường
+  h // Đơn thuốc hướng thần
+  n // Đơn thuốc gây nghiện
+}
+
+enum PrescriptionStatus {
+  ACTIVE    // Đơn đang có hiệu lực
+  CANCELLED // Đã hủy (bắt buộc gọi API hủy trên cổng BYT nếu đã SUCCESS)
+  REPLACED  // Đã hủy và thay thế bằng đơn mới (luồng Sửa đơn đã liên thông)
+}
+
+enum NationalSyncAction {
+  SUBMIT // Đẩy đơn thuốc mới lên donthuocquocgia.vn
+  CANCEL // Hủy đơn thuốc đã liên thông trên donthuocquocgia.vn
+}
+
+enum NationalSyncStatus {
+  PENDING   // Đang chờ worker BullMQ đẩy lên cổng BYT
+  SUCCESS   // Đã liên thông thành công với donthuocquocgia.vn
+  FAILED    // Lỗi mạng/validation sau retry (cần xử lý hoặc retry thủ công)
+  CANCELLED // Đã hủy thành công trên cổng BYT
+}
+
+enum InvoiceType {
+  EXAMINATION // Đợt thu tiền Công khám
+  CLS         // Đợt thu tiền Cận lâm sàng
+  MEDICINE    // Đợt thu tiền Thuốc
+  COMBINED    // Thu gộp (nếu phòng khám áp dụng)
+}
+
+enum InvoiceItemType {
+  EXAMINATION // Công khám
+  CLS_SERVICE // Dịch vụ cận lâm sàng
+  MEDICINE    // Tiền thuốc theo đơn
+}
+
+enum PaymentMethod {
+  CASH          // Tiền mặt
+  VIETQR        // Chuyển khoản VietQR (tự động đối soát webhook)
+  CARD          // Quẹt thẻ POS
+  BANK_TRANSFER // Chuyển khoản thủ công
+}
+
+enum InvoiceStatus {
+  PENDING               // Chờ thanh toán (ví dụ đang chờ webhook VietQR)
+  PAID                  // Đã thanh toán thành công
+  VOID_PENDING_APPROVAL // Thu ngân gửi yêu cầu hủy phiếu thu, chờ ADMIN duyệt
+  VOIDED                // Đã được ADMIN duyệt hủy phiếu thu
+  REFUNDED              // Đã hoàn tiền
+}
+
+// =============================================================================
+// 1. AUTHENTICATION & RBAC
+// =============================================================================
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  username     String    @unique @db.VarChar(60)
+  email        String?   @unique @db.VarChar(150)
+  passwordHash String    @map("password_hash") @db.Text
+  fullName     String    @map("full_name") @db.VarChar(150)
+  phone        String?   @db.VarChar(20)
+  role         UserRole
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  doctorProfile       Doctor?
+  receivedVisits      Visit[]         @relation("VisitReceptionist")
+  orderedServices     ServiceOrder[]  @relation("ServiceOrderCreator")
+  performedResults    ServiceResult[] @relation("ServiceResultPerformer")
+  cashierInvoices     Invoice[]       @relation("InvoiceCashier")
+  voidRequestedInv    Invoice[]       @relation("InvoiceVoidRequester")
+  voidApprovedInv     Invoice[]       @relation("InvoiceVoidApprover")
+  auditLogs           AuditLog[]
+
+  @@index([role, isActive])
+  @@map("users")
+}
+
+// =============================================================================
+// 2. CẤU HÌNH PHÒNG KHÁM & LIÊN THÔNG BYT
+// =============================================================================
+
+model ClinicConfig {
+  id                               String   @id @default(uuid()) @db.Uuid
+  /// Mã CSKCB 5 ký tự do Bộ Y tế cấp (dùng sinh national_prescription_code 14 ký tự)
+  maCskcb                          String   @unique @map("ma_cskcb") @db.VarChar(5)
+  clinicName                       String   @map("clinic_name") @db.VarChar(255)
+  address                          String   @db.Text
+  phone                            String?  @db.VarChar(20)
+  taxCode                          String?  @map("tax_code") @db.VarChar(30)
+  representativeName               String?  @map("representative_name") @db.VarChar(150)
+  /// URL API Cổng đơn thuốc quốc gia
+  apiEndpoint                      String   @default("https://donthuocquocgia.vn/api/v1") @map("api_endpoint") @db.VarChar(255)
+  /// Token cơ sở KCB được mã hóa AES-256-GCM trước khi lưu DB
+  clinicToken                      String   @map("clinic_token") @db.Text
+  /// Cấu hình luồng thu phí khám: true -> WAITING_PAYMENT_EXAM, false -> WAITING_FOR_DOCTOR
+  requireExamPaymentBeforeConsult  Boolean  @default(true) @map("require_exam_payment_before_consult")
+  /// Thông tin tài khoản nhận thanh toán VietQR
+  vietqrBankBin                    String?  @map("vietqr_bank_bin") @db.VarChar(20)
+  vietqrAccountNo                  String?  @map("vietqr_account_no") @db.VarChar(50)
+  vietqrAccountName                String?  @map("vietqr_account_name") @db.VarChar(150)
+  isActive                         Boolean  @default(true) @map("is_active")
+  createdAt                        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("clinic_configs")
+}
+
+// =============================================================================
+// 3. PHÒNG KHÁM / PHÒNG CHỨC NĂNG & BÁC SĨ
+// =============================================================================
+
+model Room {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique @db.VarChar(30)
+  name        String   @db.VarChar(150)
+  department  String   @db.VarChar(100)
+  roomType    RoomType @map("room_type")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  doctors         Doctor[]
+  visits          Visit[]
+  defaultServices Service[]
+  assignedOrders  ServiceOrder[]
+
+  @@index([roomType, isActive])
+  @@map("rooms")
+}
+
+model Doctor {
+  id                   String   @id @default(uuid()) @db.Uuid
+  userId               String?  @unique @map("user_id") @db.Uuid
+  fullName             String   @map("full_name") @db.VarChar(150)
+  specialty            String?  @db.VarChar(150)
+  licenseNumber        String?  @map("license_number") @db.VarChar(50)
+  /// Mã liên thông bác sĩ do Bộ Y tế cấp (bắt buộc khi đẩy đơn thuốc quốc gia)
+  maLienThongBacSi     String   @unique @map("ma_lien_thong_bac_si") @db.VarChar(50)
+  /// Token bác sĩ được mã hóa AES-256-GCM dùng xác thực khi đẩy đơn
+  doctorToken          String   @map("doctor_token") @db.Text
+  /// Chứng thư số / thông tin ký số của bác sĩ
+  digitalSignatureCert String?  @map("digital_signature_cert") @db.Text
+  defaultRoomId        String?  @map("default_room_id") @db.Uuid
+  isActive             Boolean  @default(true) @map("is_active")
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  defaultRoom   Room?          @relation(fields: [defaultRoomId], references: [id], onDelete: SetNull)
+  visits        Visit[]
+  prescriptions Prescription[]
+
+  @@index([isActive])
+  @@map("doctors")
+}
+
+// =============================================================================
+// 4. DANH MỤC MÃ BỆNH ICD-10 (HỖ TRỢ TÌM KIẾM NHANH < 30s)
+// =============================================================================
+
+model Icd10Catalog {
+  code      String   @id @db.VarChar(20)
+  nameVi    String   @map("name_vi") @db.Text
+  nameEn    String?  @map("name_en") @db.Text
+  chapter   String?  @db.VarChar(150)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([isActive])
+  @@map("icd10_catalog")
+}
+
+// =============================================================================
+// 5. HỒ SƠ BỆNH NHÂN (TRA CỨU SĐT / CCCD < 1s)
+// =============================================================================
+
+model Patient {
+  id                  String   @id @default(uuid()) @db.Uuid
+  patientCode         String   @unique @map("patient_code") @db.VarChar(20)
+  fullName            String   @map("full_name") @db.VarChar(150)
+  /// Ngày sinh (dùng tính chính xác số tháng tuổi < 72 tháng cho rule người giám hộ)
+  dob                 DateTime @db.Date
+  gender              Gender
+  phone               String   @db.VarChar(20)
+  cccd                String?  @db.VarChar(20)
+  healthInsuranceNo   String?  @map("health_insurance_no") @db.VarChar(20)
+  address             String?  @db.Text
+  weightKg            Decimal? @map("weight_kg") @db.Decimal(5, 2)
+  allergies           String?  @db.Text
+  /// Thông tin người giám hộ mặc định (JSONB: { full_name, cccd, phone, relationship })
+  defaultGuardianInfo Json?    @map("default_guardian_info") @db.JsonB
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  visits        Visit[]
+  prescriptions Prescription[]
+  invoices      Invoice[]
+
+  // Indexes tối ưu tra cứu Lễ tân dưới 1 giây
+  @@index([phone])
+  @@index([cccd])
+  @@index([fullName])
+  @@map("patients")
+}
+
+// =============================================================================
+// 6. LƯỢT KHÁM NGOẠI TRÚ (STATE-DRIVEN WORKFLOW CORE)
+// =============================================================================
+
+model Visit {
+  id                   String      @id @default(uuid()) @db.Uuid
+  visitCode            String      @unique @map("visit_code") @db.VarChar(30)
+  queueNumber          Int         @map("queue_number")
+  queueDate            DateTime    @map("queue_date") @db.Date
+  patientId            String      @map("patient_id") @db.Uuid
+  doctorId             String?     @map("doctor_id") @db.Uuid
+  roomId               String      @map("room_id") @db.Uuid
+  receptionistId       String?     @map("receptionist_id") @db.Uuid
+  status               VisitStatus @default(WAITING_PAYMENT_EXAM)
+  /// Kiểm soát điểm chạm tài chính công khám
+  isExamPaid           Boolean     @default(false) @map("is_exam_paid")
+  /// Chỉ số sinh hiệu (JSONB: { pulse, temperature, bp_systolic, bp_diastolic, spo2, weight, height, bmi, resp_rate })
+  vitalSigns           Json?       @map("vital_signs") @db.JsonB
+  chiefComplaint       String?     @map("chief_complaint") @db.Text
+  clinicalNotes        String?     @map("clinical_notes") @db.Text
+  preliminaryDiagnosis String?     @map("preliminary_diagnosis") @db.Text
+  /// Danh sách mã bệnh ICD-10 chốt sau khám (JSONB: [{ code, name, is_primary }])
+  finalIcd10Codes      Json?       @map("final_icd10_codes") @db.JsonB
+  doctorAdvice         String?     @map("doctor_advice") @db.Text
+  followUpDate         DateTime?   @map("follow_up_date") @db.Date
+  startedAt            DateTime?   @map("started_at") @db.Timestamptz(6)
+  completedAt          DateTime?   @map("completed_at") @db.Timestamptz(6)
+  createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  patient       Patient        @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor        Doctor?        @relation(fields: [doctorId], references: [id], onDelete: SetNull)
+  room          Room           @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  receptionist  User?          @relation("VisitReceptionist", fields: [receptionistId], references: [id], onDelete: SetNull)
+  serviceOrders ServiceOrder[]
+  prescriptions Prescription[]
+  invoices      Invoice[]
+
+  @@unique([roomId, queueDate, queueNumber])
+  @@index([roomId, queueDate, status])
+  @@index([patientId, createdAt(sort: Desc)])
+  @@index([doctorId, status])
+  @@index([status, queueDate])
+  @@map("visits")
+}
+
+// =============================================================================
+// 7. DỊCH VỤ KỸ THUẬT, CHỈ ĐỊNH CLS & KẾT QUẢ CLS
+// =============================================================================
+
+model Service {
+  id                  String          @id @default(uuid()) @db.Uuid
+  code                String          @unique @db.VarChar(50)
+  nationalServiceCode String?         @map("national_service_code") @db.VarChar(50)
+  name                String          @db.VarChar(255)
+  category            ServiceCategory
+  unit                String          @default("Lần") @db.VarChar(50)
+  unitPrice           Decimal         @map("unit_price") @db.Decimal(12, 2)
+  defaultRoomId       String?         @map("default_room_id") @db.Uuid
+  /// Giá trị tham chiếu cho xét nghiệm (JSONB)
+  referenceRange      Json?           @map("reference_range") @db.JsonB
+  isActive            Boolean         @default(true) @map("is_active")
+  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  defaultRoom   Room?          @relation(fields: [defaultRoomId], references: [id], onDelete: SetNull)
+  serviceOrders ServiceOrder[]
+
+  @@index([category, isActive])
+  @@map("services")
+}
+
+model ServiceOrder {
+  id                 String             @id @default(uuid()) @db.Uuid
+  orderCode          String             @unique @map("order_code") @db.VarChar(30)
+  visitId            String             @map("visit_id") @db.Uuid
+  serviceId          String             @map("service_id") @db.Uuid
+  orderedById        String             @map("ordered_by_id") @db.Uuid
+  assignedRoomId     String?            @map("assigned_room_id") @db.Uuid
+  quantity           Int                @default(1)
+  unitPrice          Decimal            @map("unit_price") @db.Decimal(12, 2)
+  totalPrice         Decimal            @map("total_price") @db.Decimal(12, 2)
+  clinicalIndication String?            @map("clinical_indication") @db.Text
+  /// STRICT RULE: Phòng CLS chỉ được thực hiện & trả kết quả khi is_paid = true
+  isPaid             Boolean            @default(false) @map("is_paid")
+  paidAt             DateTime?          @map("paid_at") @db.Timestamptz(6)
+  status             ServiceOrderStatus @default(ORDERED)
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  visit         Visit          @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  service       Service        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  orderedBy     User           @relation("ServiceOrderCreator", fields: [orderedById], references: [id], onDelete: Restrict)
+  assignedRoom  Room?          @relation(fields: [assignedRoomId], references: [id], onDelete: SetNull)
+  result        ServiceResult?
+  invoiceItems  InvoiceItem[]
+
+  @@index([visitId, status])
+  @@index([assignedRoomId, isPaid, status])
+  @@index([isPaid, status])
+  @@map("service_orders")
+}
+
+model ServiceResult {
+  id             String   @id @default(uuid()) @db.Uuid
+  serviceOrderId String   @unique @map("service_order_id") @db.Uuid
+  performedById  String   @map("performed_by_id") @db.Uuid
+  resultSummary  String   @map("result_summary") @db.Text
+  /// Chi tiết chỉ số xét nghiệm hoặc mô tả CĐHA (JSONB)
+  resultData     Json?    @map("result_data") @db.JsonB
+  /// Danh sách file đính kèm ảnh siêu âm, X-quang, PDF (JSONB: [{ url, name, mime_type }])
+  attachments    Json?    @db.JsonB
+  isAbnormal     Boolean  @default(false) @map("is_abnormal")
+  performedAt    DateTime @default(now()) @map("performed_at") @db.Timestamptz(6)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  serviceOrder ServiceOrder @relation(fields: [serviceOrderId], references: [id], onDelete: Cascade)
+  performedBy  User         @relation("ServiceResultPerformer", fields: [performedById], references: [id], onDelete: Restrict)
+
+  @@map("service_results")
+}
+
+// =============================================================================
+// 8. DANH MỤC THUỐC CHUẨN MÃ DƯỢC QUỐC GIA
+// =============================================================================
+
+model Medicine {
+  id               String   @id @default(uuid()) @db.Uuid
+  internalCode     String   @unique @map("internal_code") @db.VarChar(50)
+  /// BẮT BUỘC: Số ĐKLH / Mã dược quốc gia do Bộ Y tế cấp để liên thông donthuocquocgia.vn
+  nationalDrugCode String   @map("national_drug_code") @db.VarChar(100)
+  name             String   @db.VarChar(255)
+  activeIngredient String   @map("active_ingredient") @db.VarChar(255)
+  concentration    String?  @db.VarChar(100)
+  dosageForm       String?  @map("dosage_form") @db.VarChar(100)
+  route            String?  @db.VarChar(100)
+  unit             String   @db.VarChar(50)
+  drugType         DrugType @default(NORMAL) @map("drug_type")
+  unitPrice        Decimal  @map("unit_price") @db.Decimal(12, 2)
+  stockQuantity    Int      @default(0) @map("stock_quantity")
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  prescriptionItems PrescriptionItem[]
+
+  @@index([nationalDrugCode])
+  @@index([name])
+  @@index([drugType, isActive])
+  @@map("medicines")
+}
+
+// =============================================================================
+// 9. ĐƠN THUỐC & LIÊN THÔNG CỔNG ĐƠN THUỐC QUỐC GIA
+// =============================================================================
+
+model Prescription {
+  id                       String             @id @default(uuid()) @db.Uuid
+  visitId                  String             @map("visit_id") @db.Uuid
+  patientId                String             @map("patient_id") @db.Uuid
+  doctorId                 String             @map("doctor_id") @db.Uuid
+  /// Chuẩn 14 ký tự BYT (TT 27/2021): [Mã CSKCB 5 ký tự][7 ký tự ngẫu nhiên/tuần tự]-[Loại đơn c/h/n]
+  nationalPrescriptionCode String             @unique @map("national_prescription_code") @db.VarChar(14)
+  prescriptionType         PrescriptionType   @default(c) @map("prescription_type")
+  /// BẮT BUỘC: Mảng mã bệnh ICD-10 chính/phụ (JSONB: [{ code, name, is_primary }])
+  icd10Codes               Json               @map("icd10_codes") @db.JsonB
+  /// BẮT BUỘC nếu bệnh nhân < 72 tháng tuổi (JSONB: { full_name, cccd, phone, relationship })
+  guardianInfo             Json?              @map("guardian_info") @db.JsonB
+  /// Cân nặng bệnh nhân tại thời điểm kê đơn (bắt buộc cho bệnh nhi < 72 tháng)
+  patientWeightKg          Decimal?           @map("patient_weight_kg") @db.Decimal(5, 2)
+  treatmentDays            Int?               @map("treatment_days")
+  advice                   String?            @db.Text
+  followUpDate             DateTime?          @map("follow_up_date") @db.Date
+  status                   PrescriptionStatus @default(ACTIVE)
+  syncStatus               NationalSyncStatus @default(PENDING) @map("sync_status")
+  isPaid                   Boolean            @default(false) @map("is_paid")
+  isDispensed              Boolean            @default(false) @map("is_dispensed")
+  /// Truy vết chuỗi Hủy đơn cũ -> Tạo đơn mới (không bao giờ sửa đè đơn đã SUCCESS)
+  replacedById             String?            @unique @map("replaced_by_id") @db.Uuid
+  cancelReason             String?            @map("cancel_reason") @db.Text
+  cancelledAt              DateTime?          @map("cancelled_at") @db.Timestamptz(6)
+  createdAt                DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  visit         Visit              @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  patient       Patient            @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor        Doctor             @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  replacedBy    Prescription?      @relation("PrescriptionReplacement", fields: [replacedById], references: [id], onDelete: SetNull)
+  replaces      Prescription?      @relation("PrescriptionReplacement")
+  items         PrescriptionItem[]
+  syncLogs      NationalSyncLog[]
+  invoiceItems  InvoiceItem[]
+
+  @@index([visitId])
+  @@index([patientId, createdAt(sort: Desc)])
+  @@index([doctorId, createdAt(sort: Desc)])
+  @@index([syncStatus, createdAt(sort: Desc)])
+  @@map("prescriptions")
+}
+
+model PrescriptionItem {
+  id               String   @id @default(uuid()) @db.Uuid
+  prescriptionId   String   @map("prescription_id") @db.Uuid
+  medicineId       String   @map("medicine_id") @db.Uuid
+  /// Snapshot mã dược quốc gia & thông tin thuốc tại thời điểm bác sĩ kê
+  nationalDrugCode String   @map("national_drug_code") @db.VarChar(100)
+  medicineName     String   @map("medicine_name") @db.VarChar(255)
+  unit             String   @db.VarChar(50)
+  quantity         Decimal  @db.Decimal(10, 2)
+  unitPrice        Decimal  @map("unit_price") @db.Decimal(12, 2)
+  totalPrice       Decimal  @map("total_price") @db.Decimal(12, 2)
+  dosageMorning    String?  @map("dosage_morning") @db.VarChar(30)
+  dosageNoon       String?  @map("dosage_noon") @db.VarChar(30)
+  dosageAfternoon  String?  @map("dosage_afternoon") @db.VarChar(30)
+  dosageEvening    String?  @map("dosage_evening") @db.VarChar(30)
+  usageInstruction String   @map("usage_instruction") @db.Text
+  days             Int?
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  medicine     Medicine     @relation(fields: [medicineId], references: [id], onDelete: Restrict)
+
+  @@index([prescriptionId])
+  @@index([medicineId])
+  @@map("prescription_items")
+}
+
+model NationalSyncLog {
+  id              String             @id @default(uuid()) @db.Uuid
+  prescriptionId  String             @map("prescription_id") @db.Uuid
+  action          NationalSyncAction @default(SUBMIT)
+  syncStatus      NationalSyncStatus @default(PENDING) @map("sync_status")
+  retryCount      Int                @default(0) @map("retry_count")
+  httpStatus      Int?               @map("http_status")
+  requestPayload  Json               @map("request_payload") @db.JsonB
+  responsePayload Json?              @map("response_payload") @db.JsonB
+  errorMessage    String?            @map("error_message") @db.Text
+  lastSyncedAt    DateTime?          @map("last_synced_at") @db.Timestamptz(6)
+  nextRetryAt     DateTime?          @map("next_retry_at") @db.Timestamptz(6)
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+
+  @@index([prescriptionId, createdAt(sort: Desc)])
+  @@index([syncStatus, nextRetryAt])
+  @@map("national_sync_logs")
+}
+
+// =============================================================================
+// 10. THU NGÂN / VIỆN PHÍ (TÁCH ĐỢT CÔNG KHÁM - CLS - THUỐC & VIETQR)
+// =============================================================================
+
+model Invoice {
+  id                   String        @id @default(uuid()) @db.Uuid
+  invoiceCode          String        @unique @map("invoice_code") @db.VarChar(30)
+  visitId              String        @map("visit_id") @db.Uuid
+  patientId            String        @map("patient_id") @db.Uuid
+  cashierId            String        @map("cashier_id") @db.Uuid
+  invoiceType          InvoiceType   @map("invoice_type")
+  paymentMethod        PaymentMethod @default(CASH) @map("payment_method")
+  status               InvoiceStatus @default(PENDING)
+  subtotalAmount       Decimal       @map("subtotal_amount") @db.Decimal(12, 2)
+  discountAmount       Decimal       @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  totalAmount          Decimal       @map("total_amount") @db.Decimal(12, 2)
+  paidAmount           Decimal       @default(0) @map("paid_amount") @db.Decimal(12, 2)
+  /// Mã giao dịch đối soát webhook VietQR
+  vietqrTransactionRef String?       @unique @map("vietqr_transaction_ref") @db.VarChar(100)
+  vietqrPayload        Json?         @map("vietqr_payload") @db.JsonB
+  paidAt               DateTime?     @map("paid_at") @db.Timestamptz(6)
+  /// Quy trình hủy phiếu thu bắt buộc có ADMIN duyệt
+  voidReason           String?       @map("void_reason") @db.Text
+  voidRequestedById    String?       @map("void_requested_by_id") @db.Uuid
+  voidApprovedById     String?       @map("void_approved_by_id") @db.Uuid
+  voidApprovedAt       DateTime?     @map("void_approved_at") @db.Timestamptz(6)
+  createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  visit           Visit         @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  patient         Patient       @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  cashier         User          @relation("InvoiceCashier", fields: [cashierId], references: [id], onDelete: Restrict)
+  voidRequestedBy User?         @relation("InvoiceVoidRequester", fields: [voidRequestedById], references: [id], onDelete: SetNull)
+  voidApprovedBy  User?         @relation("InvoiceVoidApprover", fields: [voidApprovedById], references: [id], onDelete: SetNull)
+  items           InvoiceItem[]
+
+  @@index([visitId, invoiceType])
+  @@index([patientId, createdAt(sort: Desc)])
+  @@index([status, paidAt])
+  @@index([cashierId, createdAt(sort: Desc)])
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id             String          @id @default(uuid()) @db.Uuid
+  invoiceId      String          @map("invoice_id") @db.Uuid
+  itemType       InvoiceItemType @map("item_type")
+  serviceOrderId String?         @map("service_order_id") @db.Uuid
+  prescriptionId String?         @map("prescription_id") @db.Uuid
+  description    String          @db.VarChar(255)
+  quantity       Decimal         @db.Decimal(10, 2)
+  unitPrice      Decimal         @map("unit_price") @db.Decimal(12, 2)
+  totalPrice     Decimal         @map("total_price") @db.Decimal(12, 2)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  // Relations
+  invoice      Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  serviceOrder ServiceOrder? @relation(fields: [serviceOrderId], references: [id], onDelete: SetNull)
+  prescription Prescription? @relation(fields: [prescriptionId], references: [id], onDelete: SetNull)
+
+  @@index([invoiceId])
+  @@index([serviceOrderId])
+  @@index([prescriptionId])
+  @@map("invoice_items")
+}
+
+// =============================================================================
+// 11. AUDIT LOG (THEO DÕI TOÀN BỘ THAO TÁC NHẠY CẢM - DÀNH CHO ADMIN)
+// =============================================================================
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String?  @map("user_id") @db.Uuid
+  action     String   @db.VarChar(100)
+  entityType String   @map("entity_type") @db.VarChar(100)
+  entityId   String   @map("entity_id") @db.VarChar(100)
+  oldValues  Json?    @map("old_values") @db.JsonB
+  newValues  Json?    @map("new_values") @db.JsonB
+  ipAddress  String?  @map("ip_address") @db.VarChar(50)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  // Relations
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@map("audit_logs")
+}
