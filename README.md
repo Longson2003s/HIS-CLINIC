@@ -51,3 +51,60 @@ npm run dev
 - [x] **Bước 4:** Luồng Khám bệnh, Chỉ định CLS & Thu ngân (`service_orders`, `service_results`, `invoices`, kiểm soát `is_paid`, VietQR webhook & ADMIN duyệt hủy phiếu thu).
 - [x] **Bước 5:** Phân hệ Kê đơn & Worker liên thông `donthuocquocgia.vn` (mã 14 ký tự BYT, Pre-validation, BullMQ Retry `1p→5p→15p`, Hủy/Tạo lại đơn không ghi đè, in đơn kèm QR quốc gia).
 - [x] **Bước 6:** Dashboard Báo cáo doanh thu theo ca/dịch vụ, thống kê mặt bệnh ICD-10 (`JSONB`), giám sát đẩy đơn thuốc quốc gia & Audit Logs.
+
+
+
+Cho các lần chạy sau (môi trường và database đã sẵn sàng), bạn
+  chỉ cần làm theo 3 bước sau:
+  ──────
+  Bước 1: Mở Docker Desktop & khởi động Database (PostgreSQL +    
+  Redis)
+
+  Mở ứng dụng Docker Desktop, chờ trạng thái Engine running, rồi
+  chạy trong PowerShell tại thư mục gốc D:\HIS-CLINIC:
+
+    cd D:\HIS-CLINIC
+    docker compose up -d
+
+  (Kiểm tra nhanh bằng docker ps — thấy cả his_clinic_postgres và
+  his_clinic_redis đang Up là được.)
+  ──────
+  Bước 2: Khởi động Backend (NestJS — cổng 4000)
+  Mở Terminal 1:
+
+    cd D:\HIS-CLINIC\backend
+    npm run start:dev
+
+  • API: http://localhost:4000/api/v1
+  • Swagger Docs: http://localhost:4000/api/docs
+  ──────
+  Bước 3: Khởi động Frontend (Next.js — cổng 3000)
+
+  Mở Terminal 2:
+
+    cd D:\HIS-CLINIC\frontend
+    npm run dev
+  • Web Portal: http://localhost:3000
+
+  (Tùy chọn — nếu cần chia sẻ link HTTPS ra ngoài Internet sau khi
+  cả Backend & Frontend đã chạy, mở Terminal 3 và chạy
+  scripts/start-public-tunnel.ps1: .\scripts\start-public-
+  tunnel.ps1.)
+  ──────
+  Lưu ý quan trọng để KHÔNG mất dữ liệu database
+  • Khi muốn dừng hệ thống: chỉ cần bấm Ctrl + C ở 2 cửa sổ
+  Backend/Frontend, và dùng docker compose stop (hoặc docker
+  compose down).
+  • TUYỆT ĐỐI KHÔNG chạy docker compose down -v, docker system
+  prune --volumes, hay bấm Clean / Purge data / Reset trong Docker
+  Desktop — các thao tác này sẽ xóa volume his-
+  clinic_his_postgres_data làm mất toàn bộ dữ liệu DB.
+  • Chỉ chạy lại migration/seed khi đổi máy hoặc tạo DB mới:
+    cd D:\HIS-CLINIC\backend
+    npx prisma migrate deploy
+    npm run prisma:seed
+  Sau đó import lại 2 file Excel trong backend/prisma/data qua
+  giao diện Admin (Danh mục thuốc & Danh mục kỹ thuật).
+  • Mẹo sao lưu nhanh DB ra file .sql (nên làm định kỳ):
+    docker exec his_clinic_postgres pg_dump -U his_admin
+    his_clinic_db > D:\HIS-CLINIC\backup_his.sql
