@@ -18,7 +18,9 @@ import {
   Users,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
+import { ClinicalNotice } from '@/components/ui';
 import { apiClient } from '@/lib/api';
+import { useT } from '@/lib/i18n';
 import { hasAnyRole, hasRole, useAuthStore } from '@/store/auth.store';
 import { NationalSyncStatus, ServiceCategory, ServiceOrderStatus } from '@/types/his.types';
 
@@ -279,6 +281,7 @@ const ORDER_STATUS_BADGE: Record<ServiceOrderStatus, string> = {
 };
 
 export default function ReportsDashboardPage() {
+  const { t } = useT();
   const user = useAuthStore((s) => s.user);
   const isAdmin = hasRole(user, 'ADMIN');
   const canViewRevenue = hasAnyRole(user, ['ADMIN', 'CASHIER']);
@@ -484,24 +487,24 @@ export default function ReportsDashboardPage() {
 
   return (
     <AppShell
-      title="Dashboard Tổng quan & Xuất Báo cáo Quản trị"
+      title={t.reports.pageTitle}
       allowedRoles={['ADMIN', 'CASHIER', 'DOCTOR']}
     >
       {/* Top Date Range & Presets Bar */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DCEBF0] bg-white p-4 shadow-xs">
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="font-bold text-slate-700">Kỳ báo cáo:</span>
+          <span className="font-bold text-[#164E63]">{t.reports.periodLabel}</span>
           {[
-            { id: 'today', label: 'Hôm nay' },
-            { id: '7d', label: '7 ngày' },
-            { id: 'month', label: 'Tháng này' },
-            { id: 'year', label: 'Năm nay' },
+            { id: 'today', label: t.common.today },
+            { id: '7d', label: t.common.days7 },
+            { id: 'month', label: t.common.thisMonth },
+            { id: 'year', label: t.common.thisYear },
           ].map((p) => (
             <button
               key={p.id}
               type="button"
               onClick={() => applyPreset(p.id as 'today' | '7d' | 'month' | 'year')}
-              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-semibold text-slate-700 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-800"
+              className="rounded-lg border border-[#DCEBF0] bg-[#F7FBFD] px-2.5 py-1.5 font-semibold text-[#164E63] transition hover:border-[#0891B2] hover:bg-[#ECFEFF]"
             >
               {p.label}
             </button>
@@ -510,98 +513,97 @@ export default function ReportsDashboardPage() {
             type="date"
             value={fromDate}
             onChange={(e) => setFromDate(e.target.value)}
-            className="rounded-lg border border-slate-300 px-2.5 py-1.5"
+            className="rounded-lg border border-[#CBE4EC] bg-[#FBFDFE] px-2.5 py-1.5 tabular-nums"
           />
           <span className="text-slate-400">→</span>
           <input
             type="date"
             value={toDate}
             onChange={(e) => setToDate(e.target.value)}
-            className="rounded-lg border border-slate-300 px-2.5 py-1.5"
+            className="rounded-lg border border-[#CBE4EC] bg-[#FBFDFE] px-2.5 py-1.5 tabular-nums"
           />
         </div>
 
         <button
           type="button"
           onClick={() => void loadDashboardData()}
-          className="flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-700"
+          className="flex items-center gap-1.5 rounded-xl bg-[#0E7490] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#155E75]"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Cập nhật số liệu
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />{' '}
+          {t.common.updateMetrics}
         </button>
       </div>
 
-      {notice && (
-        <div
-          className={`mb-4 rounded-lg border px-4 py-3 text-sm font-medium ${
-            notice.type === 'ok'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-rose-200 bg-rose-50 text-rose-800'
-          }`}
-        >
-          {notice.text}
-        </div>
-      )}
+      <ClinicalNotice notice={notice} />
 
       {/* Executive KPI Cards */}
       <div className="mb-6 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-teal-200 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-teal-800">
-            <span>DOANH THU THỰC THU</span>
-            <Banknote className="h-4 w-4 text-teal-600" />
+        <div className="rounded-2xl border border-[#CBE4EC] bg-white p-5 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-semibold text-[#164E63]">
+            <span>{t.reports.kpiRevenue}</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#ECFEFF] text-[#0E7490]">
+              <Banknote className="h-4 w-4" aria-hidden="true" />
+            </span>
           </div>
-          <div className="mt-2 text-2xl font-extrabold text-teal-700">
+          <div className="mt-2 text-2xl font-extrabold text-[#0E7490] tabular-nums">
             {(overview?.revenue.totalRevenue ?? 0).toLocaleString('vi-VN')} đ
           </div>
-          <div className="mt-1 text-[11px] text-slate-500">
+          <div className="mt-1.5 text-[11px] text-slate-500 tabular-nums">
             {overview?.revenue.paidInvoiceCount ?? 0} phiếu • Viện phí:{' '}
             {(overview?.revenue.clinicRevenue ?? 0).toLocaleString('vi-VN')}đ • Bán lẻ NT:{' '}
             {(overview?.revenue.pharmacyRetailRevenue ?? 0).toLocaleString('vi-VN')}đ
           </div>
         </div>
 
-        <div className="rounded-xl border border-sky-200 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-sky-800">
-            <span>LƯỢT KHÁM NGOẠI TRÚ</span>
-            <Users className="h-4 w-4 text-sky-600" />
+        <div className="rounded-2xl border border-sky-200/80 bg-white p-5 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-semibold text-sky-900">
+            <span>{t.reports.kpiVisits}</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50 text-sky-700">
+              <Users className="h-4 w-4" aria-hidden="true" />
+            </span>
           </div>
-          <div className="mt-2 text-2xl font-extrabold text-slate-900">
-            {overview?.visits.total ?? 0} lượt
+          <div className="mt-2 text-2xl font-extrabold text-[#0F172A] tabular-nums">
+            {overview?.visits.total ?? 0} {t.reception.visitsUnit}
           </div>
-          <div className="mt-1 text-[11px] text-slate-500">
+          <div className="mt-1.5 text-[11px] text-slate-500 tabular-nums">
             Hoàn tất: <strong>{overview?.visits.completed ?? 0}</strong> • Đang khám:{' '}
             <strong>{overview?.visits.inProgress ?? 0}</strong> • Hủy:{' '}
             <strong>{overview?.visits.cancelled ?? 0}</strong>
           </div>
         </div>
 
-        <div className="rounded-xl border border-indigo-200 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-indigo-800">
-            <span>CHỈ ĐỊNH DỊCH VỤ (CLS / KHÁM)</span>
-            <FlaskConical className="h-4 w-4 text-indigo-600" />
+        <div className="rounded-2xl border border-teal-200/90 bg-white p-5 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-semibold text-teal-900">
+            <span>{t.reports.kpiOrders}</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-50 text-teal-700">
+              <FlaskConical className="h-4 w-4" aria-hidden="true" />
+            </span>
           </div>
-          <div className="mt-2 text-2xl font-extrabold text-indigo-700">
-            {overview?.serviceOrders.total ?? 0} chỉ định
+          <div className="mt-2 text-2xl font-extrabold text-teal-800 tabular-nums">
+            {overview?.serviceOrders.total ?? 0}
           </div>
-          <div className="mt-1 text-[11px] text-slate-500">
+          <div className="mt-1.5 text-[11px] text-slate-500 tabular-nums">
             Đã thu: <strong>{overview?.serviceOrders.paidCount ?? 0}</strong> • Đã trả KQ:{' '}
             <strong>{overview?.serviceOrders.completedCount ?? 0}</strong> •{' '}
             {(overview?.serviceOrders.totalAmount ?? 0).toLocaleString('vi-VN')}đ
           </div>
         </div>
 
-        <div className="rounded-xl border border-emerald-200 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-emerald-800">
-            <span>ĐƠN ĐẨY CỔNG QUỐC GIA BYT</span>
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+        <div className="rounded-2xl border border-emerald-200/90 bg-white p-5 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-semibold text-emerald-900">
+            <span>{t.reports.kpiNationalRx}</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
+              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+            </span>
           </div>
-          <div className="mt-2 text-2xl font-extrabold text-emerald-700">
+          <div className="mt-2 text-2xl font-extrabold text-emerald-700 tabular-nums">
             {overview?.nationalSync.SUCCESS ?? 0}/{overview?.nationalSync.totalPrescriptions ?? 0}{' '}
             <span className="text-sm font-bold">
               ({overview?.nationalSync.syncSuccessRate ?? 100}%)
             </span>
           </div>
-          <div className="mt-1 text-[11px] text-slate-500">
-            PENDING: <strong>{overview?.nationalSync.PENDING ?? 0}</strong> • FAILED:{' '}
+          <div className="mt-1.5 text-[11px] text-slate-500 tabular-nums">
+            Đang chờ: <strong>{overview?.nationalSync.PENDING ?? 0}</strong> • Lỗi:{' '}
             <strong className="text-rose-600">{overview?.nationalSync.FAILED ?? 0}</strong> • Hủy:{' '}
             <strong>{overview?.nationalSync.CANCELLED ?? 0}</strong>
           </div>
@@ -609,41 +611,41 @@ export default function ReportsDashboardPage() {
       </div>
 
       {/* Tabs */}
-      <div className="mb-5 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+      <div className="mb-5 flex flex-wrap gap-2 border-b border-[#DCEBF0] pb-3">
         {[
           {
             id: 'overview' as ReportTab,
-            label: 'Dashboard Tổng quan',
+            label: t.reports.tabOverview,
             icon: LayoutDashboard,
             show: true,
           },
           {
             id: 'revenue' as ReportTab,
-            label: 'Báo cáo Doanh thu',
+            label: t.reports.tabRevenue,
             icon: BarChart3,
             show: canViewRevenue,
           },
           {
             id: 'service-orders' as ReportTab,
-            label: 'Báo cáo Chỉ định Dịch vụ',
+            label: t.reports.tabOrders,
             icon: FlaskConical,
             show: true,
           },
           {
             id: 'national-rx' as ReportTab,
-            label: 'Báo cáo Đơn đẩy Cổng QG',
+            label: t.reports.tabNationalRx,
             icon: CloudUpload,
             show: true,
           },
           {
             id: 'icd10' as ReportTab,
-            label: 'Mặt bệnh ICD-10',
+            label: t.reports.tabIcd10,
             icon: Activity,
             show: true,
           },
           {
             id: 'audit' as ReportTab,
-            label: 'Audit Log',
+            label: t.reports.tabAudit,
             icon: ShieldCheck,
             show: isAdmin,
           },
@@ -656,10 +658,10 @@ export default function ReportsDashboardPage() {
                 key={t.id}
                 type="button"
                 onClick={() => setActiveTab(t.id)}
-                className={`flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition ${
+                className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition ${
                   activeTab === t.id
-                    ? 'bg-teal-600 text-white shadow-xs'
-                    : 'bg-white text-slate-600 hover:bg-slate-100'
+                    ? 'bg-[#0E7490] text-white shadow-xs'
+                    : 'border border-[#DCEBF0] bg-white text-slate-600 hover:border-[#0891B2]/60 hover:bg-[#ECFEFF] hover:text-[#164E63]'
                 }`}
               >
                 <Icon className="h-4 w-4" />
@@ -705,7 +707,7 @@ export default function ReportsDashboardPage() {
                   type="button"
                   disabled={exportingKey === 'service-orders'}
                   onClick={() => void handleExportExcel('service-orders')}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0E7490] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#155E75] disabled:opacity-60"
                 >
                   <Download className="h-3.5 w-3.5" />
                   {exportingKey === 'service-orders' ? 'Đang xuất...' : 'Xuất BC Chỉ định DV'}
@@ -753,13 +755,13 @@ export default function ReportsDashboardPage() {
                     const pct = Math.max(8, Math.round((d.totalAmount / maxDailyRevenue) * 100));
                     return (
                       <div key={d.date} className="group flex flex-1 flex-col items-center gap-1">
-                        <div className="text-[10px] font-bold text-teal-700">
+                        <div className="text-[10px] font-bold text-[#0E7490] tabular-nums">
                           {d.totalAmount >= 1_000_000
                             ? `${(d.totalAmount / 1_000_000).toFixed(1)}tr`
                             : `${Math.round(d.totalAmount / 1000)}k`}
                         </div>
                         <div
-                          className="w-full max-w-12 rounded-t-md bg-teal-500 transition group-hover:bg-teal-600"
+                          className="w-full max-w-12 rounded-t-md bg-[#0891B2] transition group-hover:bg-[#0E7490]"
                           style={{ height: `${pct}%` }}
                           title={`${d.date}: ${d.totalAmount.toLocaleString('vi-VN')} đ (${d.invoiceCount} phiếu)`}
                         />
@@ -779,12 +781,12 @@ export default function ReportsDashboardPage() {
                   {
                     label: 'Viện phí Phòng khám (Khám/CLS/Đơn BS)',
                     value: overview?.revenue.clinicRevenue ?? 0,
-                    color: 'bg-teal-600',
+                    color: 'bg-[#0E7490]',
                   },
                   {
                     label: 'Nhà thuốc Bán lẻ',
                     value: overview?.revenue.pharmacyRetailRevenue ?? 0,
-                    color: 'bg-indigo-500',
+                    color: 'bg-emerald-600',
                   },
                 ].map((row) => {
                   const pct = Math.round((row.value / totalRev) * 100);
@@ -858,7 +860,7 @@ export default function ReportsDashboardPage() {
                         </div>
                       </div>
                       <div className="text-right">
-                        <div className="font-bold text-indigo-700">{s.orderCount} lượt</div>
+                        <div className="font-bold text-[#0E7490] tabular-nums">{s.orderCount} lượt</div>
                         <div className="font-mono text-[11px] text-slate-500">
                           {s.totalAmount.toLocaleString('vi-VN')} đ
                         </div>
@@ -1137,7 +1139,7 @@ export default function ReportsDashboardPage() {
               type="button"
               disabled={exportingKey === 'service-orders'}
               onClick={() => void handleExportExcel('service-orders')}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0E7490] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#155E75] disabled:opacity-60"
             >
               <Download className="h-4 w-4" />
               {exportingKey === 'service-orders'
@@ -1173,9 +1175,9 @@ export default function ReportsDashboardPage() {
                   {serviceOrders.summary.unpaidCount}
                 </div>
               </div>
-              <div className="rounded-xl border border-indigo-200 bg-white p-3.5 text-xs">
-                <div className="text-indigo-700">Tổng giá trị CĐ</div>
-                <div className="mt-1 text-xl font-extrabold text-indigo-700">
+              <div className="rounded-xl border border-[#CBE4EC] bg-white p-3.5 text-xs">
+                <div className="text-[#164E63]">Tổng giá trị CĐ</div>
+                <div className="mt-1 text-xl font-extrabold text-[#0E7490] tabular-nums">
                   {serviceOrders.summary.totalAmount.toLocaleString('vi-VN')} đ
                 </div>
               </div>
@@ -1218,7 +1220,7 @@ export default function ReportsDashboardPage() {
                         <td className="px-4 py-2.5 text-right">
                           {s.paidCount} / {s.completedCount}
                         </td>
-                        <td className="px-4 py-2.5 text-right font-mono font-bold text-indigo-700">
+                        <td className="px-4 py-2.5 text-right font-mono font-bold text-[#0E7490] tabular-nums">
                           {s.totalAmount.toLocaleString('vi-VN')}đ
                         </td>
                       </tr>
@@ -1260,7 +1262,7 @@ export default function ReportsDashboardPage() {
                         </td>
                         <td className="px-4 py-2.5 text-right font-bold">{d.orderCount}</td>
                         <td className="px-4 py-2.5 text-right">{d.completedCount}</td>
-                        <td className="px-4 py-2.5 text-right font-mono font-bold text-indigo-700">
+                        <td className="px-4 py-2.5 text-right font-mono font-bold text-[#0E7490] tabular-nums">
                           {d.totalAmount.toLocaleString('vi-VN')}đ
                         </td>
                       </tr>

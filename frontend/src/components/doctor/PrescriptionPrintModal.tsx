@@ -76,7 +76,7 @@ export function PrescriptionPrintModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+      <div className="his-print-paper max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 text-slate-900 shadow-2xl">
         <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3 print:hidden">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <QrCode className="h-4 w-4 text-teal-600" />

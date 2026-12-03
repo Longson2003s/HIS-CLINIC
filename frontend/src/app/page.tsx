@@ -1,89 +1,186 @@
+'use client';
+
 import Link from 'next/link';
+import {
+  Activity,
+  ArrowRight,
+  ClipboardList,
+  FlaskConical,
+  LayoutDashboard,
+  Pill,
+  Receipt,
+  Settings,
+  ShieldCheck,
+  Stethoscope,
+} from 'lucide-react';
+import { PreferencesControls } from '@/components/ui/PreferencesControls';
+import { useT } from '@/lib/i18n';
 
 export default function HomePage() {
+  const { t } = useT();
+
   const modules = [
     {
-      title: 'Tiếp nhận & Phân luồng',
-      role: 'RECEPTIONIST',
+      title: t.home.modules.receptionTitle,
+      role: t.home.modules.receptionRole,
       href: '/reception',
-      desc: 'Tra cứu SĐT/CCCD dưới 1 giây, tạo lượt khám & xếp hàng đợi phòng chuyên khoa.',
+      icon: ClipboardList,
+      desc: t.home.modules.receptionDesc,
     },
     {
-      title: 'Bàn khám Bác sĩ (< 30s)',
-      role: 'DOCTOR',
+      title: t.home.modules.doctorTitle,
+      role: t.home.modules.doctorRole,
       href: '/doctor',
-      desc: 'Sinh hiệu, bệnh sử, chỉ định CLS, chốt ICD-10 & kê đơn tối ưu phím tắt.',
+      icon: Stethoscope,
+      desc: t.home.modules.doctorDesc,
     },
     {
-      title: 'Cận lâm sàng (CLS)',
-      role: 'DOCTOR / CLS',
+      title: t.home.modules.clsTitle,
+      role: t.home.modules.clsRole,
       href: '/cls',
-      desc: 'Kiểm soát chặt cờ is_paid = true trước khi thực hiện & trả kết quả về màn hình bác sĩ.',
+      icon: FlaskConical,
+      desc: t.home.modules.clsDesc,
     },
     {
-      title: 'Dashboard Tổng quan & Xuất Báo cáo',
-      role: 'ADMIN / CASHIER / DOCTOR',
-      href: '/reports',
-      desc: 'Tổng quan KPI, biểu đồ doanh thu, xuất Excel báo cáo doanh thu, chỉ định dịch vụ & đơn đẩy cổng BYT.',
-    },
-    {
-      title: 'Thu ngân / Viện phí',
-      role: 'CASHIER',
+      title: t.home.modules.cashierTitle,
+      role: t.home.modules.cashierRole,
       href: '/cashier',
-      desc: 'Giao diện thu tiền Công khám / CLS / Thuốc, in phiếu thu, lịch sử thu & tổng thu Ngày / Tháng / Năm.',
+      icon: Receipt,
+      desc: t.home.modules.cashierDesc,
     },
     {
-      title: 'Nhà thuốc & Bán lẻ',
-      role: 'CASHIER / DOCTOR',
+      title: t.home.modules.pharmacyTitle,
+      role: t.home.modules.pharmacyRole,
       href: '/pharmacy',
-      desc: 'Hiển thị đầy đủ danh mục thuốc chuẩn BYT, kê đơn bán lẻ thu tiền, trừ tồn kho & phát thuốc theo đơn.',
+      icon: Pill,
+      desc: t.home.modules.pharmacyDesc,
     },
     {
-      title: 'Quản trị & Danh mục BYT',
-      role: 'ADMIN',
+      title: t.home.modules.reportsTitle,
+      role: t.home.modules.reportsRole,
+      href: '/reports',
+      icon: LayoutDashboard,
+      desc: t.home.modules.reportsDesc,
+    },
+    {
+      title: t.home.modules.adminTitle,
+      role: t.home.modules.adminRole,
       href: '/admin',
-      desc: 'Import Excel thuốc & DMKT, liên kết DMKT chuẩn BYT, điều chỉnh giá & liên thông đơn thuốc quốc gia.',
+      icon: Settings,
+      desc: t.home.modules.adminDesc,
     },
   ];
 
   return (
-    <main className="mx-auto max-w-6xl px-6 py-12">
-      <div className="mb-10 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-teal-100 bg-white p-8 shadow-sm">
-        <div>
-          <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-            Hoàn tất 6/6 Phân hệ — Sẵn sàng vận hành Outpatient Clinic HIS
-          </span>
-          <h1 className="mt-4 text-3xl font-bold tracking-tight text-slate-900">
-            HIS Phòng Khám Ngoại Trú (Outpatient Clinic)
-          </h1>
-          <p className="mt-2 max-w-2xl text-slate-600">
-            State-driven Architecture • PostgreSQL JSONB • Redis + BullMQ • Liên thông Cổng Đơn
-            thuốc Quốc gia (<code className="font-mono text-teal-700">donthuocquocgia.vn</code>)
-          </p>
-        </div>
-        <Link
-          href="/login"
-          className="rounded-xl bg-teal-600 px-6 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-teal-700"
-        >
-          Đăng nhập Hệ thống →
-        </Link>
-      </div>
-
-      <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-        {modules.map((item) => (
-          <Link
-            key={item.title}
-            href={item.href}
-            className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs transition hover:border-teal-400 hover:shadow-sm"
-          >
-            <div className="text-xs font-semibold uppercase tracking-wider text-teal-700">
-              {item.role}
+    <div className="min-h-screen bg-[#F3FAFC]">
+      {/* Top Clinical Navigation Strip */}
+      <header className="border-b border-[#DCEBF0] bg-white/95 backdrop-blur-xs">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0E7490] text-white shadow-xs">
+              <Activity className="h-5 w-5" aria-hidden="true" />
             </div>
-            <h2 className="mt-2 text-lg font-semibold text-slate-900">{item.title}</h2>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600">{item.desc}</p>
-          </Link>
-        ))}
-      </div>
-    </main>
+            <div className="leading-tight">
+              <div className="text-sm font-bold text-[#164E63]">{t.brand.fullTitle}</div>
+              <div className="text-[11px] font-medium text-emerald-700">{t.brand.bytPortal}</div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <PreferencesControls />
+            <Link
+              href="/login"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0E7490] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#155E75]"
+            >
+              {t.home.signInCta}
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+        {/* Clinical Hero Panel */}
+        <section className="mb-10 overflow-hidden rounded-2xl border border-[#CBE4EC] bg-white shadow-xs">
+          <div className="h-1.5 w-full bg-gradient-to-r from-[#0E7490] via-[#0891B2] to-[#059669]" />
+          <div className="flex flex-wrap items-center justify-between gap-6 p-7 sm:p-9">
+            <div className="max-w-2xl">
+              <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                {t.home.heroBadge}
+              </div>
+              <h1 className="mt-4 text-2xl font-bold tracking-tight text-[#164E63] sm:text-3xl">
+                {t.home.heroTitle}
+              </h1>
+              <p className="mt-2.5 text-sm leading-relaxed text-slate-600">
+                {t.home.heroDescPrefix}{' '}
+                <span className="font-mono font-semibold text-[#0E7490]">donthuocquocgia.vn</span>.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-2 sm:items-end">
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#0E7490] px-6 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-[#155E75]"
+              >
+                {t.home.enterPortal}
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+              <span className="text-[11px] text-slate-500">{t.home.autoRouteHint}</span>
+            </div>
+          </div>
+        </section>
+
+        {/* Department Modules Grid */}
+        <section aria-labelledby="modules-heading">
+          <div className="mb-4 flex items-center justify-between">
+            <h2
+              id="modules-heading"
+              className="text-sm font-bold tracking-wide text-[#164E63] uppercase"
+            >
+              {t.home.modulesHeading}
+            </h2>
+            <span className="text-xs text-slate-500">{t.home.modulesHint}</span>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {modules.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="group flex flex-col justify-between rounded-2xl border border-[#DCEBF0] bg-white p-5 shadow-xs transition-all duration-150 hover:border-[#0891B2] hover:shadow-sm"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#ECFEFF] text-[#0E7490] ring-1 ring-[#CBE4EC] transition-colors group-hover:bg-[#0E7490] group-hover:text-white dark:ring-cyan-800/60">
+                        <Icon className="h-5 w-5" aria-hidden="true" />
+                      </div>
+                      <span className="rounded-full border border-[#DCEBF0] bg-[#F7FBFD] px-2.5 py-0.5 text-[11px] font-semibold text-[#164E63]">
+                        {item.role}
+                      </span>
+                    </div>
+
+                    <h3 className="mt-4 text-base font-bold text-[#0F172A] transition-colors group-hover:text-[#0E7490]">
+                      {item.title}
+                    </h3>
+                    <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{item.desc}</p>
+                  </div>
+
+                  <div className="mt-4 flex items-center gap-1 text-xs font-semibold text-[#0E7490]">
+                    <span>{t.home.openModule}</span>
+                    <ArrowRight
+                      className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
+                      aria-hidden="true"
+                    />
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      </main>
+    </div>
   );
 }

@@ -10,7 +10,13 @@ import {
   Send,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
+import {
+  ClinicalEmptyState,
+  ClinicalNotice,
+  ServiceOrderStatusBadge,
+} from '@/components/ui';
 import { apiClient } from '@/lib/api';
+import { useT } from '@/lib/i18n';
 import { ServiceOrderStatus } from '@/types/his.types';
 
 interface ClsOrderRow {
@@ -36,6 +42,7 @@ interface ClsOrderRow {
 }
 
 export default function ClsRoomPage() {
+  const { t } = useT();
   const [orders, setOrders] = useState<ClsOrderRow[]>([]);
   const [onlyPaid, setOnlyPaid] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<ClsOrderRow | null>(null);
@@ -116,147 +123,179 @@ export default function ClsRoomPage() {
 
   return (
     <AppShell
-      title="Phòng Cận Lâm Sàng (Xét nghiệm / CĐHA) — Kiểm soát is_paid"
+      title={t.cls.pageTitle}
       allowedRoles={['DOCTOR', 'ADMIN']}
     >
-      {notice && (
-        <div
-          className={`mb-4 rounded-lg border px-4 py-3 text-sm font-medium ${
-            notice.type === 'ok'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-rose-200 bg-rose-50 text-rose-800'
-          }`}
-        >
-          {notice.text}
-        </div>
-      )}
+      <ClinicalNotice notice={notice} />
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
-        <div className="flex items-center gap-2 text-xs text-slate-600">
-          <Lock className="h-4 w-4 text-rose-600" />
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DCEBF0] bg-white p-4 shadow-xs">
+        <div className="flex items-center gap-2.5 text-xs text-slate-600">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-600 ring-1 ring-rose-200/80">
+            <Lock className="h-4 w-4" aria-hidden="true" />
+          </div>
           <span>
-            <strong>Quy tắc chặt chẽ:</strong> Chỉ định CLS có{' '}
-            <code className="font-mono text-rose-700">is_paid = false</code> bị khóa cả trên UI,
-            Backend lẫn Database Constraint cho đến khi Thu ngân thu tiền.
+            <strong className="text-[#164E63]">{t.cls.ruleTitle}</strong> {t.cls.ruleBody}
           </span>
         </div>
 
         <div className="flex items-center gap-3">
-          <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+          <label className="flex items-center gap-2 rounded-lg border border-[#DCEBF0] bg-[#F7FBFD] px-3 py-1.5 text-xs font-semibold text-[#164E63]">
             <input
               type="checkbox"
               checked={onlyPaid}
               onChange={(e) => setOnlyPaid(e.target.checked)}
-              className="accent-teal-600"
+              className="accent-[#0E7490]"
             />
-            Chỉ hiện đơn đã đóng tiền
+            {t.cls.onlyPaidLabel}
           </label>
           <button
             type="button"
             onClick={() => void loadOrders()}
-            className="flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="flex items-center gap-1.5 rounded-lg border border-[#CBE4EC] bg-white px-3 py-1.5 text-xs font-semibold text-[#164E63] transition hover:bg-[#ECFEFF]"
           >
-            <RefreshCw className="h-3.5 w-3.5" /> Làm mới
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> {t.common.refresh}
           </button>
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-12">
+      <div className="grid gap-5 lg:grid-cols-12">
         {/* Orders List */}
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white lg:col-span-7">
+        <div className="overflow-x-auto rounded-2xl border border-[#DCEBF0] bg-white shadow-xs lg:col-span-7">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600 uppercase">
+            <thead className="border-b border-[#DCEBF0] bg-[#F4FAFC] text-[11px] font-bold tracking-wider text-[#164E63] uppercase">
               <tr>
-                <th className="px-4 py-3">Chỉ định / Bệnh nhân</th>
-                <th className="px-4 py-3">Thanh toán</th>
-                <th className="px-4 py-3">Trạng thái</th>
-                <th className="px-4 py-3 text-right">Thao tác</th>
+                <th className="px-4 py-3">{t.cls.colOrder}</th>
+                <th className="px-4 py-3">{t.cls.colPayment}</th>
+                <th className="px-4 py-3">{t.cls.colStatus}</th>
+                <th className="px-4 py-3 text-right">{t.cls.colAction}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-[#E8F1F6]">
               {orders.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-4 py-8 text-center text-xs text-slate-500">
-                    Chưa có chỉ định CLS nào hôm nay.
+                  <td colSpan={4} className="p-6">
+                    <ClinicalEmptyState
+                      icon={FlaskConical}
+                      title="Chưa có chỉ định cận lâm sàng hôm nay"
+                      description="Các chỉ định xét nghiệm, siêu âm hoặc X-quang từ phòng khám bác sĩ sẽ hiển thị tự động tại đây."
+                    />
                   </td>
                 </tr>
               ) : (
-                orders.map((o) => (
-                  <tr key={o.id} className={!o.isPaid ? 'bg-rose-50/30' : ''}>
-                    <td className="px-4 py-3">
-                      <div className="font-semibold text-slate-900">{o.service.name}</div>
-                      <div className="text-xs text-slate-500">
-                        {o.visit.patient.fullName} ({o.visit.visitCode}) •{' '}
-                        <span className="font-mono">{o.orderCode}</span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      {o.isPaid ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                          <CheckCircle2 className="h-3 w-3" /> Đã thu tiền
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-bold text-rose-800">
-                          <Lock className="h-3 w-3" /> Chưa thanh toán
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-xs font-semibold text-slate-700">{o.status}</td>
-                    <td className="px-4 py-3 text-right">
-                      {!o.isPaid ? (
-                        <span className="text-[11px] font-medium text-rose-600">
-                          Khóa thực hiện
-                        </span>
-                      ) : o.status === 'ORDERED' ? (
-                        <button
-                          type="button"
-                          onClick={() => void handleStart(o)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700"
-                        >
-                          <Play className="h-3 w-3" /> Thực hiện
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedOrder(o);
-                            setResultSummary(o.result?.resultSummary || '');
-                            setIsAbnormal(o.result?.isAbnormal || false);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-teal-600 px-3 py-1.5 text-xs font-semibold text-teal-700 hover:bg-teal-50"
-                        >
-                          <FlaskConical className="h-3 w-3" />{' '}
-                          {o.status === 'COMPLETED' ? 'Xem/Sửa KQ' : 'Nhập KQ'}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))
+                orders.map((o) => {
+                  const isSelected = selectedOrder?.id === o.id;
+                  return (
+                    <tr
+                      key={o.id}
+                      className={`transition-colors ${
+                        isSelected
+                          ? 'bg-[#ECFEFF]/75'
+                          : !o.isPaid
+                            ? 'bg-rose-50/35 hover:bg-rose-50/60'
+                            : 'hover:bg-[#F7FBFD]'
+                      }`}
+                    >
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-[#0F172A]">{o.service.name}</div>
+                        <div className="mt-0.5 text-xs text-slate-500">
+                          <span className="font-medium text-slate-700">
+                            {o.visit.patient.fullName}
+                          </span>{' '}
+                          ({o.visit.visitCode}) •{' '}
+                          <span className="font-mono text-[#0E7490]">{o.orderCode}</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        {o.isPaid ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 whitespace-nowrap">
+                            <CheckCircle2 className="h-3 w-3 text-emerald-600" aria-hidden="true" />{' '}
+                            {t.common.paid}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-rose-800 whitespace-nowrap">
+                            <Lock className="h-3 w-3 text-rose-600" aria-hidden="true" />{' '}
+                            {t.common.unpaid}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <ServiceOrderStatusBadge status={o.status} />
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {!o.isPaid ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700">
+                            <Lock className="h-3 w-3" aria-hidden="true" /> {t.cls.lockedAction}
+                          </span>
+                        ) : o.status === 'ORDERED' ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleStart(o)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0E7490] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#155E75]"
+                          >
+                            <Play className="h-3 w-3" aria-hidden="true" /> {t.cls.startBtn}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedOrder(o);
+                              setResultSummary(o.result?.resultSummary || '');
+                              setIsAbnormal(o.result?.isAbnormal || false);
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#0E7490] bg-white px-3 py-1.5 text-xs font-semibold text-[#0E7490] transition hover:bg-[#ECFEFF]"
+                          >
+                            <FlaskConical className="h-3 w-3" aria-hidden="true" />{' '}
+                            {o.status === 'COMPLETED' ? t.cls.editResultBtn : t.cls.enterResultBtn}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
 
         {/* Result Entry Form */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-5">
-          <h2 className="text-sm font-bold text-slate-900">Trả kết quả Cận lâm sàng</h2>
+        <div className="rounded-2xl border border-[#DCEBF0] bg-white p-5 shadow-xs lg:col-span-5">
+          <div className="flex items-center gap-2 border-b border-[#E8F1F6] pb-3">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#ECFEFF] text-[#0E7490]">
+              <FlaskConical className="h-4 w-4" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-[#164E63]">{t.cls.resultTitle}</h2>
+              <p className="text-[11px] text-slate-500">{t.cls.resultSubtitle}</p>
+            </div>
+          </div>
           {!selectedOrder ? (
-            <div className="mt-6 rounded-lg border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
-              Chọn một chỉ định CLS <strong>đã thanh toán</strong> bên trái để nhập và trả kết quả
-              về màn hình Bác sĩ.
+            <div className="mt-5">
+              <ClinicalEmptyState
+                icon={FlaskConical}
+                title={t.cls.noSelectionTitle}
+                description={
+                  <>
+                    Chọn một chỉ định CLS <strong>đã thu phí</strong> ở bảng bên trái để nhập nhận
+                    định và trả kết quả về bàn khám bác sĩ.
+                  </>
+                }
+              />
             </div>
           ) : (
             <form onSubmit={handleSubmitResult} className="mt-4 space-y-4">
-              <div className="rounded-lg bg-teal-50 p-3 text-xs">
-                <div className="font-bold text-teal-950">{selectedOrder.service.name}</div>
-                <div className="text-teal-800">
-                  BN: {selectedOrder.visit.patient.fullName} • {selectedOrder.orderCode}
+              <div className="rounded-xl border border-[#CBE4EC] bg-[#ECFEFF]/70 p-3.5 text-xs">
+                <div className="font-bold text-[#164E63]">{selectedOrder.service.name}</div>
+                <div className="mt-0.5 text-slate-700">
+                  Bệnh nhân: <strong>{selectedOrder.visit.patient.fullName}</strong> • Mã CĐ:{' '}
+                  <span className="font-mono font-semibold text-[#0E7490]">
+                    {selectedOrder.orderCode}
+                  </span>
                 </div>
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Kết luận CLS *
+                <label className="mb-1.5 block text-xs font-semibold text-[#164E63]">
+                  Kết luận cận lâm sàng *
                 </label>
                 <textarea
                   required
@@ -264,23 +303,23 @@ export default function ClsRoomPage() {
                   value={resultSummary}
                   onChange={(e) => setResultSummary(e.target.value)}
                   placeholder="Nhập nhận định kết quả xét nghiệm / siêu âm / X-quang..."
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] px-3 py-2 text-sm"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Các chỉ số chi tiết (JSONB — mỗi dòng dạng <code className="font-mono">Tên: Giá trị</code>)
+                <label className="mb-1.5 block text-xs font-semibold text-[#164E63]">
+                  Các chỉ số chi tiết (mỗi dòng dạng <code className="font-mono">Tên: Giá trị</code>)
                 </label>
                 <textarea
                   rows={4}
                   value={metricsText}
                   onChange={(e) => setMetricsText(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
+                  className="w-full rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] px-3 py-2 font-mono text-xs tabular-nums"
                 />
               </div>
 
-              <label className="flex items-center gap-2 text-xs font-semibold text-rose-700">
+              <label className="flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50/70 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
                 <input
                   type="checkbox"
                   checked={isAbnormal}
@@ -292,9 +331,9 @@ export default function ClsRoomPage() {
 
               <button
                 type="submit"
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-600 py-2.5 text-sm font-semibold text-white hover:bg-teal-700"
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0E7490] py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#155E75]"
               >
-                <Send className="h-4 w-4" /> Trả kết quả về Bác sĩ
+                <Send className="h-4 w-4" aria-hidden="true" /> {t.cls.submitResultBtn}
               </button>
             </form>
           )}

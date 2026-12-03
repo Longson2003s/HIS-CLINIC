@@ -1,80 +1,109 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Activity,
+  CalendarDays,
   ClipboardList,
   FlaskConical,
   LayoutDashboard,
   LogOut,
+  Menu,
   Pill,
   Receipt,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Stethoscope,
+  X,
 } from 'lucide-react';
+import { PreferencesControls } from '@/components/ui/PreferencesControls';
+import { useT } from '@/lib/i18n';
 import {
   getUserRoles,
   hasAnyRole,
   ROLE_BADGE_CLASSES,
-  ROLE_LABELS,
   useAuthStore,
 } from '@/store/auth.store';
 import { UserRole } from '@/types/his.types';
 
 interface NavItem {
   href: string;
-  label: string;
+  labelKey: 'reception' | 'doctor' | 'cls' | 'cashier' | 'pharmacy' | 'reports' | 'admin';
+  group: 'clinical' | 'finance' | 'admin';
   roles: UserRole[];
   icon: React.ComponentType<{ className?: string }>;
 }
 
 const NAV_ITEMS: NavItem[] = [
   {
-    href: '/reports',
-    label: 'Dashboard & Báo cáo',
-    roles: ['ADMIN', 'CASHIER', 'DOCTOR'],
-    icon: LayoutDashboard,
-  },
-  {
     href: '/reception',
-    label: 'Tiếp nhận & Hàng đợi',
+    labelKey: 'reception',
+    group: 'clinical',
     roles: ['RECEPTIONIST', 'ADMIN'],
     icon: ClipboardList,
   },
   {
     href: '/doctor',
-    label: 'Bàn khám Bác sĩ',
+    labelKey: 'doctor',
+    group: 'clinical',
     roles: ['DOCTOR', 'ADMIN'],
     icon: Stethoscope,
   },
   {
     href: '/cls',
-    label: 'Cận lâm sàng (CLS)',
+    labelKey: 'cls',
+    group: 'clinical',
     roles: ['DOCTOR', 'ADMIN'],
     icon: FlaskConical,
   },
   {
     href: '/cashier',
-    label: 'Thu ngân / Viện phí',
+    labelKey: 'cashier',
+    group: 'finance',
     roles: ['CASHIER', 'ADMIN'],
     icon: Receipt,
   },
   {
     href: '/pharmacy',
-    label: 'Nhà thuốc & Bán lẻ',
+    labelKey: 'pharmacy',
+    group: 'finance',
     roles: ['CASHIER', 'DOCTOR', 'ADMIN'],
     icon: Pill,
   },
   {
+    href: '/reports',
+    labelKey: 'reports',
+    group: 'admin',
+    roles: ['ADMIN', 'CASHIER', 'DOCTOR'],
+    icon: LayoutDashboard,
+  },
+  {
     href: '/admin',
-    label: 'Quản trị & Danh mục',
+    labelKey: 'admin',
+    group: 'admin',
     roles: ['ADMIN'],
     icon: Settings,
   },
 ];
+
+const NAV_GROUPS: Array<{
+  key: NavItem['group'];
+  labelKey: 'groupClinical' | 'groupFinance' | 'groupAdmin';
+}> = [
+  { key: 'clinical', labelKey: 'groupClinical' },
+  { key: 'finance', labelKey: 'groupFinance' },
+  { key: 'admin', labelKey: 'groupAdmin' },
+];
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'NV';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
 interface AppShellProps {
   title: string;
@@ -86,6 +115,21 @@ export function AppShell({ title, allowedRoles, children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, hydrated, hydrate, logout } = useAuthStore();
+  const { locale, t, roleLabel } = useT();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const todayLabel = useMemo(() => {
+    try {
+      return new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'vi-VN', {
+        weekday: 'short',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      }).format(new Date());
+    } catch {
+      return '';
+    }
+  }, [locale]);
 
   useEffect(() => {
     if (!hydrated) {
@@ -99,10 +143,17 @@ export function AppShell({ title, allowedRoles, children }: AppShellProps) {
     }
   }, [hydrated, user, router]);
 
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [pathname]);
+
   if (!hydrated || !user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
-        Đang kiểm tra phiên đăng nhập...
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#F3FAFC] text-sm text-[#164E63]">
+        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#0E7490] text-white shadow-sm">
+          <Activity className="h-5 w-5 animate-pulse" aria-hidden="true" />
+        </div>
+        <div className="font-medium">{t.nav.verifyingSession}</div>
       </div>
     );
   }
@@ -111,88 +162,184 @@ export function AppShell({ title, allowedRoles, children }: AppShellProps) {
   const isAuthorized = !allowedRoles || hasAnyRole(user, allowedRoles);
   const visibleNav = NAV_ITEMS.filter((item) => hasAnyRole(user, item.roles));
 
-  return (
-    <div className="flex min-h-screen bg-slate-50">
-      {/* Sidebar */}
-      <aside className="flex w-64 shrink-0 flex-col border-r border-slate-200 bg-white">
-        <div className="flex items-center gap-2.5 border-b border-slate-200 px-5 py-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-600 text-white">
-            <Activity className="h-5 w-5" />
+  const sidebarContent = (
+    <div className="flex h-full flex-col bg-white">
+      {/* Clinic Brand Header */}
+      <div className="flex h-16 shrink-0 items-center justify-between border-b border-[#DCEBF0] px-4">
+        <Link href="/" className="flex items-center gap-2.5 rounded-lg focus-visible:outline-none">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0E7490] text-white shadow-xs ring-1 ring-cyan-900/10">
+            <Activity className="h-5 w-5" aria-hidden="true" />
           </div>
-          <div>
-            <div className="text-sm font-bold text-slate-900">HIS Phòng Khám</div>
-            <div className="text-[11px] font-medium text-teal-700">donthuocquocgia.vn</div>
+          <div className="leading-tight">
+            <div className="text-sm font-bold tracking-tight text-[#164E63]">{t.brand.title}</div>
+            <div className="flex items-center gap-1 text-[11px] font-medium text-emerald-700">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+              {t.brand.bytBadge}
+            </div>
           </div>
-        </div>
+        </Link>
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-label={t.controls.closeNav}
+          className="rounded-lg p-1.5 text-slate-500 transition hover:bg-[#E8F1F6] hover:text-[#164E63] lg:hidden"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
 
-        <nav className="flex-1 space-y-1 p-3">
-          {visibleNav.map((item) => {
-            const Icon = item.icon;
-            const active = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
-                  active
-                    ? 'bg-teal-50 text-teal-800'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                <Icon className={`h-4 w-4 ${active ? 'text-teal-700' : 'text-slate-400'}`} />
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
+      {/* Categorized Medical Navigation */}
+      <nav aria-label={t.brand.title} className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+        {NAV_GROUPS.map((group) => {
+          const items = visibleNav.filter((i) => i.group === group.key);
+          if (items.length === 0) return null;
+          return (
+            <div key={group.key}>
+              <div className="mb-1.5 px-3 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                {t.nav[group.labelKey]}
+              </div>
+              <div className="space-y-1">
+                {items.map((item) => {
+                  const Icon = item.icon;
+                  const active = pathname === item.href;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      aria-current={active ? 'page' : undefined}
+                      className={`group relative flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-colors duration-150 ${
+                        active
+                          ? 'bg-[#ECFEFF] font-semibold text-[#164E63] ring-1 ring-[#BAE6FD]/80 dark:ring-cyan-700/60'
+                          : 'text-slate-600 hover:bg-[#F3FAFC] hover:text-[#164E63]'
+                      }`}
+                    >
+                      {active && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-2 bottom-2 left-0 w-1 rounded-r-full bg-[#0891B2] dark:bg-cyan-400"
+                        />
+                      )}
+                      <Icon
+                        className={`h-4 w-4 shrink-0 transition-colors ${
+                          active
+                            ? 'text-[#0E7490]'
+                            : 'text-slate-400 group-hover:text-[#0891B2]'
+                        }`}
+                      />
+                      <span className="truncate">{t.nav[item.labelKey]}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </nav>
 
-        <div className="border-t border-slate-200 p-4">
-          <div className="mb-3 rounded-lg bg-slate-50 p-3">
-            <div className="text-xs font-semibold text-slate-900">{user.fullName}</div>
+      {/* Clinician Profile & Sign Out */}
+      <div className="shrink-0 border-t border-[#DCEBF0] bg-[#F8FCFD] p-3.5">
+        <div className="mb-2.5 flex items-start gap-2.5 rounded-xl border border-[#DCEBF0] bg-white p-2.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#ECFEFF] text-xs font-bold text-[#0E7490] ring-1 ring-[#CBE4EC] dark:ring-cyan-800/70">
+            {getInitials(user.fullName)}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-xs font-bold text-[#0F172A]">{user.fullName}</div>
+            <div className="truncate text-[11px] text-slate-500">@{user.username}</div>
             <div className="mt-1.5 flex flex-wrap items-center gap-1">
               {userRoles.map((r) => (
                 <span
                   key={r}
-                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${ROLE_BADGE_CLASSES[r]}`}
+                  className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${ROLE_BADGE_CLASSES[r]}`}
                 >
-                  <ShieldCheck className="h-3 w-3" />
-                  {ROLE_LABELS[r]}
+                  <ShieldCheck className="h-2.5 w-2.5" aria-hidden="true" />
+                  {roleLabel(r)}
                 </span>
               ))}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              logout();
-              router.replace('/login');
-            }}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-rose-50 hover:text-rose-700"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            Đăng xuất
-          </button>
         </div>
+        <button
+          type="button"
+          onClick={() => {
+            logout();
+            router.replace('/login');
+          }}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#DCEBF0] bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+        >
+          <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+          {t.nav.logout}
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-screen bg-[#F3FAFC]">
+      {/* Mobile Sidebar Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-[1px] lg:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Responsive Sidebar */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-64 shrink-0 border-r border-[#DCEBF0] bg-white transition-transform duration-200 lg:static lg:translate-x-0 ${
+          mobileMenuOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full'
+        }`}
+      >
+        {sidebarContent}
       </aside>
 
-      {/* Main Content */}
-      <div className="flex flex-1 flex-col">
-        <header className="flex h-16 items-center justify-between border-b border-slate-200 bg-white px-6">
-          <h1 className="text-lg font-bold text-slate-900">{title}</h1>
-          <div className="text-xs text-slate-500">
-            Tài khoản: <span className="font-semibold text-slate-700">{user.username}</span>
+      {/* Main Clinical Workspace */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[#DCEBF0] bg-white/95 px-4 backdrop-blur-xs lg:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label={t.controls.openNav}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#DCEBF0] text-[#164E63] transition hover:bg-[#ECFEFF] lg:hidden"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-bold text-[#164E63] sm:text-lg">{title}</h1>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2 text-xs">
+            {todayLabel && (
+              <div className="hidden items-center gap-1.5 rounded-lg border border-[#DCEBF0] bg-[#F7FBFD] px-2.5 py-1.5 font-medium text-slate-600 xl:flex">
+                <CalendarDays className="h-3.5 w-3.5 text-[#0891B2]" aria-hidden="true" />
+                <span className="tabular-nums">{todayLabel}</span>
+              </div>
+            )}
+            <div className="hidden items-center gap-1.5 rounded-lg border border-emerald-200/80 bg-emerald-50/70 px-2.5 py-1.5 font-semibold text-emerald-800 lg:flex">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+              donthuocquocgia.vn
+            </div>
+            <PreferencesControls compact />
           </div>
         </header>
 
-        <main className="flex-1 p-6">
+        <main className="flex-1 p-4 sm:p-6">
           {isAuthorized ? (
             children
           ) : (
-            <div className="mx-auto max-w-lg rounded-xl border border-rose-200 bg-rose-50 p-6 text-center">
-              <h2 className="text-base font-bold text-rose-800">Không có quyền truy cập (RBAC)</h2>
-              <p className="mt-2 text-sm text-rose-700">
-                Vai trò <strong>{userRoles.map((r) => ROLE_LABELS[r]).join(', ')}</strong> không
-                được phép truy cập phân hệ này.
+            <div className="mx-auto mt-8 max-w-lg rounded-2xl border border-rose-200 bg-white p-8 text-center shadow-xs">
+              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-rose-50 text-rose-600 ring-1 ring-rose-200">
+                <ShieldAlert className="h-6 w-6" aria-hidden="true" />
+              </div>
+              <h2 className="text-base font-bold text-rose-900">{t.nav.rbacTitle}</h2>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                {t.nav.rbacDescPrefix}{' '}
+                <strong className="text-[#164E63]">
+                  {userRoles.map((r) => roleLabel(r)).join(', ')}
+                </strong>{' '}
+                {t.nav.rbacDescSuffix}
               </p>
             </div>
           )}

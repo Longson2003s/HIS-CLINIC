@@ -1,12 +1,402 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --his-primary: #0f766e;
-  --his-primary-hover: #115e59;
-  --his-surface: #ffffff;
-  --his-bg: #f8fafc;
+  /* HIS Clinical Design Tokens — Light Mode (Calm Cyan + Health Green) */
+  --color-primary: #0891B2;
+  --color-primary-strong: #0E7490;
+  --color-primary-hover: #155E75;
+  --color-on-primary: #FFFFFF;
+  --color-secondary: #22D3EE;
+  --color-on-secondary: #0F172A;
+  --color-accent: #059669;
+  --color-accent-strong: #047857;
+  --color-on-accent: #FFFFFF;
+  --color-background: #F3FAFC;
+  --color-background-tint: #ECFEFF;
+  --color-foreground: #164E63;
+  --color-ink: #0F172A;
+  --color-card: #FFFFFF;
+  --color-card-foreground: #164E63;
+  --color-muted: #E8F1F6;
+  --color-muted-foreground: #475569;
+  --color-border: #CBE4EC;
+  --color-border-subtle: #E2EEF2;
+  --color-destructive: #DC2626;
+  --color-on-destructive: #FFFFFF;
+  --color-warning: #D97706;
+  --color-ring: #0891B2;
+
+  /* Backward-compatible aliases */
+  --his-primary: #0E7490;
+  --his-primary-hover: #155E75;
+  --his-surface: #FFFFFF;
+  --his-bg: #F3FAFC;
 }
 
-body {
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+html.dark {
+  /* HIS Clinical Design Tokens — Night-Shift Dark Mode (WCAG AA >= 4.5:1) */
+  --color-primary: #22D3EE;
+  --color-primary-strong: #0891B2;
+  --color-primary-hover: #0E7490;
+  --color-on-primary: #FFFFFF;
+  --color-secondary: #67E8F9;
+  --color-on-secondary: #082F49;
+  --color-accent: #10B981;
+  --color-accent-strong: #34D399;
+  --color-on-accent: #FFFFFF;
+  --color-background: #0B141D;
+  --color-background-tint: #102534;
+  --color-foreground: #CFFAFE;
+  --color-ink: #E6F2F6;
+  --color-card: #111E2B;
+  --color-card-foreground: #E6F2F6;
+  --color-muted: #162636;
+  --color-muted-foreground: #9BB3C3;
+  --color-border: #253D50;
+  --color-border-subtle: #1D3142;
+  --color-destructive: #F87171;
+  --color-on-destructive: #FFFFFF;
+  --color-warning: #FBBF24;
+  --color-ring: #22D3EE;
+
+  --his-primary: #0891B2;
+  --his-primary-hover: #0E7490;
+  --his-surface: #111E2B;
+  --his-bg: #0B141D;
+}
+
+@layer base {
+  html {
+    font-family: "Noto Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: var(--color-ink);
+    background-color: var(--color-background);
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: "Figtree", "Noto Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    letter-spacing: -0.012em;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  a[href],
+  select:not(:disabled),
+  label[for] {
+    cursor: pointer;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  /* Crisp clinical form inputs across all modules */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  select,
+  textarea {
+    transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
+  select:focus,
+  textarea:focus {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px rgb(8 145 178 / 0.16);
+    outline: none;
+  }
+
+  html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
+  html.dark select:focus,
+  html.dark textarea:focus {
+    border-color: #22D3EE;
+    box-shadow: 0 0 0 3px rgb(34 211 238 / 0.22);
+  }
+
+  /* Subtle clinical scrollbars */
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #edf6f9;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #b8d8e3;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #8abccb;
+  }
+
+  html.dark ::-webkit-scrollbar-track {
+    background: #0B141D;
+  }
+  html.dark ::-webkit-scrollbar-thumb {
+    background: #274054;
+  }
+  html.dark ::-webkit-scrollbar-thumb:hover {
+    background: #355873;
+  }
+}
+
+@layer utilities {
+  .clinical-card {
+    background-color: var(--color-card);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 0.875rem;
+    box-shadow: 0 1px 2px rgb(22 78 99 / 0.04), 0 1px 3px rgb(22 78 99 / 0.02);
+  }
+
+  .clinical-surface {
+    background-color: #F7FBFD;
+    border: 1px solid var(--color-border-subtle);
+  }
+
+  html.dark .clinical-surface {
+    background-color: #162636;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ==========================================================================
+   Clinical Night-Shift Dark Mode Surface & Contrast Harmonization
+   Ensures all 7 HIS modules, tables, forms & modals remain WCAG AA legible
+   while preserving pure white paper inside .his-print-paper and @media print.
+   ========================================================================== */
+@media screen {
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-\[\#F3FAFC\],
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-slate-50 {
+    background-color: #0B141D;
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-white {
+    background-color: #111E2B;
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-white\/95 {
+    background-color: rgb(17 30 43 / 0.95);
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-\[\#F7FBFD\],
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-\[\#F8FCFD\],
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-\[\#F4FAFC\],
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-\[\#FBFDFE\],
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-slate-50\/70,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-slate-50\/50 {
+    background-color: #162636;
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-slate-100,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-slate-200,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-\[\#E8F1F6\] {
+    background-color: #1B2E40;
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-\[\#ECFEFF\],
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-\[\#ECFEFF\]\/85,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-\[\#ECFEFF\]\/80,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-\[\#ECFEFF\]\/75,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-\[\#ECFEFF\]\/70,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-cyan-50,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-teal-50,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-teal-50\/70,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-teal-50\/50,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-teal-50\/40 {
+    background-color: #102B3A;
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-emerald-50,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-emerald-50\/90,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-emerald-50\/70,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-emerald-50\/60,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-emerald-100 {
+    background-color: rgb(16 185 129 / 0.16);
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-sky-50,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-sky-100 {
+    background-color: rgb(14 165 233 / 0.16);
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-amber-50,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-amber-100 {
+    background-color: rgb(245 158 11 / 0.16);
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-orange-50 {
+    background-color: rgb(249 115 22 / 0.16);
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-rose-50,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-rose-50\/95,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-rose-50\/70,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-rose-50\/35,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).bg-rose-100 {
+    background-color: rgb(244 63 94 / 0.17);
+  }
+
+  /* Borders & Dividers */
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-\[\#DCEBF0\],
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-\[\#E2EEF2\],
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-\[\#E8F1F6\],
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-slate-100,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-slate-200 {
+    border-color: #1F3447;
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-\[\#CBE4EC\],
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-slate-300,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-teal-200,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-cyan-200,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-cyan-200\/90,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-teal-200\/90 {
+    border-color: #2A465C;
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-emerald-200,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-emerald-200\/90,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-emerald-200\/80 {
+    border-color: rgb(16 185 129 / 0.35);
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-sky-200,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-sky-200\/80 {
+    border-color: rgb(56 189 248 / 0.35);
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-amber-200,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-amber-200\/90,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-amber-200\/80,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-amber-300 {
+    border-color: rgb(251 191 36 / 0.35);
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-rose-200,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).border-rose-300 {
+    border-color: rgb(251 113 133 / 0.38);
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).divide-\[\#E8F1F6\] > :not(:last-child),
+  html.dark :not(.his-print-paper):not(.his-print-paper *).divide-slate-100 > :not(:last-child),
+  html.dark :not(.his-print-paper):not(.his-print-paper *).divide-slate-200 > :not(:last-child) {
+    border-color: #1D3142;
+  }
+
+  /* High-Contrast Clinical Typography on Dark Surfaces */
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-\[\#0F172A\],
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-slate-900,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-slate-800 {
+    color: #E8F3F7;
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-slate-700 {
+    color: #C7DAE5;
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-slate-600 {
+    color: #A9C1D0;
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-slate-500 {
+    color: #8CA6B8;
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-\[\#164E63\],
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-teal-950,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-teal-900 {
+    color: #CFFAFE;
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-\[\#0E7490\],
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-teal-800,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-teal-700,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-cyan-800 {
+    color: #67E8F9;
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-emerald-900,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-emerald-800,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-emerald-700 {
+    color: #6EE7B7;
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-sky-900,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-sky-800,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-sky-700 {
+    color: #7DD3FC;
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-amber-900,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-amber-800,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-amber-700 {
+    color: #FCD34D;
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-orange-800 {
+    color: #FDBA74;
+  }
+
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-rose-900,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-rose-800,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-rose-700,
+  html.dark :not(.his-print-paper):not(.his-print-paper *).text-rose-600 {
+    color: #FDA4AF;
+  }
+
+  /* Inputs & Selects inside Dark Mode */
+  html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  html.dark select,
+  html.dark textarea {
+    background-color: #0F1B26;
+    color: #E8F3F7;
+    border-color: #2A465C;
+  }
+
+  html.dark input::placeholder,
+  html.dark textarea::placeholder {
+    color: #6F8B9E;
+  }
+
+  html.dark option {
+    background-color: #111E2B;
+    color: #E8F3F7;
+  }
+
+  /* Hover states in Dark Mode */
+  html.dark .hover\:bg-\[\#F7FBFD\]:hover,
+  html.dark .hover\:bg-\[\#F3FAFC\]:hover,
+  html.dark .hover\:bg-slate-50:hover,
+  html.dark .hover\:bg-slate-50\/70:hover,
+  html.dark .hover\:bg-slate-100:hover {
+    background-color: #182A3B;
+  }
+
+  html.dark .hover\:bg-\[\#ECFEFF\]:hover,
+  html.dark .hover\:bg-teal-50:hover {
+    background-color: #143648;
+  }
+
+  /* Keep white text crisp on dark solid primary/semantic buttons */
+  html.dark .text-white {
+    color: #FFFFFF;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

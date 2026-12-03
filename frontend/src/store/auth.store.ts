@@ -62,10 +62,10 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 };
 
 export const ROLE_BADGE_CLASSES: Record<UserRole, string> = {
-  RECEPTIONIST: 'bg-sky-50 text-sky-700 border-sky-200',
-  DOCTOR: 'bg-teal-50 text-teal-700 border-teal-200',
-  CASHIER: 'bg-amber-50 text-amber-800 border-amber-200',
-  ADMIN: 'bg-purple-50 text-purple-700 border-purple-200',
+  RECEPTIONIST: 'bg-sky-50 text-sky-800 border-sky-200',
+  DOCTOR: 'bg-cyan-50 text-cyan-800 border-cyan-200',
+  CASHIER: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  ADMIN: 'bg-slate-100 text-[#164E63] border-[#CBE4EC]',
 };
 
 export const ALL_USER_ROLES: Array<{

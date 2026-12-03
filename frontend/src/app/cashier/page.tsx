@@ -19,9 +19,11 @@ import {
   X,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
+import { ClinicalNotice } from '@/components/ui';
 import { PrescriptionPrintModal } from '@/components/doctor/PrescriptionPrintModal';
 import { InvoicePrintModal } from '@/components/billing/InvoicePrintModal';
 import { apiClient } from '@/lib/api';
+import { useT } from '@/lib/i18n';
 import { hasRole, useAuthStore } from '@/store/auth.store';
 import { InvoiceStatus, InvoiceType, PaymentMethod } from '@/types/his.types';
 
@@ -130,6 +132,7 @@ const INVOICE_TYPE_LABEL: Record<InvoiceType, string> = {
 };
 
 export default function CashierPage() {
+  const { t } = useT();
   const user = useAuthStore((s) => s.user);
   const isAdmin = hasRole(user, 'ADMIN');
 
@@ -370,35 +373,27 @@ export default function CashierPage() {
 
   return (
     <AppShell
-      title="Thu ngân / Viện phí (Thu tiền • In phiếu • Tổng thu Ngày / Tháng / Năm)"
+      title={t.cashier.pageTitle}
       allowedRoles={['CASHIER', 'ADMIN']}
     >
-      {notice && (
-        <div
-          className={`mb-4 rounded-lg border px-4 py-3 text-sm font-medium ${
-            notice.type === 'ok'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-rose-200 bg-rose-50 text-rose-800'
-          }`}
-        >
-          {notice.text}
-        </div>
-      )}
+      <ClinicalNotice notice={notice} />
 
       {/* KPI SUMMARY: NGÀY / THÁNG / NĂM */}
       <div className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {/* NGÀY */}
-        <div className="rounded-xl border border-teal-200 bg-white p-4 shadow-xs">
+        <div className="rounded-2xl border border-[#CBE4EC] bg-white p-4 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-teal-800">
-              Tổng thu trong Ngày ({summary?.referenceDate || historyDate})
+            <span className="text-xs font-semibold text-[#164E63]">
+              {t.cashier.kpiDay} ({summary?.referenceDate || historyDate})
             </span>
-            <Wallet className="h-4 w-4 text-teal-600" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#ECFEFF] text-[#0E7490]">
+              <Wallet className="h-4 w-4" aria-hidden="true" />
+            </span>
           </div>
-          <div className="mt-2 text-2xl font-extrabold text-teal-700">
+          <div className="mt-2 text-2xl font-extrabold text-[#0E7490] tabular-nums">
             {(summary?.day.totalAmount ?? 0).toLocaleString('vi-VN')} đ
           </div>
-          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500 tabular-nums">
             <span>{summary?.day.invoiceCount ?? 0} phiếu đã thu</span>
             <span>TM: {(summary?.day.cashAmount ?? 0).toLocaleString('vi-VN')}đ</span>
             <span>QR: {(summary?.day.vietqrAmount ?? 0).toLocaleString('vi-VN')}đ</span>
@@ -406,17 +401,19 @@ export default function CashierPage() {
         </div>
 
         {/* THÁNG */}
-        <div className="rounded-xl border border-sky-200 bg-white p-4 shadow-xs">
+        <div className="rounded-2xl border border-sky-200/80 bg-white p-4 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-sky-800">
-              Tổng thu trong Tháng ({summary?.referenceMonth || '—'})
+            <span className="text-xs font-semibold text-sky-900">
+              {t.cashier.kpiMonth} ({summary?.referenceMonth || '—'})
             </span>
-            <Calendar className="h-4 w-4 text-sky-600" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50 text-sky-700">
+              <Calendar className="h-4 w-4" aria-hidden="true" />
+            </span>
           </div>
-          <div className="mt-2 text-2xl font-extrabold text-sky-700">
+          <div className="mt-2 text-2xl font-extrabold text-sky-800 tabular-nums">
             {(summary?.month.totalAmount ?? 0).toLocaleString('vi-VN')} đ
           </div>
-          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500 tabular-nums">
             <span>{summary?.month.invoiceCount ?? 0} phiếu</span>
             <span>Viện phí: {(summary?.month.clinicAmount ?? 0).toLocaleString('vi-VN')}đ</span>
             <span>Bán lẻ NT: {(summary?.month.pharmacyRetailAmount ?? 0).toLocaleString('vi-VN')}đ</span>
@@ -424,17 +421,19 @@ export default function CashierPage() {
         </div>
 
         {/* NĂM */}
-        <div className="rounded-xl border border-emerald-200 bg-white p-4 shadow-xs">
+        <div className="rounded-2xl border border-emerald-200/90 bg-white p-4 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-emerald-800">
-              Tổng thu trong Năm ({summary?.referenceYear || '—'})
+            <span className="text-xs font-semibold text-emerald-900">
+              {t.cashier.kpiYear} ({summary?.referenceYear || '—'})
             </span>
-            <TrendingUp className="h-4 w-4 text-emerald-600" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
+              <TrendingUp className="h-4 w-4" aria-hidden="true" />
+            </span>
           </div>
-          <div className="mt-2 text-2xl font-extrabold text-emerald-700">
+          <div className="mt-2 text-2xl font-extrabold text-emerald-700 tabular-nums">
             {(summary?.year.totalAmount ?? 0).toLocaleString('vi-VN')} đ
           </div>
-          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500 tabular-nums">
             <span>{summary?.year.invoiceCount ?? 0} phiếu</span>
             <span>Viện phí: {(summary?.year.clinicAmount ?? 0).toLocaleString('vi-VN')}đ</span>
             <span>Bán lẻ NT: {(summary?.year.pharmacyRetailAmount ?? 0).toLocaleString('vi-VN')}đ</span>
@@ -442,20 +441,22 @@ export default function CashierPage() {
         </div>
 
         {/* CHỜ XỬ LÝ */}
-        <div className="rounded-xl border border-amber-200 bg-white p-4 shadow-xs">
+        <div className="rounded-2xl border border-amber-200/90 bg-white p-4 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-amber-800">Chờ thu & Đối soát</span>
-            <Receipt className="h-4 w-4 text-amber-600" />
+            <span className="text-xs font-semibold text-amber-900">{t.cashier.kpiPending}</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-amber-700">
+              <Receipt className="h-4 w-4" aria-hidden="true" />
+            </span>
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-extrabold text-slate-900">
+            <span className="text-2xl font-extrabold text-[#0F172A] tabular-nums">
               {(pending?.examinationOrders.length ?? 0) +
                 (pending?.clsOrders.length ?? 0) +
                 (pending?.unpaidPrescriptions.length ?? 0)}
             </span>
             <span className="text-xs text-slate-500">khoản chờ thu hôm nay</span>
           </div>
-          <div className="mt-1.5 flex flex-wrap gap-x-3 text-[11px] text-amber-800">
+          <div className="mt-1.5 flex flex-wrap gap-x-3 text-[11px] text-amber-800 tabular-nums">
             <span>VietQR chờ: <strong>{summary?.pendingVietQrCount ?? 0}</strong></span>
             <span>Chờ duyệt hủy: <strong>{summary?.voidPendingCount ?? 0}</strong></span>
           </div>
@@ -839,7 +840,7 @@ export default function CashierPage() {
                             {inv.invoiceCode}
                           </span>
                           {inv.isRetailPharmacy ? (
-                            <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                            <span className="rounded-md border border-[#CBE4EC] bg-[#ECFEFF] px-1.5 py-0.5 text-[10px] font-semibold text-[#0E7490]">
                               Bán lẻ NT
                             </span>
                           ) : (

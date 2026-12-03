@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
+import { ClinicalNotice } from '@/components/ui';
 import { XlsxImportReportBanner } from '@/components/admin/XlsxImportReportBanner';
 import { NationalRxSyncTab } from '@/components/admin/NationalRxSyncTab';
 import {
@@ -39,6 +40,7 @@ import {
   ROOM_TYPE_LABELS,
 } from '@/components/admin/AdminEntityModals';
 import { apiClient } from '@/lib/api';
+import { useT } from '@/lib/i18n';
 import { ALL_USER_ROLES, getUserRoles, ROLE_BADGE_CLASSES } from '@/store/auth.store';
 import {
   AuthUser,
@@ -68,13 +70,14 @@ type AdminTab =
   | 'icd10';
 
 const DRUG_TYPE_BADGE: Record<DrugType, string> = {
-  NORMAL: 'bg-slate-100 text-slate-700',
-  ANTIBIOTIC: 'bg-amber-100 text-amber-800',
-  PSYCHOTROPIC: 'bg-purple-100 text-purple-800',
-  NARCOTIC: 'bg-rose-100 text-rose-800',
+  NORMAL: 'bg-slate-100 text-slate-700 border border-slate-200',
+  ANTIBIOTIC: 'bg-amber-50 text-amber-800 border border-amber-200',
+  PSYCHOTROPIC: 'bg-orange-50 text-orange-800 border border-orange-200',
+  NARCOTIC: 'bg-rose-50 text-rose-800 border border-rose-200',
 };
 
 export default function AdminCatalogsPage() {
+  const { t } = useT();
   const [activeTab, setActiveTab] = useState<AdminTab>('clinic');
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -713,18 +716,8 @@ export default function AdminCatalogsPage() {
   ];
 
   return (
-    <AppShell title="Quản trị Hệ thống & Danh mục Y tế" allowedRoles={['ADMIN']}>
-      {notice && (
-        <div
-          className={`mb-4 rounded-lg border px-4 py-3 text-sm font-medium ${
-            notice.type === 'ok'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-rose-200 bg-rose-50 text-rose-800'
-          }`}
-        >
-          {notice.text}
-        </div>
-      )}
+    <AppShell title={t.admin.pageTitle} allowedRoles={['ADMIN']}>
+      <ClinicalNotice notice={notice} />
 
       {importReport && (
         <XlsxImportReportBanner
@@ -758,7 +751,7 @@ export default function AdminCatalogsPage() {
       />
 
       {/* Tabs */}
-      <div className="mb-6 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+      <div className="mb-6 flex flex-wrap gap-2 border-b border-[#DCEBF0] pb-3">
         {tabs.map((t) => {
           const Icon = t.icon;
           const active = activeTab === t.id;
@@ -767,13 +760,13 @@ export default function AdminCatalogsPage() {
               key={t.id}
               type="button"
               onClick={() => setActiveTab(t.id)}
-              className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${
+              className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition sm:text-sm ${
                 active
-                  ? 'bg-teal-600 text-white shadow-xs'
-                  : 'bg-white text-slate-600 hover:bg-slate-100'
+                  ? 'bg-[#0E7490] text-white shadow-xs'
+                  : 'border border-[#DCEBF0] bg-white text-slate-600 hover:border-[#0891B2]/60 hover:bg-[#ECFEFF] hover:text-[#164E63]'
               }`}
             >
-              <Icon className="h-4 w-4" />
+              <Icon className="h-4 w-4" aria-hidden="true" />
               {t.label}
             </button>
           );
@@ -784,20 +777,20 @@ export default function AdminCatalogsPage() {
       {activeTab === 'clinic' && (
         <form
           onSubmit={handleSaveClinic}
-          className="max-w-5xl space-y-6 rounded-xl border border-slate-200 bg-white p-6 shadow-xs"
+          className="max-w-5xl space-y-6 rounded-2xl border border-[#DCEBF0] bg-white p-6 shadow-xs"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8F1F6] pb-3">
             <div>
-              <h2 className="text-base font-bold text-slate-900">
-                Hồ sơ Cơ sở KCB — Khai báo Sở Y tế & Cổng Đơn thuốc Quốc gia (donthuocquocgia.vn)
+              <h2 className="text-base font-bold text-[#164E63]">
+                Hồ sơ Cơ sở KCB — Khai báo Sở Y tế &amp; Cổng Đơn thuốc Quốc gia (donthuocquocgia.vn)
               </h2>
               <p className="text-xs text-slate-500">
-                Thông tin đồng bộ theo Giấy phép hoạt động KCB, Giấy chứng nhận ĐKDN & Tài khoản liên
+                Thông tin đồng bộ theo Giấy phép hoạt động KCB, Giấy chứng nhận ĐKDN &amp; Tài khoản liên
                 thông Bộ Y tế
               </p>
             </div>
             {clinic?.hasClinicToken && (
-              <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
                 Mật khẩu / Token CSKCB đã mã hóa AES-256-GCM
               </span>
             )}
@@ -805,8 +798,8 @@ export default function AdminCatalogsPage() {
 
           {/* 1. Thông tin chung & Sở Y tế */}
           <div className="space-y-3">
-            <h3 className="text-xs font-bold tracking-wider text-teal-800 uppercase">
-              1. Thông tin chung & Giấy phép hoạt động KCB (Khai báo SYT)
+            <h3 className="text-xs font-bold tracking-wider text-[#0E7490] uppercase">
+              1. Thông tin chung &amp; Giấy phép hoạt động KCB (Khai báo SYT)
             </h3>
             <div className="grid gap-4 md:grid-cols-3">
               <div>

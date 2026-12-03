@@ -1,0 +1,41 @@
+/* Design Tokens - HIS Clinic (ui-ux-pro-max Healthcare Clinical Palette) */
+
+:root {
+  /* Semantic Colors */
+  --color-primary: #0891B2;
+  --color-primary-strong: #0E7490;
+  --color-primary-hover: #155E75;
+  --color-on-primary: #FFFFFF;
+  --color-secondary: #22D3EE;
+  --color-on-secondary: #0F172A;
+  --color-accent: #059669;
+  --color-accent-strong: #047857;
+  --color-on-accent: #FFFFFF;
+  --color-background: #F3FAFC;
+  --color-background-tint: #ECFEFF;
+  --color-foreground: #164E63;
+  --color-ink: #0F172A;
+  --color-card: #FFFFFF;
+  --color-card-foreground: #164E63;
+  --color-muted: #E8F1F6;
+  --color-muted-foreground: #475569;
+  --color-border: #CBE4EC;
+  --color-border-subtle: #E2EEF2;
+  --color-destructive: #DC2626;
+  --color-on-destructive: #FFFFFF;
+  --color-warning: #D97706;
+  --color-ring: #0891B2;
+
+  /* Typography */
+  --font-heading: var(--font-figtree), "Figtree", sans-serif;
+  --font-body: var(--font-noto-sans), "Noto Sans", sans-serif;
+
+  /* Spacing Scale (Density 8/10 - Clinical Dashboard) */
+  --space-xs: 2px;
+  --space-sm: 4px;
+  --space-md: 8px;
+  --space-lg: 12px;
+  --space-xl: 16px;
+  --space-2xl: 24px;
+  --space-3xl: 32px;
+}

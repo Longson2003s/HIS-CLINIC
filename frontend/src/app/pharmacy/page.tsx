@@ -20,9 +20,11 @@ import {
   Trash2,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
+import { ClinicalNotice } from '@/components/ui';
 import { InvoicePrintModal } from '@/components/billing/InvoicePrintModal';
 import { PrescriptionPrintModal } from '@/components/doctor/PrescriptionPrintModal';
 import { apiClient } from '@/lib/api';
+import { useT } from '@/lib/i18n';
 import {
   DrugType,
   InvoiceStatus,
@@ -91,10 +93,10 @@ type PharmacyTab = 'pos' | 'dispense' | 'catalog' | 'history';
 type HistoryPeriod = 'day' | 'month' | 'year' | 'all';
 
 const DRUG_TYPE_BADGE: Record<DrugType, string> = {
-  NORMAL: 'bg-slate-100 text-slate-700',
-  ANTIBIOTIC: 'bg-amber-100 text-amber-800',
-  PSYCHOTROPIC: 'bg-purple-100 text-purple-800',
-  NARCOTIC: 'bg-rose-100 text-rose-800',
+  NORMAL: 'bg-slate-100 text-slate-700 border border-slate-200',
+  ANTIBIOTIC: 'bg-amber-50 text-amber-800 border border-amber-200',
+  PSYCHOTROPIC: 'bg-orange-50 text-orange-800 border border-orange-200',
+  NARCOTIC: 'bg-rose-50 text-rose-800 border border-rose-200',
 };
 
 const DRUG_TYPE_LABEL: Record<DrugType, string> = {
@@ -112,6 +114,7 @@ const PAYMENT_LABEL: Record<PaymentMethod, string> = {
 };
 
 export default function PharmacyPage() {
+  const { t } = useT();
   const [tab, setTab] = useState<PharmacyTab>('pos');
   const [medicines, setMedicines] = useState<MedicineItem[]>([]);
   const [dispenseQueue, setDispenseQueue] = useState<DispenseQueueResponse | null>(null);
@@ -400,20 +403,10 @@ export default function PharmacyPage() {
 
   return (
     <AppShell
-      title="Nhà thuốc Phòng khám (Danh mục thuốc • Kê đơn bán lẻ • Phát thuốc)"
+      title={t.pharmacy.pageTitle}
       allowedRoles={['CASHIER', 'DOCTOR', 'ADMIN']}
     >
-      {notice && (
-        <div
-          className={`mb-4 rounded-lg border px-4 py-3 text-sm font-medium ${
-            notice.type === 'ok'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-rose-200 bg-rose-50 text-rose-800'
-          }`}
-        >
-          {notice.text}
-        </div>
-      )}
+      <ClinicalNotice notice={notice} />
 
       {/* VietQR Retail Preview */}
       {activeQrInvoice && (
@@ -460,21 +453,29 @@ export default function PharmacyPage() {
 
       {/* KPI Strip */}
       <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Danh mục thuốc hoạt động</span>
-            <Pill className="h-4 w-4 text-teal-600" />
+        <div className="rounded-2xl border border-[#DCEBF0] bg-white p-4 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-semibold text-[#164E63]">
+            <span>{t.pharmacy.kpiActiveMeds}</span>
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#ECFEFF] text-[#0E7490]">
+              <Pill className="h-4 w-4" aria-hidden="true" />
+            </span>
           </div>
-          <div className="mt-1 text-2xl font-extrabold text-slate-900">{medicines.length}</div>
-          <div className="text-[11px] text-emerald-700">100% chuẩn Mã dược Quốc gia BYT</div>
+          <div className="mt-1.5 text-2xl font-extrabold text-[#0F172A] tabular-nums">
+            {medicines.length}
+          </div>
+          <div className="text-[11px] font-medium text-emerald-700">
+            100% chuẩn Mã dược Quốc gia BYT
+          </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Tổng tồn kho nhà thuốc</span>
-            <Package className="h-4 w-4 text-sky-600" />
+        <div className="rounded-2xl border border-[#DCEBF0] bg-white p-4 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-semibold text-[#164E63]">
+            <span>{t.pharmacy.kpiTotalStock}</span>
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-50 text-sky-700">
+              <Package className="h-4 w-4" aria-hidden="true" />
+            </span>
           </div>
-          <div className="mt-1 text-2xl font-extrabold text-sky-700">
+          <div className="mt-1.5 text-2xl font-extrabold text-[#0E7490] tabular-nums">
             {totalStockUnits.toLocaleString('vi-VN')}
           </div>
           <div className="text-[11px] text-amber-700">

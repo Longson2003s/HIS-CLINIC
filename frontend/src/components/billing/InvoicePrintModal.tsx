@@ -146,7 +146,7 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 print:static print:bg-white print:p-0">
-      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl print:max-h-none print:rounded-none print:shadow-none">
+      <div className="his-print-paper max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white text-slate-900 shadow-2xl print:max-h-none print:rounded-none print:shadow-none">
         {/* Toolbar (hidden on print) */}
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3 print:hidden">
           <div className="text-sm font-bold text-slate-900">
