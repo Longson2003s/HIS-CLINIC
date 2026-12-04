@@ -1,3 +1,5 @@
+import type { PrintFormTemplates } from '@/lib/print-form-templates';
+
 export type UserRole = 'RECEPTIONIST' | 'DOCTOR' | 'CASHIER' | 'ADMIN';
 
 export type Gender = 'MALE' | 'FEMALE' | 'OTHER';
@@ -94,6 +96,7 @@ export interface ClinicConfig {
   vietqrBankBin?: string | null;
   vietqrAccountNo?: string | null;
   vietqrAccountName?: string | null;
+  printFormTemplates?: PrintFormTemplates | null;
 }
 
 export interface Room {
@@ -589,6 +592,7 @@ export interface OpticalPrescriptionItem {
     secondaryPhone?: string | null;
     website?: string | null;
     workingHours?: string | null;
+    printFormTemplates?: PrintFormTemplates | null;
   } | null;
 }
 

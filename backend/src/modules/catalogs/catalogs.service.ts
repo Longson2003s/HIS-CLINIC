@@ -13,6 +13,7 @@ import {
   validateVietnamNationalDrugCode,
 } from '../../common/utils/moh-standards.util';
 import { UpsertClinicConfigDto } from './dto/clinic-config.dto';
+import { UpdatePrintFormTemplatesDto } from './dto/print-form-templates.dto';
 import { CreateRoomDto, UpdateRoomDto } from './dto/room.dto';
 import { CreateDoctorDto, UpdateDoctorDto } from './dto/doctor.dto';
 import { CreateServiceDto, UpdateServiceDto } from './dto/service.dto';
@@ -127,6 +128,120 @@ export class CatalogsService {
     return {
       ...safeResult,
       hasClinicToken: true,
+    };
+  }
+
+  async getPrintFormTemplates() {
+    const config = await this.prisma.clinicConfig.findFirst({
+      where: { isActive: true },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        maCskcb: true,
+        clinicName: true,
+        address: true,
+        phone: true,
+        secondaryPhone: true,
+        website: true,
+        workingHours: true,
+        taxCode: true,
+        printFormTemplates: true,
+      },
+    });
+    return {
+      clinic: config
+        ? {
+            maCskcb: config.maCskcb,
+            clinicName: config.clinicName,
+            address: config.address,
+            phone: config.phone,
+            secondaryPhone: config.secondaryPhone,
+            website: config.website,
+            workingHours: config.workingHours,
+            taxCode: config.taxCode,
+          }
+        : null,
+      templates: (config?.printFormTemplates as Record<string, unknown> | null) || {},
+    };
+  }
+
+  async updatePrintFormTemplates(
+    dto: UpdatePrintFormTemplatesDto,
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const existing = await this.prisma.clinicConfig.findFirst({
+      where: { isActive: true },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!existing) {
+      throw new BadRequestException(
+        'Chưa có cấu hình Cơ sở KCB. Vui lòng thiết lập tab "Cấu hình CSKCB" trước khi cấu hình mẫu form phiếu.',
+      );
+    }
+
+    const current =
+      existing.printFormTemplates && typeof existing.printFormTemplates === 'object'
+        ? (existing.printFormTemplates as Record<string, Record<string, unknown>>)
+        : {};
+
+    const merged: Record<string, unknown> = {
+      ...current,
+      ...(dto.header ? { header: { ...(current.header || {}), ...dto.header } } : {}),
+      ...(dto.prescription
+        ? { prescription: { ...(current.prescription || {}), ...dto.prescription } }
+        : {}),
+      ...(dto.ophthalmology
+        ? { ophthalmology: { ...(current.ophthalmology || {}), ...dto.ophthalmology } }
+        : {}),
+      ...(dto.invoice ? { invoice: { ...(current.invoice || {}), ...dto.invoice } } : {}),
+    };
+
+    const updated = await this.prisma.clinicConfig.update({
+      where: { id: existing.id },
+      data: {
+        printFormTemplates: merged as Prisma.InputJsonValue,
+      },
+      select: {
+        id: true,
+        maCskcb: true,
+        clinicName: true,
+        address: true,
+        phone: true,
+        secondaryPhone: true,
+        website: true,
+        workingHours: true,
+        taxCode: true,
+        printFormTemplates: true,
+      },
+    });
+
+    await this.auditLog.record({
+      userId: actorId,
+      action: 'PRINT_FORM_TEMPLATES_UPDATE',
+      entityType: 'ClinicConfig',
+      entityId: updated.id,
+      newValues: {
+        sectionsUpdated: Object.keys(dto).filter(
+          (k) => (dto as Record<string, unknown>)[k] !== undefined,
+        ),
+      },
+      ipAddress,
+    });
+
+    return {
+      clinic: {
+        maCskcb: updated.maCskcb,
+        clinicName: updated.clinicName,
+        address: updated.address,
+        phone: updated.phone,
+        secondaryPhone: updated.secondaryPhone,
+        website: updated.website,
+        workingHours: updated.workingHours,
+        taxCode: updated.taxCode,
+      },
+      templates: (updated.printFormTemplates as Record<string, unknown> | null) || {},
     };
   }
 

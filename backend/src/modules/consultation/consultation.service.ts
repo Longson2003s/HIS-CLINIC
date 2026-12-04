@@ -170,6 +170,7 @@ export class ConsultationService {
           secondaryPhone: true,
           website: true,
           workingHours: true,
+          printFormTemplates: true,
         },
       }),
     ]);
@@ -225,6 +226,7 @@ export class ConsultationService {
           secondaryPhone: true,
           website: true,
           workingHours: true,
+          printFormTemplates: true,
         },
       }),
     ]);

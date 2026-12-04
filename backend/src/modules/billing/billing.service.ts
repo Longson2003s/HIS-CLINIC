@@ -923,7 +923,11 @@ export class BillingService {
           clinicName: true,
           address: true,
           phone: true,
+          secondaryPhone: true,
+          website: true,
+          workingHours: true,
           taxCode: true,
+          printFormTemplates: true,
         },
       }),
     ]);

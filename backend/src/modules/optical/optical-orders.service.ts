@@ -349,6 +349,7 @@ export class OpticalOrdersService {
           secondaryPhone: true,
           website: true,
           workingHours: true,
+          printFormTemplates: true,
         },
       }),
     ]);

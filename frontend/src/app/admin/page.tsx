@@ -10,6 +10,7 @@ import {
   Download,
   FileCode2,
   FileSpreadsheet,
+  FileText,
   Glasses,
   Link2,
   Pencil,
@@ -29,6 +30,7 @@ import { ClinicalNotice } from '@/components/ui';
 import { XlsxImportReportBanner } from '@/components/admin/XlsxImportReportBanner';
 import { NationalRxSyncTab } from '@/components/admin/NationalRxSyncTab';
 import { OpticalMasterDataTab } from '@/components/admin/OpticalMasterDataTab';
+import { PrintFormTemplatesTab } from '@/components/admin/PrintFormTemplatesTab';
 import {
   EditMedicineModal,
   EditServiceModal,
@@ -63,6 +65,7 @@ import {
 
 type AdminTab =
   | 'clinic'
+  | 'print-forms'
   | 'users'
   | 'doctors'
   | 'optical'
@@ -709,6 +712,7 @@ export default function AdminCatalogsPage() {
 
   const tabs: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'clinic', label: 'Cấu hình CSKCB', icon: Building2 },
+    { id: 'print-forms', label: 'Mẫu Form Phiếu In', icon: FileText },
     { id: 'users', label: 'Tài khoản RBAC', icon: Shield },
     { id: 'doctors', label: 'Bác sĩ & Phòng', icon: Stethoscope },
     { id: 'optical', label: 'Kính thuốc & Giá hãng', icon: Glasses },
@@ -776,6 +780,9 @@ export default function AdminCatalogsPage() {
           );
         })}
       </div>
+
+      {/* TAB: PRINT FORM TEMPLATES (MASTER DATA BIỂU MẪU PHIẾU IN) */}
+      {activeTab === 'print-forms' && <PrintFormTemplatesTab onNotify={notify} />}
 
       {/* TAB: OPTICAL MASTER DATA & BRAND PRICING */}
       {activeTab === 'optical' && <OpticalMasterDataTab onNotify={notify} />}
