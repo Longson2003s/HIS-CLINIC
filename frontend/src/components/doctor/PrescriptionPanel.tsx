@@ -112,6 +112,9 @@ interface PrescriptionPanelProps {
   existingPrescriptions: ExistingPrescription[];
   onCompleted: () => void;
   onNotify: (type: 'ok' | 'err', text: string) => void;
+  embedded?: boolean;
+  onRequestExpand?: () => void;
+  onDraftCountChange?: (count: number) => void;
 }
 
 export function PrescriptionPanel({
@@ -122,6 +125,9 @@ export function PrescriptionPanel({
   existingPrescriptions,
   onCompleted,
   onNotify,
+  embedded = false,
+  onRequestExpand,
+  onDraftCountChange,
 }: PrescriptionPanelProps) {
   const medSearchRef = useRef<HTMLInputElement>(null);
 
@@ -163,17 +169,28 @@ export function PrescriptionPanel({
     setCancelReason('');
   }, [visitId, patient, vitalWeight]);
 
-  // Keyboard shortcut F4 -> focus medicine search
+  // Notify parent about draft medicine count for collapsed bar summary
+  useEffect(() => {
+    onDraftCountChange?.(draftItems.length);
+  }, [draftItems.length, onDraftCountChange]);
+
+  // Keyboard shortcut F4 -> expand bar (if collapsed) & focus medicine search
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'F4') {
         e.preventDefault();
-        medSearchRef.current?.focus();
+        onRequestExpand?.();
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => {
+            medSearchRef.current?.focus();
+            medSearchRef.current?.scrollIntoView({ block: 'nearest' });
+          });
+        });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [onRequestExpand]);
 
   // Fast medicine autocomplete
   useEffect(() => {
@@ -259,7 +276,7 @@ export function PrescriptionPanel({
   const validationErrors = useMemo(() => {
     const errors: string[] = [];
     if (icd10Codes.length === 0) {
-      errors.push('Thiếu mã chẩn đoán ICD-10 (vui lòng chọn ở mục 1 phía trên)');
+      errors.push('Thiếu mã chẩn đoán ICD-10 (vui lòng chọn ở thanh 2 — Chẩn đoán ICD-10)');
     }
     if (draftItems.length === 0) {
       errors.push('Chưa chọn thuốc nào trong đơn');
@@ -401,17 +418,25 @@ export function PrescriptionPanel({
   }
 
   return (
-    <div className="space-y-4 rounded-xl border border-teal-200 bg-white p-5 shadow-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-          <Pill className="h-4 w-4 text-teal-600" />
-          3. Kê đơn Thuốc & Liên thông Cổng Đơn thuốc Quốc gia (donthuocquocgia.vn)
-        </h3>
-        <span className="text-[11px] text-slate-500">
-          Phím tắt <kbd className="rounded bg-slate-200 px-1.5 py-0.5 font-mono">F4</kbd> tìm thuốc
-          nhanh
-        </span>
-      </div>
+    <div
+      className={
+        embedded
+          ? 'space-y-3.5'
+          : 'space-y-4 rounded-xl border border-teal-200 bg-white p-5 shadow-xs'
+      }
+    >
+      {!embedded && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+            <Pill className="h-4 w-4 text-teal-600" />
+            3. Kê đơn Thuốc & Liên thông Cổng Đơn thuốc Quốc gia (donthuocquocgia.vn)
+          </h3>
+          <span className="text-[11px] text-slate-500">
+            Phím tắt <kbd className="rounded bg-slate-200 px-1.5 py-0.5 font-mono">F4</kbd> tìm thuốc
+            nhanh
+          </span>
+        </div>
+      )}
 
       {/* Cancel & Recreate Banner */}
       {recreateTarget && (
