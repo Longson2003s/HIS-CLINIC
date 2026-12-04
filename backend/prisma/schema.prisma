@@ -201,6 +201,8 @@ model ClinicConfig {
   vietqrBankBin                    String?  @map("vietqr_bank_bin") @db.VarChar(20)
   vietqrAccountNo                  String?  @map("vietqr_account_no") @db.VarChar(50)
   vietqrAccountName                String?  @map("vietqr_account_name") @db.VarChar(150)
+  /// Cấu hình Master Data các trường, nhãn & hiển thị trên các mẫu phiếu in (Đơn thuốc, Phiếu thu/Hóa đơn)
+  printFormTemplates               Json?    @map("print_form_templates") @db.JsonB
   isActive                         Boolean  @default(true) @map("is_active")
   createdAt                        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)

@@ -10,6 +10,7 @@ import {
   Download,
   FileCode2,
   FileSpreadsheet,
+  FileText,
   Link2,
   Pencil,
   Pill,
@@ -27,6 +28,7 @@ import { AppShell } from '@/components/layout';
 import { ClinicalNotice } from '@/components/ui';
 import { XlsxImportReportBanner } from '@/components/admin/XlsxImportReportBanner';
 import { NationalRxSyncTab } from '@/components/admin/NationalRxSyncTab';
+import { PrintFormTemplatesTab } from '@/components/admin/PrintFormTemplatesTab';
 import {
   EditMedicineModal,
   EditServiceModal,
@@ -61,6 +63,7 @@ import {
 
 type AdminTab =
   | 'clinic'
+  | 'print-forms'
   | 'users'
   | 'doctors'
   | 'services'
@@ -234,10 +237,10 @@ export default function AdminCatalogsPage() {
     chapter: '',
   });
 
-  const notify = (type: 'ok' | 'err', text: string) => {
+  const notify = useCallback((type: 'ok' | 'err', text: string) => {
     setNotice({ type, text });
     setTimeout(() => setNotice(null), 5000);
-  };
+  }, []);
 
   const extractErr = (err: unknown) => {
     const msg = (err as { response?: { data?: { message?: string | string[] } } })?.response?.data
@@ -706,6 +709,7 @@ export default function AdminCatalogsPage() {
 
   const tabs: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'clinic', label: 'Cấu hình CSKCB', icon: Building2 },
+    { id: 'print-forms', label: 'Mẫu phiếu in', icon: FileText },
     { id: 'users', label: 'Tài khoản RBAC', icon: Shield },
     { id: 'doctors', label: 'Bác sĩ & Phòng', icon: Stethoscope },
     { id: 'services', label: 'Dịch vụ kỹ thuật', icon: TestTube2 },
@@ -2635,6 +2639,9 @@ export default function AdminCatalogsPage() {
           </div>
         </div>
       )}
+      {/* TAB 1B: MASTER DATA MẪU PHIẾU IN */}
+      {activeTab === 'print-forms' && <PrintFormTemplatesTab onNotify={notify} />}
+
       {/* Edit Modals: Phân quyền RBAC, Phòng khám/CLS, Bác sĩ, Dịch vụ, DMKT chuẩn BYT & Thuốc */}
       {editingUser && (
         <EditUserRbacModal

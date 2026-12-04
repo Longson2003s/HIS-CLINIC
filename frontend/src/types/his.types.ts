@@ -93,6 +93,7 @@ export interface ClinicConfig {
   vietqrBankBin?: string | null;
   vietqrAccountNo?: string | null;
   vietqrAccountName?: string | null;
+  printFormTemplates?: Record<string, unknown> | null;
 }
 
 export interface Room {

@@ -23,6 +23,7 @@ import { AuthenticatedUser, CurrentUser, Roles } from '../../common/decorators';
 import { CatalogsService } from './catalogs.service';
 import { CatalogsImportService } from './catalogs-import.service';
 import { UpsertClinicConfigDto } from './dto/clinic-config.dto';
+import { UpdatePrintFormTemplatesDto } from './dto/print-form-templates.dto';
 import { CreateRoomDto, UpdateRoomDto } from './dto/room.dto';
 import { CreateDoctorDto, UpdateDoctorDto } from './dto/doctor.dto';
 import { CreateServiceDto, UpdateServiceDto } from './dto/service.dto';
@@ -59,6 +60,24 @@ export class CatalogsController {
     @Ip() ip: string,
   ) {
     return this.catalogsService.upsertClinicConfig(dto, actor.id, ip);
+  }
+
+  // --- Print Form Templates (Master Data cho các form phiếu in) ---
+  @Get('print-form-templates')
+  @ApiOperation({ summary: 'Lấy cấu hình Master Data mẫu phiếu in (Đơn thuốc, Phiếu thu/Hóa đơn)' })
+  getPrintFormTemplates() {
+    return this.catalogsService.getPrintFormTemplates();
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Put('print-form-templates')
+  @ApiOperation({ summary: '[ADMIN] Cập nhật cấu hình trường, nhãn & hiển thị trên các mẫu phiếu in' })
+  updatePrintFormTemplates(
+    @Body() dto: UpdatePrintFormTemplatesDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Ip() ip: string,
+  ) {
+    return this.catalogsService.updatePrintFormTemplates(dto, actor.id, ip);
   }
 
   // --- Rooms ---

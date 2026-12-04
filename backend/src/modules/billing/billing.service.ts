@@ -774,6 +774,7 @@ export class BillingService {
           address: true,
           phone: true,
           taxCode: true,
+          printFormTemplates: true,
         },
       }),
     ]);

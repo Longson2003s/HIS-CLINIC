@@ -1,8 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Printer, X } from 'lucide-react';
 import { apiClient } from '@/lib/api';
+import {
+  PrintFormTemplatesConfig,
+  resolvePrintFormTemplates,
+} from '@/lib/print-form-templates';
 import { InvoiceStatus, InvoiceType, PaymentMethod } from '@/types/his.types';
 
 interface InvoiceDetailResponse {
@@ -39,6 +44,7 @@ interface InvoiceDetailResponse {
     address: string;
     phone?: string | null;
     taxCode?: string | null;
+    printFormTemplates?: Partial<PrintFormTemplatesConfig> | null;
   } | null;
   items: {
     id: string;
@@ -125,6 +131,11 @@ interface Props {
 export function InvoicePrintModal({ invoiceId, onClose }: Props) {
   const [data, setData] = useState<InvoiceDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -141,12 +152,22 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
     };
   }, [invoiceId]);
 
+  const tpl = useMemo(
+    () => resolvePrintFormTemplates(data?.clinic?.printFormTemplates).invoice,
+    [data?.clinic?.printFormTemplates],
+  );
+
+  const clinicName = tpl.headerClinicName.trim() || data?.clinic?.clinicName || 'PHÒNG KHÁM ĐA KHOA HIS';
+  const clinicAddress = tpl.headerAddress.trim() || data?.clinic?.address || '';
+  const clinicPhone = tpl.headerPhone.trim() || data?.clinic?.phone || '';
+  const clinicTaxCode = tpl.headerTaxCode.trim() || data?.clinic?.taxCode || '';
+
   const customerName = data?.patient?.fullName || data?.customerName || 'Khách lẻ';
   const customerPhone = data?.patient?.phone || data?.customerPhone || '—';
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 print:static print:bg-white print:p-0">
-      <div className="his-print-paper max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white text-slate-900 shadow-2xl print:max-h-none print:rounded-none print:shadow-none">
+  const modalContent = (
+    <div className="his-print-modal-root fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 print:static print:inset-auto print:block print:bg-white print:p-0">
+      <div className="his-print-paper max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white text-slate-900 shadow-2xl print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:shadow-none">
         {/* Toolbar (hidden on print) */}
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3 print:hidden">
           <div className="text-sm font-bold text-slate-900">
@@ -181,12 +202,14 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
             <div className="flex items-start justify-between border-b-2 border-slate-800 pb-3">
               <div>
                 <div className="text-base font-bold uppercase text-slate-900">
-                  {data.clinic?.clinicName || 'PHÒNG KHÁM ĐA KHOA HIS'}
+                  {clinicName}
                 </div>
-                <div className="text-xs text-slate-600">{data.clinic?.address || ''}</div>
+                <div className="text-xs text-slate-600">{clinicAddress}</div>
                 <div className="text-xs text-slate-600">
-                  {data.clinic?.phone ? `ĐT: ${data.clinic.phone}` : ''}
-                  {data.clinic?.taxCode ? ` · MST: ${data.clinic.taxCode}` : ''}
+                  {clinicPhone ? `ĐT: ${clinicPhone}` : ''}
+                  {tpl.showTaxCode && clinicTaxCode
+                    ? `${clinicPhone ? ' · ' : ''}MST: ${clinicTaxCode}`
+                    : ''}
                 </div>
               </div>
               <div className="text-right text-xs">
@@ -217,13 +240,11 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
             {/* Title */}
             <div className="my-4 text-center">
               <h2 className="text-lg font-extrabold uppercase tracking-wide text-slate-900">
-                {data.isRetailPharmacy
-                  ? 'HÓA ĐƠN BÁN LẺ NHÀ THUỐC'
-                  : 'PHIẾU THU TIỀN VIỆN PHÍ'}
+                {data.isRetailPharmacy ? tpl.retailTitle : tpl.receiptTitle}
               </h2>
               <div className="text-xs text-slate-600">
                 {data.isRetailPharmacy
-                  ? 'Nhà thuốc Phòng khám đạt chuẩn GPP'
+                  ? tpl.retailSubtitle
                   : INVOICE_TYPE_LABEL[data.invoiceType]}
               </div>
             </div>
@@ -232,33 +253,33 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
             <div className="mb-4 grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs">
               <div>
                 <span className="text-slate-500">
-                  {data.isRetailPharmacy ? 'Khách hàng:' : 'Bệnh nhân:'}
+                  {data.isRetailPharmacy ? `${tpl.labelCustomer}:` : `${tpl.labelPatient}:`}
                 </span>{' '}
                 <strong className="text-slate-900">{customerName}</strong>
               </div>
               <div>
-                <span className="text-slate-500">Số điện thoại:</span>{' '}
+                <span className="text-slate-500">{tpl.labelPhone}:</span>{' '}
                 <strong className="font-mono text-slate-900">{customerPhone}</strong>
               </div>
-              {data.patient?.patientCode && (
+              {tpl.showPatientCode && data.patient?.patientCode && (
                 <div>
-                  <span className="text-slate-500">Mã bệnh nhân:</span>{' '}
+                  <span className="text-slate-500">{tpl.labelPatientCode}:</span>{' '}
                   <strong className="font-mono">{data.patient.patientCode}</strong>
                 </div>
               )}
-              {data.visit?.visitCode && (
+              {tpl.showVisitCode && data.visit?.visitCode && (
                 <div>
-                  <span className="text-slate-500">Mã lượt khám:</span>{' '}
+                  <span className="text-slate-500">{tpl.labelVisitCode}:</span>{' '}
                   <strong className="font-mono">{data.visit.visitCode}</strong>
                 </div>
               )}
               <div>
-                <span className="text-slate-500">Hình thức thanh toán:</span>{' '}
+                <span className="text-slate-500">{tpl.labelPaymentMethod}:</span>{' '}
                 <strong>{PAYMENT_LABEL[data.paymentMethod]}</strong>
               </div>
               <div>
                 <span className="text-slate-500">
-                  {data.isRetailPharmacy ? 'Dược sĩ / Thu ngân:' : 'Thu ngân:'}
+                  {data.isRetailPharmacy ? `${tpl.labelPharmacist}:` : `${tpl.labelCashier}:`}
                 </span>{' '}
                 <strong>{data.cashier?.fullName || '—'}</strong>
               </div>
@@ -281,12 +302,12 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
                     <td className="px-2 py-2 text-center text-slate-500">{idx + 1}</td>
                     <td className="px-2 py-2">
                       <div className="font-semibold text-slate-900">{item.description}</div>
-                      {item.medicine?.nationalDrugCode && (
+                      {tpl.showDrugCode && item.medicine?.nationalDrugCode && (
                         <div className="font-mono text-[10px] text-slate-500">
                           SĐK: {item.medicine.nationalDrugCode}
                         </div>
                       )}
-                      {item.usageInstruction && (
+                      {tpl.showUsageInstruction && item.usageInstruction && (
                         <div className="mt-0.5 italic text-teal-800">
                           Cách dùng: {item.usageInstruction}
                         </div>
@@ -321,37 +342,53 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
                 </div>
               )}
               <div className="flex justify-between text-base font-extrabold text-slate-900">
-                <span>TỔNG CỘNG THANH TOÁN:</span>
+                <span>{tpl.labelGrandTotal}:</span>
                 <span className="font-mono text-teal-800">
                   {Number(data.totalAmount).toLocaleString('vi-VN')} đ
                 </span>
               </div>
-              <div className="pt-1 italic text-slate-700">
-                Bằng chữ: <strong>{readNumberVi(Number(data.totalAmount))}</strong>
-              </div>
+              {tpl.showAmountInWords && (
+                <div className="pt-1 italic text-slate-700">
+                  {tpl.labelAmountInWords}:{' '}
+                  <strong>{readNumberVi(Number(data.totalAmount))}</strong>
+                </div>
+              )}
               {data.notes && (
                 <div className="pt-1 text-slate-600">Ghi chú: {data.notes}</div>
               )}
             </div>
 
             {/* Signatures */}
-            <div className="mt-8 grid grid-cols-2 gap-6 text-center text-xs">
-              <div>
-                <div className="font-bold uppercase">Người nộp tiền</div>
-                <div className="text-[11px] italic text-slate-500">(Ký, ghi rõ họ tên)</div>
-                <div className="mt-12 font-semibold">{customerName}</div>
-              </div>
-              <div>
-                <div className="font-bold uppercase">
-                  {data.isRetailPharmacy ? 'Dược sĩ / Thu ngân' : 'Nhân viên Thu ngân'}
+            {tpl.showSignatures && (
+              <div className="mt-8 grid grid-cols-2 gap-6 break-inside-avoid text-center text-xs">
+                <div>
+                  <div className="font-bold uppercase">{tpl.payerSignatureTitle}</div>
+                  <div className="text-[11px] italic text-slate-500">{tpl.signatureHint}</div>
+                  <div className="mt-12 font-semibold">{customerName}</div>
                 </div>
-                <div className="text-[11px] italic text-slate-500">(Ký, ghi rõ họ tên)</div>
-                <div className="mt-12 font-semibold">{data.cashier?.fullName || ''}</div>
+                <div>
+                  <div className="font-bold uppercase">
+                    {data.isRetailPharmacy
+                      ? tpl.pharmacistSignatureTitle
+                      : tpl.cashierSignatureTitle}
+                  </div>
+                  <div className="text-[11px] italic text-slate-500">{tpl.signatureHint}</div>
+                  <div className="mt-12 font-semibold">{data.cashier?.fullName || ''}</div>
+                </div>
               </div>
-            </div>
+            )}
+
+            {tpl.footerNote.trim() && (
+              <div className="mt-6 border-t border-dashed border-slate-300 pt-2.5 text-center text-xs italic text-slate-600">
+                {tpl.footerNote}
+              </div>
+            )}
           </div>
         )}
       </div>
     </div>
   );
+
+  if (!mounted) return null;
+  return createPortal(modalContent, document.body);
 }

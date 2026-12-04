@@ -777,9 +777,26 @@ export class PrescriptionsService {
             },
           },
           visit: {
-            select: { id: true, visitCode: true, queueDate: true, vitalSigns: true },
+            select: {
+              id: true,
+              visitCode: true,
+              queueDate: true,
+              vitalSigns: true,
+              preliminaryDiagnosis: true,
+            },
           },
-          items: true,
+          items: {
+            include: {
+              medicine: {
+                select: {
+                  activeIngredient: true,
+                  concentration: true,
+                  dosageForm: true,
+                  route: true,
+                },
+              },
+            },
+          },
           syncLogs: {
             orderBy: { createdAt: 'desc' },
             take: 10,
@@ -791,7 +808,16 @@ export class PrescriptionsService {
       }),
       this.prisma.clinicConfig.findFirst({
         where: { isActive: true },
-        select: { maCskcb: true, clinicName: true, address: true, phone: true },
+        select: {
+          maCskcb: true,
+          clinicName: true,
+          address: true,
+          phone: true,
+          secondaryPhone: true,
+          website: true,
+          workingHours: true,
+          printFormTemplates: true,
+        },
       }),
     ]);
 
