@@ -65,6 +65,7 @@ const INVOICE_TYPE_LABEL: Record<InvoiceType, string> = {
   EXAMINATION: 'Thu phí Khám bệnh',
   CLS: 'Thu phí Cận lâm sàng',
   MEDICINE: 'Thu tiền Thuốc',
+  OPTICAL: 'Thu tiền Kính thuốc',
   COMBINED: 'Thu gộp Viện phí',
 };
 

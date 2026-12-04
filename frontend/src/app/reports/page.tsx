@@ -45,11 +45,20 @@ interface OverviewData {
     totalDiscount: number;
     clinicRevenue: number;
     pharmacyRetailRevenue: number;
+    opticalRetailRevenue?: number;
+    opticalTotalRevenue?: number;
     paidInvoiceCount: number;
     voidPendingCount: number;
     voidedCount: number;
     byPaymentMethod: Record<string, number>;
     byInvoiceType: Record<string, number>;
+  };
+  optical?: {
+    totalPrescriptions: number;
+    paidCount: number;
+    deliveredCount: number;
+    totalOrderedAmount: number;
+    totalOpticalRevenue: number;
   };
   serviceOrders: {
     total: number;
@@ -550,7 +559,9 @@ export default function ReportsDashboardPage() {
           </div>
           <div className="mt-1.5 text-[11px] text-slate-500 tabular-nums">
             {overview?.revenue.paidInvoiceCount ?? 0} phiếu • Viện phí:{' '}
-            {(overview?.revenue.clinicRevenue ?? 0).toLocaleString('vi-VN')}đ • Bán lẻ NT:{' '}
+            {(overview?.revenue.clinicRevenue ?? 0).toLocaleString('vi-VN')}đ • Kính thuốc:{' '}
+            {(overview?.revenue.opticalTotalRevenue ?? 0).toLocaleString('vi-VN')}đ (
+            {overview?.optical?.totalPrescriptions ?? 0} đơn) • Nhà thuốc:{' '}
             {(overview?.revenue.pharmacyRetailRevenue ?? 0).toLocaleString('vi-VN')}đ
           </div>
         </div>

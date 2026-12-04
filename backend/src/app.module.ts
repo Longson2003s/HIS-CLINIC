@@ -13,6 +13,7 @@ import { ConsultationModule } from './modules/consultation';
 import { NationalSyncModule } from './modules/national-sync';
 import { PrescriptionsModule } from './modules/prescriptions';
 import { ReportsModule } from './modules/reports';
+import { OpticalModule } from './modules/optical';
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ import { ReportsModule } from './modules/reports';
     ConsultationModule,
     NationalSyncModule,
     PrescriptionsModule,
+    OpticalModule,
     ReportsModule,
   ],
   providers: [

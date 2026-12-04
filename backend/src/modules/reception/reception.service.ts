@@ -139,6 +139,8 @@ export class ReceptionService {
           phone,
           cccd,
           healthInsuranceNo: dto.healthInsuranceNo?.trim() || null,
+          ethnicity: dto.ethnicity?.trim() || 'Kinh',
+          occupation: dto.occupation?.trim() || null,
           address: dto.address?.trim() || null,
           weightKg: dto.weightKg ?? null,
           allergies: dto.allergies?.trim() || null,
@@ -161,6 +163,8 @@ export class ReceptionService {
           phone,
           cccd,
           healthInsuranceNo: dto.healthInsuranceNo?.trim() || null,
+          ethnicity: dto.ethnicity?.trim() || 'Kinh',
+          occupation: dto.occupation?.trim() || null,
           address: dto.address?.trim() || null,
           weightKg: dto.weightKg ?? null,
           allergies: dto.allergies?.trim() || null,
@@ -211,6 +215,8 @@ export class ReceptionService {
         ...(dto.healthInsuranceNo !== undefined
           ? { healthInsuranceNo: dto.healthInsuranceNo?.trim() || null }
           : {}),
+        ...(dto.ethnicity !== undefined ? { ethnicity: dto.ethnicity?.trim() || 'Kinh' } : {}),
+        ...(dto.occupation !== undefined ? { occupation: dto.occupation?.trim() || null } : {}),
         ...(dto.address !== undefined ? { address: dto.address?.trim() || null } : {}),
         ...(dto.weightKg !== undefined ? { weightKg: dto.weightKg } : {}),
         ...(dto.allergies !== undefined ? { allergies: dto.allergies?.trim() || null } : {}),

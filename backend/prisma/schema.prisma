@@ -33,10 +33,11 @@ enum Gender {
 enum RoomType {
   CONSULTATION // Phòng khám chuyên khoa
   LAB          // Phòng Xét nghiệm
-  IMAGING      // Phòng Chẩn đoán hình ảnh (Siêu âm, X-quang, CT...)
+  IMAGING      // Phòng Chẩn đoán hình ảnh (Siêu âm, X-quang, CT, OCT, Đáy mắt...)
   PROCEDURE    // Phòng Thủ thuật
   PHARMACY     // Nhà thuốc
   CASHIER      // Quầy thu ngân
+  OPTICAL      // Quầy Kính thuốc & Mài lắp
 }
 
 /// Vòng đời lượt khám ngoại trú (State-driven Architecture)
@@ -101,13 +102,15 @@ enum InvoiceType {
   EXAMINATION // Đợt thu tiền Công khám
   CLS         // Đợt thu tiền Cận lâm sàng
   MEDICINE    // Đợt thu tiền Thuốc
+  OPTICAL     // Đợt thu tiền Kính thuốc / Đơn kính
   COMBINED    // Thu gộp (nếu phòng khám áp dụng)
 }
 
 enum InvoiceItemType {
-  EXAMINATION // Công khám
-  CLS_SERVICE // Dịch vụ cận lâm sàng
-  MEDICINE    // Tiền thuốc theo đơn
+  EXAMINATION     // Công khám
+  CLS_SERVICE     // Dịch vụ cận lâm sàng
+  MEDICINE        // Tiền thuốc theo đơn
+  OPTICAL_PRODUCT // Tròng kính / Gọng kính / Công lắp ráp
 }
 
 enum PaymentMethod {
@@ -151,6 +154,7 @@ model User {
   cashierInvoices     Invoice[]       @relation("InvoiceCashier")
   voidRequestedInv    Invoice[]       @relation("InvoiceVoidRequester")
   voidApprovedInv     Invoice[]       @relation("InvoiceVoidApprover")
+  appliedPriceBatches OpticalPriceBatch[] @relation("OpticalPriceBatchApplier")
   auditLogs           AuditLog[]
 
   @@index([role, isActive])
@@ -255,10 +259,11 @@ model Doctor {
   updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Relations
-  user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
-  defaultRoom   Room?          @relation(fields: [defaultRoomId], references: [id], onDelete: SetNull)
-  visits        Visit[]
-  prescriptions Prescription[]
+  user                 User?                 @relation(fields: [userId], references: [id], onDelete: SetNull)
+  defaultRoom          Room?                 @relation(fields: [defaultRoomId], references: [id], onDelete: SetNull)
+  visits               Visit[]
+  prescriptions        Prescription[]
+  opticalPrescriptions OpticalPrescription[]
 
   @@index([isActive])
   @@map("doctors")
@@ -295,6 +300,8 @@ model Patient {
   phone               String   @db.VarChar(20)
   cccd                String?  @db.VarChar(20)
   healthInsuranceNo   String?  @map("health_insurance_no") @db.VarChar(20)
+  ethnicity           String?  @default("Kinh") @db.VarChar(60)
+  occupation          String?  @db.VarChar(120)
   address             String?  @db.Text
   weightKg            Decimal? @map("weight_kg") @db.Decimal(5, 2)
   allergies           String?  @db.Text
@@ -304,9 +311,11 @@ model Patient {
   updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Relations
-  visits        Visit[]
-  prescriptions Prescription[]
-  invoices      Invoice[]
+  visits               Visit[]
+  eyeExams             EyeExamRecord[]
+  prescriptions        Prescription[]
+  opticalPrescriptions OpticalPrescription[]
+  invoices             Invoice[]
 
   // Indexes tối ưu tra cứu Lễ tân dưới 1 giây
   @@index([phone])
@@ -346,13 +355,15 @@ model Visit {
   updatedAt            DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Relations
-  patient       Patient        @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  doctor        Doctor?        @relation(fields: [doctorId], references: [id], onDelete: SetNull)
-  room          Room           @relation(fields: [roomId], references: [id], onDelete: Restrict)
-  receptionist  User?          @relation("VisitReceptionist", fields: [receptionistId], references: [id], onDelete: SetNull)
-  serviceOrders ServiceOrder[]
-  prescriptions Prescription[]
-  invoices      Invoice[]
+  patient              Patient               @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor               Doctor?               @relation(fields: [doctorId], references: [id], onDelete: SetNull)
+  room                 Room                  @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  receptionist         User?                 @relation("VisitReceptionist", fields: [receptionistId], references: [id], onDelete: SetNull)
+  eyeExam              EyeExamRecord?
+  serviceOrders        ServiceOrder[]
+  prescriptions        Prescription[]
+  opticalPrescriptions OpticalPrescription[]
+  invoices             Invoice[]
 
   @@unique([roomId, queueDate, queueNumber])
   @@index([roomId, queueDate, status])
@@ -564,6 +575,8 @@ model PrescriptionItem {
   dosageNoon       String?  @map("dosage_noon") @db.VarChar(30)
   dosageAfternoon  String?  @map("dosage_afternoon") @db.VarChar(30)
   dosageEvening    String?  @map("dosage_evening") @db.VarChar(30)
+  /// Vị trí dùng thuốc nhãn khoa: OD (Mắt phải), OS (Mắt trái), OU (2 mắt), ORAL (Uống), OTHER
+  eyeSide          String?  @map("eye_side") @db.VarChar(10)
   usageInstruction String   @map("usage_instruction") @db.Text
   days             Int?
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -613,6 +626,7 @@ model Invoice {
   customerName         String?       @map("customer_name") @db.VarChar(150)
   customerPhone        String?       @map("customer_phone") @db.VarChar(20)
   isRetailPharmacy     Boolean       @default(false) @map("is_retail_pharmacy")
+  isRetailOptical      Boolean       @default(false) @map("is_retail_optical")
   notes                String?       @db.Text
   cashierId            String        @map("cashier_id") @db.Uuid
   invoiceType          InvoiceType   @map("invoice_type")
@@ -646,34 +660,41 @@ model Invoice {
   @@index([patientId, createdAt(sort: Desc)])
   @@index([status, paidAt])
   @@index([isRetailPharmacy, createdAt(sort: Desc)])
+  @@index([isRetailOptical, createdAt(sort: Desc)])
   @@index([cashierId, createdAt(sort: Desc)])
   @@map("invoices")
 }
 
 model InvoiceItem {
-  id               String          @id @default(uuid()) @db.Uuid
-  invoiceId        String          @map("invoice_id") @db.Uuid
-  itemType         InvoiceItemType @map("item_type")
-  serviceOrderId   String?         @map("service_order_id") @db.Uuid
-  prescriptionId   String?         @map("prescription_id") @db.Uuid
-  medicineId       String?         @map("medicine_id") @db.Uuid
-  usageInstruction String?         @map("usage_instruction") @db.Text
-  description      String          @db.VarChar(255)
-  quantity         Decimal         @db.Decimal(10, 2)
-  unitPrice        Decimal         @map("unit_price") @db.Decimal(12, 2)
-  totalPrice       Decimal         @map("total_price") @db.Decimal(12, 2)
-  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                    String          @id @default(uuid()) @db.Uuid
+  invoiceId             String          @map("invoice_id") @db.Uuid
+  itemType              InvoiceItemType @map("item_type")
+  serviceOrderId        String?         @map("service_order_id") @db.Uuid
+  prescriptionId        String?         @map("prescription_id") @db.Uuid
+  medicineId            String?         @map("medicine_id") @db.Uuid
+  opticalPrescriptionId String?         @map("optical_prescription_id") @db.Uuid
+  opticalProductId      String?         @map("optical_product_id") @db.Uuid
+  usageInstruction      String?         @map("usage_instruction") @db.Text
+  description           String          @db.VarChar(255)
+  quantity              Decimal         @db.Decimal(10, 2)
+  unitPrice             Decimal         @map("unit_price") @db.Decimal(12, 2)
+  totalPrice            Decimal         @map("total_price") @db.Decimal(12, 2)
+  createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
 
   // Relations
-  invoice      Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  serviceOrder ServiceOrder? @relation(fields: [serviceOrderId], references: [id], onDelete: SetNull)
-  prescription Prescription? @relation(fields: [prescriptionId], references: [id], onDelete: SetNull)
-  medicine     Medicine?     @relation(fields: [medicineId], references: [id], onDelete: SetNull)
+  invoice             Invoice              @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  serviceOrder        ServiceOrder?        @relation(fields: [serviceOrderId], references: [id], onDelete: SetNull)
+  prescription        Prescription?        @relation(fields: [prescriptionId], references: [id], onDelete: SetNull)
+  medicine            Medicine?            @relation(fields: [medicineId], references: [id], onDelete: SetNull)
+  opticalPrescription OpticalPrescription? @relation(fields: [opticalPrescriptionId], references: [id], onDelete: SetNull)
+  opticalProduct      OpticalProduct?      @relation(fields: [opticalProductId], references: [id], onDelete: SetNull)
 
   @@index([invoiceId])
   @@index([serviceOrderId])
   @@index([prescriptionId])
   @@index([medicineId])
+  @@index([opticalPrescriptionId])
+  @@index([opticalProductId])
   @@map("invoice_items")
 }
 
@@ -699,4 +720,244 @@ model AuditLog {
   @@index([userId, createdAt(sort: Desc)])
   @@index([createdAt(sort: Desc)])
   @@map("audit_logs")
+}
+
+
+// =============================================================================
+// 12. CHUYÊN KHOA MẮT: PHIẾU ĐO THỊ LỰC / KHÚC XẠ, MASTER DATA KÍNH & ĐƠN KÍNH
+// =============================================================================
+
+enum OpticalProductCategory {
+  LENS         // Tròng kính
+  FRAME        // Gọng kính
+  CONTACT_LENS // Kính áp tròng
+  ACCESSORY    // Phụ kiện kính
+}
+
+enum OpticalBrandScope {
+  LENS
+  FRAME
+  BOTH
+}
+
+enum OpticalOrderStatus {
+  PRESCRIBED // Bác sĩ mới kê đơn kính (in cho BN mang đi)
+  ORDERED    // Chốt đặt cắt tại phòng khám (chờ Thu ngân thu tiền)
+  PAID       // Đã thanh toán & trừ tồn kho
+  IN_LAB     // Đang mài lắp / gia công
+  READY      // Kính đã xong, chờ giao
+  DELIVERED  // Đã giao kính cho bệnh nhân
+  CANCELLED  // Đã hủy
+}
+
+enum PriceUpdateSource {
+  BULK_RULE   // Cập nhật hàng loạt theo Hãng/Nhóm (%, +/- VNĐ)
+  XLSX_IMPORT // Import bảng giá hãng từ file Excel (.xlsx)
+  MANUAL      // Cập nhật thủ công từng mã sản phẩm
+}
+
+/// Phiếu Khám Mắt & Đo Thị Lực / Đo Khúc Xạ Máy (Chuẩn OP002_BYT)
+model EyeExamRecord {
+  id                    String    @id @default(uuid()) @db.Uuid
+  formCode              String    @unique @map("form_code") @db.VarChar(30)
+  visitId               String    @unique @map("visit_id") @db.Uuid
+  patientId             String    @map("patient_id") @db.Uuid
+  /// 5 khối chuẩn mẫu OP002_BYT (JSONB: { od: { vaUncorrected, vaPinhole, sph, cyl, axis, vaCorrected, add }, os: {...}, pdFar, pdNear })
+  oldGlass              Json?     @map("old_glass") @db.JsonB
+  currentRefraction     Json?     @map("current_refraction") @db.JsonB
+  cycloplegicRefraction Json?     @map("cycloplegic_refraction") @db.JsonB
+  skiascopyOd           String?   @map("skiascopy_od") @db.VarChar(120)
+  skiascopyOs           String?   @map("skiascopy_os") @db.VarChar(120)
+  recommendedGlass      Json?     @map("recommended_glass") @db.JsonB
+  /// Nhãn áp (IOP - mmHg)
+  iopOd                 Decimal?  @map("iop_od") @db.Decimal(5, 1)
+  iopOs                 Decimal?  @map("iop_os") @db.Decimal(5, 1)
+  iopMethod             String?   @map("iop_method") @db.VarChar(30)
+  iopMeasuredAt         DateTime? @map("iop_measured_at") @db.Timestamptz(6)
+  /// Khám sinh hiển vi (Slit-Lamp) & Đáy mắt tách MP (OD) / MT (OS)
+  slitLamp              Json?     @map("slit_lamp") @db.JsonB
+  /// Kết luận, Tường trình / Lời dặn & Tiền sử nhãn khoa
+  conclusion            String?   @db.Text
+  refractionAdvice      String?   @map("refraction_advice") @db.Text
+  ocularHistory         String?   @map("ocular_history") @db.Text
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  visit   Visit   @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@index([patientId, createdAt(sort: Desc)])
+  @@map("eye_exam_records")
+}
+
+/// Danh mục Hãng / Thương hiệu Kính thuốc (Essilor, Zeiss, Hoya, Chemi, Ray-Ban, Bolon...)
+model OpticalBrand {
+  id               String            @id @default(uuid()) @db.Uuid
+  code             String            @unique @db.VarChar(30)
+  name             String            @unique @db.VarChar(150)
+  country          String?           @db.VarChar(100)
+  scope            OpticalBrandScope @default(BOTH)
+  defaultMarginPct Decimal?          @map("default_margin_pct") @db.Decimal(5, 2)
+  contactNote      String?           @map("contact_note") @db.Text
+  isActive         Boolean           @default(true) @map("is_active")
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  products     OpticalProduct[]
+  priceBatches OpticalPriceBatch[]
+
+  @@index([scope, isActive])
+  @@map("optical_brands")
+}
+
+/// Danh mục Tròng kính, Gọng kính, Kính áp tròng & Phụ kiện (Master Data Kính thuốc)
+model OpticalProduct {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  sku                String                 @unique @db.VarChar(60)
+  brandId            String                 @map("brand_id") @db.Uuid
+  category           OpticalProductCategory
+  name               String                 @db.VarChar(255)
+  unit               String                 @default("Cặp") @db.VarChar(30)
+  // Thuộc tính Tròng kính
+  refractiveIndex    String?                @map("refractive_index") @db.VarChar(20)
+  lensDesign         String?                @map("lens_design") @db.VarChar(50)
+  coatings           String[]               @default([])
+  sphMin             Decimal?               @map("sph_min") @db.Decimal(5, 2)
+  sphMax             Decimal?               @map("sph_max") @db.Decimal(5, 2)
+  cylMin             Decimal?               @map("cyl_min") @db.Decimal(5, 2)
+  cylMax             Decimal?               @map("cyl_max") @db.Decimal(5, 2)
+  isRxOrder          Boolean                @default(false) @map("is_rx_order")
+  // Thuộc tính Gọng kính
+  frameMaterial      String?                @map("frame_material") @db.VarChar(80)
+  frameStyle         String?                @map("frame_style") @db.VarChar(80)
+  frameColor         String?                @map("frame_color") @db.VarChar(80)
+  frameSize          String?                @map("frame_size") @db.VarChar(40)
+  targetGender       String?                @map("target_gender") @db.VarChar(30)
+  // 3 mức giá (Giá niêm yết hãng / Giá nhập / Giá bán) & Tồn kho
+  manufacturerPrice  Decimal                @map("manufacturer_price") @db.Decimal(12, 2)
+  costPrice          Decimal                @default(0) @map("cost_price") @db.Decimal(12, 2)
+  sellPrice          Decimal                @map("sell_price") @db.Decimal(12, 2)
+  stockQuantity      Int                    @default(0) @map("stock_quantity")
+  minStockLevel      Int                    @default(2) @map("min_stock_level")
+  lastPriceUpdatedAt DateTime?              @map("last_price_updated_at") @db.Timestamptz(6)
+  notes              String?                @db.Text
+  isActive           Boolean                @default(true) @map("is_active")
+  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  brand               OpticalBrand          @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  priceHistory        OpticalPriceHistory[]
+  invoiceItems        InvoiceItem[]
+  lensPrescriptions   OpticalPrescription[] @relation("OpticalRxLens")
+  framePrescriptions  OpticalPrescription[] @relation("OpticalRxFrame")
+
+  @@index([brandId, category, isActive])
+  @@index([category, refractiveIndex])
+  @@index([name])
+  @@map("optical_products")
+}
+
+/// Đợt cập nhật giá hãng (Bulk Rule / Import Excel / Manual)
+model OpticalPriceBatch {
+  id            String            @id @default(uuid()) @db.Uuid
+  batchCode     String            @unique @map("batch_code") @db.VarChar(30)
+  brandId       String?           @map("brand_id") @db.Uuid
+  source        PriceUpdateSource
+  ruleSummary   String?           @map("rule_summary") @db.VarChar(255)
+  reason        String?           @db.Text
+  affectedCount Int               @default(0) @map("affected_count")
+  appliedById   String            @map("applied_by_id") @db.Uuid
+  effectiveAt   DateTime          @default(now()) @map("effective_at") @db.Timestamptz(6)
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  // Relations
+  brand     OpticalBrand?         @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  appliedBy User                  @relation("OpticalPriceBatchApplier", fields: [appliedById], references: [id], onDelete: Restrict)
+  items     OpticalPriceHistory[]
+
+  @@index([brandId, createdAt(sort: Desc)])
+  @@map("optical_price_batches")
+}
+
+/// Chi tiết thay đổi giá từng mã Tròng/Gọng trong đợt Update giá hãng
+model OpticalPriceHistory {
+  id                   String   @id @default(uuid()) @db.Uuid
+  batchId              String   @map("batch_id") @db.Uuid
+  productId            String   @map("product_id") @db.Uuid
+  oldManufacturerPrice Decimal  @map("old_manufacturer_price") @db.Decimal(12, 2)
+  newManufacturerPrice Decimal  @map("new_manufacturer_price") @db.Decimal(12, 2)
+  oldCostPrice         Decimal  @map("old_cost_price") @db.Decimal(12, 2)
+  newCostPrice         Decimal  @map("new_cost_price") @db.Decimal(12, 2)
+  oldSellPrice         Decimal  @map("old_sell_price") @db.Decimal(12, 2)
+  newSellPrice         Decimal  @map("new_sell_price") @db.Decimal(12, 2)
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  // Relations
+  batch   OpticalPriceBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  product OpticalProduct    @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, createdAt(sort: Desc)])
+  @@index([batchId])
+  @@map("optical_price_histories")
+}
+
+/// Đơn Kính Mắt (Chuẩn OP002_BYT + liên kết Master Data Tròng & Gọng)
+model OpticalPrescription {
+  id                   String             @id @default(uuid()) @db.Uuid
+  code                 String             @unique @db.VarChar(30)
+  visitId              String             @map("visit_id") @db.Uuid
+  patientId            String             @map("patient_id") @db.Uuid
+  doctorId             String             @map("doctor_id") @db.Uuid
+  // Độ kính kê đơn MP (OD) - hỗ trợ "plano", "+3.50", "-5.00"
+  odSph                String?            @map("od_sph") @db.VarChar(20)
+  odCyl                String?            @map("od_cyl") @db.VarChar(20)
+  odAxis               Int?               @map("od_axis")
+  odAdd                String?            @map("od_add") @db.VarChar(20)
+  odVa                 String?            @map("od_va") @db.VarChar(20)
+  // Độ kính kê đơn MT (OS)
+  osSph                String?            @map("os_sph") @db.VarChar(20)
+  osCyl                String?            @map("os_cyl") @db.VarChar(20)
+  osAxis               Int?               @map("os_axis")
+  osAdd                String?            @map("os_add") @db.VarChar(20)
+  osVa                 String?            @map("os_va") @db.VarChar(20)
+  // Khoảng cách đồng tử (KCĐT_Xa / KCĐT_Gần mm)
+  pdFar                String?            @map("pd_far") @db.VarChar(20)
+  pdNear               String?            @map("pd_near") @db.VarChar(20)
+  /// 10 loại tròng đề nghị (multi-select chuẩn OP002_BYT)
+  recommendedLensTypes String[]           @default([]) @map("recommended_lens_types")
+  /// 4 đề nghị cấp mới / thay mới tròng kính: MP, MT, DISTANCE, NEAR
+  renewalTargets       String[]           @default([]) @map("renewal_targets")
+  // Sản phẩm Tròng & Gọng chọn từ Master Data (tùy chọn)
+  lensProductId        String?            @map("lens_product_id") @db.Uuid
+  lensProductName      String?            @map("lens_product_name") @db.VarChar(255)
+  lensQuantity         Int                @default(1) @map("lens_quantity")
+  lensUnitPrice        Decimal            @default(0) @map("lens_unit_price") @db.Decimal(12, 2)
+  frameProductId       String?            @map("frame_product_id") @db.Uuid
+  frameProductName     String?            @map("frame_product_name") @db.VarChar(255)
+  frameUnitPrice       Decimal            @default(0) @map("frame_unit_price") @db.Decimal(12, 2)
+  assemblyFee          Decimal            @default(0) @map("assembly_fee") @db.Decimal(12, 2)
+  totalAmount          Decimal            @default(0) @map("total_amount") @db.Decimal(12, 2)
+  advice               String?            @db.Text
+  labNotes             String?            @map("lab_notes") @db.Text
+  status               OpticalOrderStatus @default(PRESCRIBED)
+  isPaid               Boolean            @default(false) @map("is_paid")
+  deliveredAt          DateTime?          @map("delivered_at") @db.Timestamptz(6)
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  visit        Visit           @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  patient      Patient         @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor       Doctor          @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  lensProduct  OpticalProduct? @relation("OpticalRxLens", fields: [lensProductId], references: [id], onDelete: SetNull)
+  frameProduct OpticalProduct? @relation("OpticalRxFrame", fields: [frameProductId], references: [id], onDelete: SetNull)
+  invoiceItems InvoiceItem[]
+
+  @@index([visitId])
+  @@index([patientId, createdAt(sort: Desc)])
+  @@index([status, isPaid])
+  @@map("optical_prescriptions")
 }

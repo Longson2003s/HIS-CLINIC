@@ -8,7 +8,8 @@ export type RoomType =
   | 'IMAGING'
   | 'PROCEDURE'
   | 'PHARMACY'
-  | 'CASHIER';
+  | 'CASHIER'
+  | 'OPTICAL';
 
 export type VisitStatus =
   | 'WAITING_PAYMENT_EXAM'
@@ -28,7 +29,7 @@ export type PrescriptionType = 'c' | 'h' | 'n';
 
 export type NationalSyncStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'CANCELLED';
 
-export type InvoiceType = 'EXAMINATION' | 'CLS' | 'MEDICINE' | 'COMBINED';
+export type InvoiceType = 'EXAMINATION' | 'CLS' | 'MEDICINE' | 'OPTICAL' | 'COMBINED';
 
 export type PaymentMethod = 'CASH' | 'VIETQR' | 'CARD' | 'BANK_TRANSFER';
 
@@ -310,6 +311,8 @@ export interface PatientItem {
   phone: string;
   cccd?: string | null;
   healthInsuranceNo?: string | null;
+  ethnicity?: string | null;
+  occupation?: string | null;
   address?: string | null;
   weightKg?: number | string | null;
   allergies?: string | null;
@@ -349,3 +352,262 @@ export interface QueueResponse {
   summary: Record<VisitStatus, number>;
   items: VisitQueueItem[];
 }
+
+
+// =============================================================================
+// OPHTHALMOLOGY (OP002_BYT) & OPTICAL MASTER DATA TYPES
+// =============================================================================
+
+export type OpticalProductCategory = 'LENS' | 'FRAME' | 'CONTACT_LENS' | 'ACCESSORY';
+export type OpticalBrandScope = 'LENS' | 'FRAME' | 'BOTH';
+export type OpticalOrderStatus =
+  | 'PRESCRIBED'
+  | 'ORDERED'
+  | 'PAID'
+  | 'IN_LAB'
+  | 'READY'
+  | 'DELIVERED'
+  | 'CANCELLED';
+export type PriceUpdateSource = 'BULK_RULE' | 'XLSX_IMPORT' | 'MANUAL';
+export type EyeSide = 'OD' | 'OS' | 'OU' | 'ORAL' | 'OTHER';
+
+export interface EyeRefractionEyeData {
+  vaUncorrected?: string;
+  vaPinhole?: string;
+  sph?: string;
+  cyl?: string;
+  axis?: string;
+  vaCorrected?: string;
+  add?: string;
+}
+
+export interface EyeRefractionBlock {
+  od: EyeRefractionEyeData;
+  os: EyeRefractionEyeData;
+  pdFar?: string;
+  pdNear?: string;
+}
+
+export interface SlitLampEye {
+  lidsLacrimal?: string;
+  conjunctiva?: string;
+  cornea?: string;
+  anteriorChamber?: string;
+  irisPupil?: string;
+  lens?: string;
+  vitreous?: string;
+  fundus?: string;
+  motility?: string;
+}
+
+export interface SlitLampExam {
+  od: SlitLampEye;
+  os: SlitLampEye;
+}
+
+export interface EyeExamRecord {
+  id?: string;
+  formCode?: string;
+  visitId?: string;
+  patientId?: string;
+  oldGlass?: EyeRefractionBlock | null;
+  currentRefraction?: EyeRefractionBlock | null;
+  cycloplegicRefraction?: EyeRefractionBlock | null;
+  skiascopyOd?: string | null;
+  skiascopyOs?: string | null;
+  recommendedGlass?: EyeRefractionBlock | null;
+  iopOd?: number | string | null;
+  iopOs?: number | string | null;
+  iopMethod?: string | null;
+  iopMeasuredAt?: string | null;
+  slitLamp?: SlitLampExam | null;
+  conclusion?: string | null;
+  refractionAdvice?: string | null;
+  ocularHistory?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface OpticalBrand {
+  id: string;
+  code: string;
+  name: string;
+  country?: string | null;
+  scope: OpticalBrandScope;
+  defaultMarginPct?: number | string | null;
+  contactNote?: string | null;
+  isActive: boolean;
+  _count?: { products: number; priceBatches: number };
+}
+
+export interface OpticalProduct {
+  id: string;
+  sku: string;
+  brandId: string;
+  brand?: { id: string; code: string; name: string; country?: string | null };
+  category: OpticalProductCategory;
+  name: string;
+  unit: string;
+  refractiveIndex?: string | null;
+  lensDesign?: string | null;
+  coatings?: string[];
+  sphMin?: number | string | null;
+  sphMax?: number | string | null;
+  cylMin?: number | string | null;
+  cylMax?: number | string | null;
+  isRxOrder?: boolean;
+  frameMaterial?: string | null;
+  frameStyle?: string | null;
+  frameColor?: string | null;
+  frameSize?: string | null;
+  targetGender?: string | null;
+  manufacturerPrice: number | string;
+  costPrice: number | string;
+  sellPrice: number | string;
+  stockQuantity: number;
+  minStockLevel: number;
+  lastPriceUpdatedAt?: string | null;
+  notes?: string | null;
+  isActive: boolean;
+}
+
+export interface OpticalPricePreviewRow {
+  productId: string;
+  sku: string;
+  name: string;
+  brandName: string;
+  category: OpticalProductCategory;
+  refractiveIndex?: string | null;
+  oldManufacturerPrice: number;
+  newManufacturerPrice: number;
+  oldCostPrice: number;
+  newCostPrice: number;
+  oldSellPrice: number;
+  newSellPrice: number;
+  sellDiffAmount: number;
+  sellDiffPercent: number;
+}
+
+export interface OpticalPriceBatch {
+  id: string;
+  batchCode: string;
+  brandId?: string | null;
+  brand?: { id: string; code: string; name: string } | null;
+  source: PriceUpdateSource;
+  ruleSummary?: string | null;
+  reason?: string | null;
+  affectedCount: number;
+  appliedBy?: { id: string; fullName: string; username: string };
+  effectiveAt: string;
+  createdAt: string;
+  items?: {
+    id: string;
+    oldManufacturerPrice: number | string;
+    newManufacturerPrice: number | string;
+    oldCostPrice: number | string;
+    newCostPrice: number | string;
+    oldSellPrice: number | string;
+    newSellPrice: number | string;
+    product: {
+      id: string;
+      sku: string;
+      name: string;
+      category: OpticalProductCategory;
+      refractiveIndex?: string | null;
+      brand: { name: string };
+    };
+  }[];
+}
+
+export interface OpticalPrescriptionItem {
+  id: string;
+  code: string;
+  visitId: string;
+  patientId: string;
+  doctorId: string;
+  odSph?: string | null;
+  odCyl?: string | null;
+  odAxis?: number | null;
+  odAdd?: string | null;
+  odVa?: string | null;
+  osSph?: string | null;
+  osCyl?: string | null;
+  osAxis?: number | null;
+  osAdd?: string | null;
+  osVa?: string | null;
+  pdFar?: string | null;
+  pdNear?: string | null;
+  recommendedLensTypes: string[];
+  renewalTargets: string[];
+  lensProductId?: string | null;
+  lensProductName?: string | null;
+  lensQuantity: number;
+  lensUnitPrice: number | string;
+  frameProductId?: string | null;
+  frameProductName?: string | null;
+  frameUnitPrice: number | string;
+  assemblyFee: number | string;
+  totalAmount: number | string;
+  advice?: string | null;
+  labNotes?: string | null;
+  status: OpticalOrderStatus;
+  isPaid: boolean;
+  deliveredAt?: string | null;
+  createdAt: string;
+  patient?: {
+    id: string;
+    patientCode: string;
+    fullName: string;
+    phone: string;
+    dob?: string;
+    gender?: string;
+    ethnicity?: string | null;
+    occupation?: string | null;
+    healthInsuranceNo?: string | null;
+    address?: string | null;
+    weightKg?: number | string | null;
+  };
+  doctor?: {
+    id: string;
+    fullName: string;
+    specialty?: string | null;
+    licenseNumber?: string | null;
+    maLienThongBacSi?: string;
+  };
+  visit?: {
+    id: string;
+    visitCode: string;
+    finalIcd10Codes?: Icd10Entry[] | null;
+    eyeExam?: EyeExamRecord | null;
+  };
+  clinic?: {
+    maCskcb: string;
+    clinicName: string;
+    healthDepartment?: string | null;
+    address: string;
+    phone?: string | null;
+    secondaryPhone?: string | null;
+    website?: string | null;
+    workingHours?: string | null;
+  } | null;
+}
+
+export const RECOMMENDED_LENS_OPTIONS = [
+  { code: 'SINGLE_VISION', label: 'Kính đơn tròng / Single vision' },
+  { code: 'PROGRESSIVE', label: 'Kính đa tròng / Progressive' },
+  { code: 'BIFOCAL', label: 'Kính hai tròng / Bifocal' },
+  { code: 'MYOPIA_CONTROL', label: 'Kính kiểm soát cận thị / Myopia control lens' },
+  { code: 'HIGH_INDEX', label: 'Chiết suất cao / High index lens' },
+  { code: 'PHOTOCHROMIC', label: 'Tròng đổi màu / Photochromic lens' },
+  { code: 'MYOCARE', label: 'Myocare' },
+  { code: 'STELLEST', label: 'Stellest' },
+  { code: 'MIYOSMART', label: 'Miyosmart' },
+  { code: 'NO_CHANGE', label: 'Không thay đổi' },
+] as const;
+
+export const RENEWAL_TARGET_OPTIONS = [
+  { code: 'MP', label: 'MP' },
+  { code: 'MT', label: 'MT' },
+  { code: 'DISTANCE', label: 'Nhìn xa' },
+  { code: 'NEAR', label: 'Nhìn gần' },
+] as const;

@@ -47,6 +47,15 @@ export class CreateInvoiceDto {
   @IsUUID('4', { each: true })
   prescriptionIds?: string[];
 
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Danh sách UUID optical_prescriptions (Đơn kính) cần thanh toán',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  opticalPrescriptionIds?: string[];
+
   @ApiPropertyOptional({ default: 0, example: 0 })
   @IsOptional()
   @IsNumber()
@@ -117,6 +126,71 @@ export class CreateRetailSaleDto {
   @ValidateNested({ each: true })
   @Type(() => RetailPharmacyItemDto)
   items!: RetailPharmacyItemDto[];
+}
+
+export class RetailOpticalItemDto {
+  @ApiProperty({ description: 'UUID sản phẩm trong bảng optical_products (Tròng / Gọng / Phụ kiện)' })
+  @IsUUID()
+  opticalProductId!: string;
+
+  @ApiProperty({ example: 1, description: 'Số lượng bán lẻ' })
+  @IsNumber()
+  @Min(1)
+  quantity!: number;
+
+  @ApiPropertyOptional({ example: 'Gọng nguyên khung Titanium + hộp kính' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  note?: string;
+}
+
+export class CreateRetailOpticalSaleDto {
+  @ApiPropertyOptional({ example: 'Trần Văn B (Khách mua kính)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  customerName?: string;
+
+  @ApiPropertyOptional({ example: '0909123456' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  customerPhone?: string;
+
+  @ApiPropertyOptional({ description: 'UUID bệnh nhân nếu liên kết hồ sơ có sẵn' })
+  @IsOptional()
+  @IsUUID()
+  patientId?: string;
+
+  @ApiProperty({ enum: PaymentMethod, default: PaymentMethod.CASH })
+  @IsEnum(PaymentMethod)
+  paymentMethod!: PaymentMethod;
+
+  @ApiPropertyOptional({ default: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  discountAmount?: number;
+
+  @ApiPropertyOptional({ default: 0, description: 'Công mài lắp gia công (nếu có)' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  assemblyFee?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+
+  @ApiProperty({ type: [RetailOpticalItemDto] })
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Đơn bán lẻ kính thuốc phải có ít nhất 1 sản phẩm' })
+  @ValidateNested({ each: true })
+  @Type(() => RetailOpticalItemDto)
+  items!: RetailOpticalItemDto[];
 }
 
 export class VietQrWebhookDto {

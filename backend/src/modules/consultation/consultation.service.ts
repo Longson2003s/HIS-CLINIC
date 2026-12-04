@@ -104,45 +104,137 @@ export class ConsultationService {
   }
 
   async getVisitDetail(visitId: string) {
-    const visit = await this.prisma.visit.findUnique({
-      where: { id: visitId },
-      include: {
-        patient: true,
-        room: { select: { id: true, code: true, name: true, department: true } },
-        doctor: { select: { id: true, fullName: true, specialty: true, maLienThongBacSi: true } },
-        serviceOrders: {
-          where: { status: { not: ServiceOrderStatus.CANCELLED } },
-          include: {
-            service: {
-              select: { id: true, code: true, name: true, category: true, unit: true, referenceRange: true },
+    const [visit, clinic] = await Promise.all([
+      this.prisma.visit.findUnique({
+        where: { id: visitId },
+        include: {
+          patient: true,
+          room: { select: { id: true, code: true, name: true, department: true } },
+          doctor: {
+            select: {
+              id: true,
+              fullName: true,
+              specialty: true,
+              licenseNumber: true,
+              maLienThongBacSi: true,
             },
-            assignedRoom: { select: { id: true, code: true, name: true } },
-            result: {
-              include: {
-                performedBy: { select: { id: true, fullName: true } },
+          },
+          eyeExam: true,
+          opticalPrescriptions: {
+            include: {
+              doctor: { select: { id: true, fullName: true } },
+              lensProduct: {
+                select: { id: true, sku: true, name: true, sellPrice: true, stockQuantity: true },
+              },
+              frameProduct: {
+                select: { id: true, sku: true, name: true, sellPrice: true, stockQuantity: true },
               },
             },
+            orderBy: { createdAt: 'desc' },
           },
-          orderBy: { createdAt: 'asc' },
-        },
-        prescriptions: {
-          include: {
-            items: true,
-            syncLogs: {
-              take: 5,
-              orderBy: { createdAt: 'desc' },
+          serviceOrders: {
+            where: { status: { not: ServiceOrderStatus.CANCELLED } },
+            include: {
+              service: {
+                select: { id: true, code: true, name: true, category: true, unit: true, referenceRange: true },
+              },
+              assignedRoom: { select: { id: true, code: true, name: true } },
+              result: {
+                include: {
+                  performedBy: { select: { id: true, fullName: true } },
+                },
+              },
             },
+            orderBy: { createdAt: 'asc' },
           },
-          orderBy: { createdAt: 'desc' },
+          prescriptions: {
+            include: {
+              items: true,
+              syncLogs: {
+                take: 5,
+                orderBy: { createdAt: 'desc' },
+              },
+            },
+            orderBy: { createdAt: 'desc' },
+          },
         },
-      },
-    });
+      }),
+      this.prisma.clinicConfig.findFirst({
+        where: { isActive: true },
+        select: {
+          maCskcb: true,
+          clinicName: true,
+          healthDepartment: true,
+          address: true,
+          phone: true,
+          secondaryPhone: true,
+          website: true,
+          workingHours: true,
+        },
+      }),
+    ]);
 
     if (!visit) throw new NotFoundException('Không tìm thấy lượt khám');
 
     return {
       ...visit,
+      clinic,
       patient: this.decoratePatient(visit.patient),
+    };
+  }
+
+  /**
+   * Tra cứu bệnh án mắt (lịch sử các phiếu đo khúc xạ, thị lực, nhãn áp & đơn kính theo bệnh nhân)
+   */
+  async getPatientEyeHistory(patientId: string) {
+    const [patient, visits, clinic] = await Promise.all([
+      this.prisma.patient.findUnique({ where: { id: patientId } }),
+      this.prisma.visit.findMany({
+        where: {
+          patientId,
+          status: { not: VisitStatus.CANCELLED },
+        },
+        include: {
+          doctor: { select: { id: true, fullName: true, specialty: true } },
+          room: { select: { id: true, code: true, name: true } },
+          eyeExam: true,
+          opticalPrescriptions: {
+            orderBy: { createdAt: 'desc' },
+          },
+          prescriptions: {
+            select: {
+              id: true,
+              nationalPrescriptionCode: true,
+              status: true,
+              createdAt: true,
+              items: { select: { medicineName: true, quantity: true, unit: true, eyeSide: true } },
+            },
+            orderBy: { createdAt: 'desc' },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+      }),
+      this.prisma.clinicConfig.findFirst({
+        where: { isActive: true },
+        select: {
+          maCskcb: true,
+          clinicName: true,
+          address: true,
+          phone: true,
+          secondaryPhone: true,
+          website: true,
+          workingHours: true,
+        },
+      }),
+    ]);
+
+    if (!patient) throw new NotFoundException('Không tìm thấy hồ sơ bệnh nhân');
+
+    return {
+      patient: this.decoratePatient(patient),
+      clinic,
+      visits,
     };
   }
 
@@ -212,25 +304,115 @@ export class ConsultationService {
       normalizedVitals.bmi = Number((normalizedVitals.weight / (heightM * heightM)).toFixed(1));
     }
 
-    await this.prisma.visit.update({
-      where: { id: visitId },
-      data: {
-        ...(normalizedVitals !== undefined
-          ? { vitalSigns: normalizedVitals as Prisma.InputJsonValue }
-          : {}),
-        ...(dto.chiefComplaint !== undefined ? { chiefComplaint: dto.chiefComplaint } : {}),
-        ...(dto.clinicalNotes !== undefined ? { clinicalNotes: dto.clinicalNotes } : {}),
-        ...(dto.preliminaryDiagnosis !== undefined
-          ? { preliminaryDiagnosis: dto.preliminaryDiagnosis }
-          : {}),
-        ...(dto.finalIcd10Codes !== undefined
-          ? { finalIcd10Codes: dto.finalIcd10Codes as unknown as Prisma.InputJsonValue }
-          : {}),
-        ...(dto.doctorAdvice !== undefined ? { doctorAdvice: dto.doctorAdvice } : {}),
-        ...(dto.followUpDate !== undefined
-          ? { followUpDate: dto.followUpDate ? getLocalDateOnly(dto.followUpDate) : null }
-          : {}),
-      },
+    const compactDate = formatDateCompact(getLocalDateOnly());
+    const eyeExamCount = dto.eyeExam ? await this.prisma.eyeExamRecord.count() : 0;
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.visit.update({
+        where: { id: visitId },
+        data: {
+          ...(normalizedVitals !== undefined
+            ? { vitalSigns: normalizedVitals as Prisma.InputJsonValue }
+            : {}),
+          ...(dto.chiefComplaint !== undefined ? { chiefComplaint: dto.chiefComplaint } : {}),
+          ...(dto.clinicalNotes !== undefined ? { clinicalNotes: dto.clinicalNotes } : {}),
+          ...(dto.preliminaryDiagnosis !== undefined
+            ? { preliminaryDiagnosis: dto.preliminaryDiagnosis }
+            : {}),
+          ...(dto.finalIcd10Codes !== undefined
+            ? { finalIcd10Codes: dto.finalIcd10Codes as unknown as Prisma.InputJsonValue }
+            : {}),
+          ...(dto.doctorAdvice !== undefined ? { doctorAdvice: dto.doctorAdvice } : {}),
+          ...(dto.followUpDate !== undefined
+            ? { followUpDate: dto.followUpDate ? getLocalDateOnly(dto.followUpDate) : null }
+            : {}),
+        },
+      });
+
+      if (dto.eyeExam) {
+        const ex = dto.eyeExam;
+        const formCode = `KX${compactDate}-${String(eyeExamCount + 1).padStart(4, '0')}`;
+        const hasIop = ex.iopOd !== undefined && ex.iopOd !== null || ex.iopOs !== undefined && ex.iopOs !== null;
+
+        await tx.eyeExamRecord.upsert({
+          where: { visitId },
+          create: {
+            formCode,
+            visitId,
+            patientId: visit.patientId,
+            oldGlass: ex.oldGlass ? (ex.oldGlass as Prisma.InputJsonValue) : Prisma.JsonNull,
+            currentRefraction: ex.currentRefraction
+              ? (ex.currentRefraction as Prisma.InputJsonValue)
+              : Prisma.JsonNull,
+            cycloplegicRefraction: ex.cycloplegicRefraction
+              ? (ex.cycloplegicRefraction as Prisma.InputJsonValue)
+              : Prisma.JsonNull,
+            skiascopyOd: ex.skiascopyOd?.trim() || null,
+            skiascopyOs: ex.skiascopyOs?.trim() || null,
+            recommendedGlass: ex.recommendedGlass
+              ? (ex.recommendedGlass as Prisma.InputJsonValue)
+              : Prisma.JsonNull,
+            iopOd: ex.iopOd ?? null,
+            iopOs: ex.iopOs ?? null,
+            iopMethod: ex.iopMethod?.trim() || null,
+            iopMeasuredAt: hasIop ? new Date() : null,
+            slitLamp: ex.slitLamp ? (ex.slitLamp as Prisma.InputJsonValue) : Prisma.JsonNull,
+            conclusion: ex.conclusion?.trim() || null,
+            refractionAdvice: ex.refractionAdvice?.trim() || null,
+            ocularHistory: ex.ocularHistory?.trim() || null,
+          },
+          update: {
+            ...(ex.oldGlass !== undefined
+              ? {
+                  oldGlass: ex.oldGlass
+                    ? (ex.oldGlass as Prisma.InputJsonValue)
+                    : Prisma.JsonNull,
+                }
+              : {}),
+            ...(ex.currentRefraction !== undefined
+              ? {
+                  currentRefraction: ex.currentRefraction
+                    ? (ex.currentRefraction as Prisma.InputJsonValue)
+                    : Prisma.JsonNull,
+                }
+              : {}),
+            ...(ex.cycloplegicRefraction !== undefined
+              ? {
+                  cycloplegicRefraction: ex.cycloplegicRefraction
+                    ? (ex.cycloplegicRefraction as Prisma.InputJsonValue)
+                    : Prisma.JsonNull,
+                }
+              : {}),
+            ...(ex.skiascopyOd !== undefined ? { skiascopyOd: ex.skiascopyOd?.trim() || null } : {}),
+            ...(ex.skiascopyOs !== undefined ? { skiascopyOs: ex.skiascopyOs?.trim() || null } : {}),
+            ...(ex.recommendedGlass !== undefined
+              ? {
+                  recommendedGlass: ex.recommendedGlass
+                    ? (ex.recommendedGlass as Prisma.InputJsonValue)
+                    : Prisma.JsonNull,
+                }
+              : {}),
+            ...(ex.iopOd !== undefined ? { iopOd: ex.iopOd } : {}),
+            ...(ex.iopOs !== undefined ? { iopOs: ex.iopOs } : {}),
+            ...(ex.iopMethod !== undefined ? { iopMethod: ex.iopMethod?.trim() || null } : {}),
+            ...(hasIop ? { iopMeasuredAt: new Date() } : {}),
+            ...(ex.slitLamp !== undefined
+              ? {
+                  slitLamp: ex.slitLamp
+                    ? (ex.slitLamp as Prisma.InputJsonValue)
+                    : Prisma.JsonNull,
+                }
+              : {}),
+            ...(ex.conclusion !== undefined ? { conclusion: ex.conclusion?.trim() || null } : {}),
+            ...(ex.refractionAdvice !== undefined
+              ? { refractionAdvice: ex.refractionAdvice?.trim() || null }
+              : {}),
+            ...(ex.ocularHistory !== undefined
+              ? { ocularHistory: ex.ocularHistory?.trim() || null }
+              : {}),
+          },
+        });
+      }
     });
 
     await this.auditLog.record({
@@ -240,6 +422,7 @@ export class ConsultationService {
       entityId: visitId,
       newValues: {
         hasVitals: Boolean(normalizedVitals),
+        hasEyeExam: Boolean(dto.eyeExam),
         icd10Count: dto.finalIcd10Codes?.length ?? null,
       },
     });

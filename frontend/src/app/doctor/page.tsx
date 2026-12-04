@@ -7,7 +7,9 @@ import {
   Baby,
   CheckCircle2,
   FlaskConical,
+  Glasses,
   Plus,
+  Printer,
   RefreshCw,
   Save,
   Search,
@@ -27,11 +29,24 @@ import {
   ExistingPrescription,
   PrescriptionPanel,
 } from '@/components/doctor/PrescriptionPanel';
+import {
+  createEmptyRefractionBlock,
+  createEmptySlitLamp,
+  EyeRefractionExamPanel,
+} from '@/components/doctor/EyeRefractionExamPanel';
+import { OpticalPrescriptionModal } from '@/components/doctor/OpticalPrescriptionModal';
+import {
+  OphthalmologyPrintData,
+  OphthalmologyPrintModal,
+} from '@/components/doctor/OphthalmologyPrintModal';
+import { PatientEyeHistoryModal } from '@/components/doctor/PatientEyeHistoryModal';
 import { apiClient } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import {
+  EyeExamRecord,
   Icd10Entry,
   Icd10Item,
+  OpticalPrescriptionItem,
   PatientItem,
   ServiceItem,
   ServiceOrderStatus,
@@ -85,8 +100,31 @@ interface VisitDetail {
   followUpDate?: string | null;
   patient: PatientItem;
   room: { id: string; code: string; name: string };
+  doctor?: { id: string; fullName: string; specialty?: string | null } | null;
+  clinic?: OphthalmologyPrintData['clinic'];
+  eyeExam?: EyeExamRecord | null;
+  opticalPrescriptions?: OpticalPrescriptionItem[];
   serviceOrders: VisitServiceOrder[];
   prescriptions?: ExistingPrescription[];
+  createdAt?: string;
+}
+
+function defaultEyeExamState(): EyeExamRecord {
+  return {
+    oldGlass: createEmptyRefractionBlock(),
+    currentRefraction: createEmptyRefractionBlock(),
+    cycloplegicRefraction: createEmptyRefractionBlock(),
+    skiascopyOd: '',
+    skiascopyOs: '',
+    recommendedGlass: createEmptyRefractionBlock(),
+    iopOd: null,
+    iopOs: null,
+    iopMethod: 'NCT',
+    slitLamp: createEmptySlitLamp(),
+    conclusion: '',
+    refractionAdvice: '',
+    ocularHistory: '',
+  };
 }
 
 export default function DoctorConsultationPage() {
@@ -104,6 +142,12 @@ export default function DoctorConsultationPage() {
   const [icd10Selected, setIcd10Selected] = useState<Icd10Entry[]>([]);
   const [doctorAdvice, setDoctorAdvice] = useState('');
   const [followUpDate, setFollowUpDate] = useState('');
+  const [eyeExam, setEyeExam] = useState<EyeExamRecord>(defaultEyeExamState());
+
+  // Ophthalmology Modals (Đơn kính 2 cột, Mẫu in OP002_BYT, Tra cứu bệnh án mắt)
+  const [opticalRxModalOpen, setOpticalRxModalOpen] = useState(false);
+  const [printEyeData, setPrintEyeData] = useState<OphthalmologyPrintData | null>(null);
+  const [historyModalOpen, setHistoryModalOpen] = useState(false);
 
   // ICD-10 fast search
   const [icdQuery, setIcdQuery] = useState('');
@@ -133,6 +177,20 @@ export default function DoctorConsultationPage() {
     setIcd10Selected(Array.isArray(detail.finalIcd10Codes) ? detail.finalIcd10Codes : []);
     setDoctorAdvice(detail.doctorAdvice || '');
     setFollowUpDate(detail.followUpDate ? detail.followUpDate.slice(0, 10) : '');
+    setEyeExam(
+      detail.eyeExam
+        ? {
+            ...defaultEyeExamState(),
+            ...detail.eyeExam,
+            oldGlass: detail.eyeExam.oldGlass || createEmptyRefractionBlock(),
+            currentRefraction: detail.eyeExam.currentRefraction || createEmptyRefractionBlock(),
+            cycloplegicRefraction:
+              detail.eyeExam.cycloplegicRefraction || createEmptyRefractionBlock(),
+            recommendedGlass: detail.eyeExam.recommendedGlass || createEmptyRefractionBlock(),
+            slitLamp: detail.eyeExam.slitLamp || createEmptySlitLamp(),
+          }
+        : defaultEyeExamState(),
+    );
   };
 
   const loadQueue = useCallback(async () => {
@@ -215,10 +273,31 @@ export default function DoctorConsultationPage() {
           finalIcd10Codes: icd10Selected,
           doctorAdvice,
           followUpDate: followUpDate || null,
+          eyeExam: {
+            oldGlass: eyeExam.oldGlass,
+            currentRefraction: eyeExam.currentRefraction,
+            cycloplegicRefraction: eyeExam.cycloplegicRefraction,
+            skiascopyOd: eyeExam.skiascopyOd || '',
+            skiascopyOs: eyeExam.skiascopyOs || '',
+            recommendedGlass: eyeExam.recommendedGlass,
+            iopOd:
+              eyeExam.iopOd !== undefined && eyeExam.iopOd !== null && eyeExam.iopOd !== ''
+                ? Number(eyeExam.iopOd)
+                : null,
+            iopOs:
+              eyeExam.iopOs !== undefined && eyeExam.iopOs !== null && eyeExam.iopOs !== ''
+                ? Number(eyeExam.iopOs)
+                : null,
+            iopMethod: eyeExam.iopMethod || 'NCT',
+            slitLamp: eyeExam.slitLamp,
+            conclusion: eyeExam.conclusion || '',
+            refractionAdvice: eyeExam.refractionAdvice || '',
+            ocularHistory: eyeExam.ocularHistory || '',
+          },
         },
       );
       hydrateChart(data);
-      notify('ok', 'Đã lưu thông tin sinh hiệu, bệnh sử & chẩn đoán ICD-10');
+      notify('ok', 'Đã lưu phiếu Khám Mắt, Đo Khúc Xạ (OP002_BYT), sinh hiệu & chẩn đoán ICD-10');
     } catch (err) {
       notify('err', extractErr(err));
     }
@@ -231,6 +310,7 @@ export default function DoctorConsultationPage() {
     icd10Selected,
     doctorAdvice,
     followUpDate,
+    eyeExam,
   ]);
 
   // Keyboard shortcuts: Ctrl+S save, F2 call next waiting patient
@@ -538,6 +618,107 @@ export default function DoctorConsultationPage() {
                   </div>
                 </div>
               </div>
+
+              {/* OPHTHALMOLOGY: Đo Thị Lực / Đo Khúc Xạ 5 khối (OP002_BYT) + Nhãn áp + Sinh hiển vi */}
+              <EyeRefractionExamPanel
+                value={eyeExam}
+                onChange={setEyeExam}
+                onOpenHistory={() => setHistoryModalOpen(true)}
+                onOpenOpticalRxModal={async () => {
+                  await handleSaveClinical();
+                  setOpticalRxModalOpen(true);
+                }}
+                onOpenPrintRefraction={() =>
+                  setPrintEyeData({
+                    mode: 'refraction',
+                    formCode: visit.eyeExam?.formCode || visit.visitCode,
+                    clinic: visit.clinic,
+                    patient: visit.patient,
+                    icd10Codes: icd10Selected,
+                    diagnosisText: preliminaryDiagnosis || undefined,
+                    doctorName: visit.doctor?.fullName,
+                    createdAt: visit.createdAt,
+                    eyeExam,
+                  })
+                }
+              />
+
+              {/* Danh sách Đơn Kính đã tạo trong lượt khám */}
+              {visit.opticalPrescriptions && visit.opticalPrescriptions.length > 0 && (
+                <div className="space-y-3 rounded-2xl border border-teal-200 bg-teal-50/35 p-4 shadow-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-2 text-sm font-bold text-teal-900">
+                      <Glasses className="h-4 w-4 text-teal-600" />
+                      Đơn Kính Mắt đã kê trong lượt khám ({visit.opticalPrescriptions.length})
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setOpticalRxModalOpen(true)}
+                      className="rounded-lg bg-teal-600 px-3 py-1 text-xs font-semibold text-white hover:bg-teal-700"
+                    >
+                      + Kê thêm đơn kính
+                    </button>
+                  </div>
+                  <div className="space-y-2">
+                    {visit.opticalPrescriptions.map((opt) => (
+                      <div
+                        key={opt.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-white p-3 text-xs"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono font-bold text-teal-800">{opt.code}</span>
+                            <span className="rounded-full bg-cyan-50 px-2 py-0.5 text-[10px] font-bold text-[#0E7490]">
+                              {opt.status}
+                            </span>
+                            {opt.isPaid && (
+                              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                                Đã thanh toán
+                              </span>
+                            )}
+                          </div>
+                          <div className="font-mono text-[11px] text-slate-700">
+                            <strong>MP:</strong> {opt.odSph || '—'} {opt.odCyl || ''} ×{' '}
+                            {opt.odAxis ?? '—'} {opt.odAdd ? `ADD ${opt.odAdd}` : ''} &nbsp;|&nbsp;{' '}
+                            <strong>MT:</strong> {opt.osSph || '—'} {opt.osCyl || ''} ×{' '}
+                            {opt.osAxis ?? '—'} {opt.osAdd ? `ADD ${opt.osAdd}` : ''} &nbsp;|&nbsp;{' '}
+                            <strong>KCĐT:</strong> {opt.pdFar || '—'}/{opt.pdNear || '—'} mm
+                          </div>
+                          {(opt.lensProductName || opt.frameProductName) && (
+                            <div className="text-[11px] text-slate-600">
+                              {opt.lensProductName && <span>Tròng: {opt.lensProductName} • </span>}
+                              {opt.frameProductName && <span>Gọng: {opt.frameProductName} • </span>}
+                              <strong className="text-[#0E7490]">
+                                {Number(opt.totalAmount).toLocaleString('vi-VN')} đ
+                              </strong>
+                            </div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPrintEyeData({
+                              mode: 'prescription',
+                              formCode: opt.code,
+                              clinic: visit.clinic,
+                              patient: visit.patient,
+                              icd10Codes: icd10Selected,
+                              diagnosisText: preliminaryDiagnosis || undefined,
+                              doctorName: opt.doctor?.fullName || visit.doctor?.fullName,
+                              createdAt: opt.createdAt,
+                              eyeExam,
+                              opticalPrescription: opt,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0E7490] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#155E75]"
+                        >
+                          <Printer className="h-3.5 w-3.5" /> In Đơn Kính (OP002_BYT)
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Vital Signs & Clinical Notes */}
               <div className="space-y-4 rounded-2xl border border-[#DCEBF0] bg-white p-5 shadow-xs">
@@ -892,6 +1073,49 @@ export default function DoctorConsultationPage() {
           )}
         </div>
       </div>
+
+      {/* Modal: Tạo Đơn Kính Mắt 2 cột (khớp đơn kính mắt.png) */}
+      {visit && opticalRxModalOpen && (
+        <OpticalPrescriptionModal
+          visitId={visit.id}
+          eyeExam={eyeExam}
+          onClose={() => setOpticalRxModalOpen(false)}
+          onNotify={notify}
+          onCreated={(created, warnings) => {
+            setOpticalRxModalOpen(false);
+            notify(
+              'ok',
+              `Đã tạo Đơn kính ${created.code}${warnings?.length ? ` (Lưu ý: ${warnings[0]})` : ''}`,
+            );
+            void handleOpenVisit(visit.id, false);
+            setPrintEyeData({
+              mode: 'prescription',
+              formCode: created.code,
+              clinic: visit.clinic,
+              patient: visit.patient,
+              icd10Codes: icd10Selected,
+              diagnosisText: preliminaryDiagnosis || undefined,
+              doctorName: created.doctor?.fullName || visit.doctor?.fullName,
+              createdAt: created.createdAt,
+              eyeExam,
+              opticalPrescription: created,
+            });
+          }}
+        />
+      )}
+
+      {/* Modal: In Phiếu Chuẩn OP002_BYT (Đo Khúc Xạ / Đo Khúc Xạ + Đơn Kính) */}
+      {printEyeData && (
+        <OphthalmologyPrintModal data={printEyeData} onClose={() => setPrintEyeData(null)} />
+      )}
+
+      {/* Modal: Tra cứu Bệnh án Mắt cũ */}
+      {visit && historyModalOpen && (
+        <PatientEyeHistoryModal
+          patientId={visit.patient.id}
+          onClose={() => setHistoryModalOpen(false)}
+        />
+      )}
     </AppShell>
   );
 }

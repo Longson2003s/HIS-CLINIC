@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
 import {
+  EyeSide,
   GuardianInfo,
   Icd10Entry,
   MedicineItem,
@@ -46,6 +47,7 @@ export interface ExistingPrescription {
     dosageNoon?: string | null;
     dosageAfternoon?: string | null;
     dosageEvening?: string | null;
+    eyeSide?: string | null;
     usageInstruction: string;
     days?: number | null;
   }[];
@@ -65,6 +67,9 @@ interface DraftRxItem {
   medicineName: string;
   nationalDrugCode: string;
   unit: string;
+  route?: string | null;
+  dosageForm?: string | null;
+  eyeSide: EyeSide;
   unitPrice: number;
   dosageMorning: string;
   dosageNoon: string;
@@ -82,6 +87,37 @@ const SYNC_BADGE: Record<NationalSyncStatus, string> = {
   CANCELLED: 'bg-slate-200 text-slate-600',
 };
 
+const EYE_SIDE_LABEL: Record<EyeSide, string> = {
+  OU: '2 mắt (MP & MT)',
+  OD: 'Mắt phải (MP)',
+  OS: 'Mắt trái (MT)',
+  ORAL: 'Uống',
+  OTHER: 'Dùng ngoài',
+};
+
+const EYE_RX_ADVICE_CHIPS = [
+  'Nhỏ cách nhau 5–10 phút giữa các loại thuốc nhỏ mắt',
+  'Không để đầu lọ thuốc chạm vào mắt, đậy kín nắp sau khi nhỏ',
+  'Không dụi mắt, tránh khói bụi và nước bẩn vào mắt',
+  'Tái khám ngay nếu mắt đỏ tăng, đau nhức hoặc nhìn mờ đột ngột',
+];
+
+function isOphthalmicTopical(unit?: string | null, route?: string | null, dosageForm?: string | null): boolean {
+  const combined = `${unit || ''} ${route || ''} ${dosageForm || ''}`.toLowerCase();
+  return (
+    combined.includes('nhỏ mắt') ||
+    combined.includes('tra mắt') ||
+    combined.includes('lọ') ||
+    combined.includes('tuýp') ||
+    combined.includes('ống')
+  );
+}
+
+function isOintment(unit?: string | null, route?: string | null, dosageForm?: string | null): boolean {
+  const combined = `${unit || ''} ${route || ''} ${dosageForm || ''}`.toLowerCase();
+  return combined.includes('mỡ') || combined.includes('tra mắt') || combined.includes('tuýp');
+}
+
 function buildUsageText(
   m: string,
   n: string,
@@ -89,17 +125,44 @@ function buildUsageText(
   e: string,
   unit: string,
   days: number,
+  eyeSide: EyeSide = 'ORAL',
+  route?: string | null,
+  dosageForm?: string | null,
 ): string {
   const parts: string[] = [];
   if (Number(m) > 0) parts.push(`Sáng ${m}`);
   if (Number(n) > 0) parts.push(`Trưa ${n}`);
   if (Number(a) > 0) parts.push(`Chiều ${a}`);
   if (Number(e) > 0) parts.push(`Tối ${e}`);
+
+  if (eyeSide === 'OD' || eyeSide === 'OS' || eyeSide === 'OU') {
+    const target = EYE_SIDE_LABEL[eyeSide];
+    const timesPerDay = [m, n, a, e].filter((x) => Number(x) > 0).length;
+    if (isOintment(unit, route, dosageForm)) {
+      if (parts.length === 0) return `Tra mỡ ${target} theo chỉ dẫn bác sĩ (${days} ngày)`;
+      return `Tra mỡ ${target}: ${parts.join(', ')} lần (${days} ngày)`;
+    }
+    if (parts.length === 0) return `Nhỏ ${target} theo chỉ dẫn bác sĩ (${days} ngày)`;
+    return `Nhỏ ${target}: ${parts.join(', ')} giọt (ngày ${timesPerDay} lần, ${days} ngày)`;
+  }
+
   if (parts.length === 0) return `Dùng theo chỉ dẫn bác sĩ (${days} ngày)`;
   return `Uống sau ăn: ${parts.join(', ')} ${unit} (${days} ngày)`;
 }
 
-function calcQty(m: string, n: string, a: string, e: string, days: number): number {
+function calcQty(
+  m: string,
+  n: string,
+  a: string,
+  e: string,
+  days: number,
+  unit?: string | null,
+  route?: string | null,
+  dosageForm?: string | null,
+): number {
+  if (isOphthalmicTopical(unit, route, dosageForm)) {
+    return 1;
+  }
   const daily = (Number(m) || 0) + (Number(n) || 0) + (Number(a) || 0) + (Number(e) || 0);
   return Math.max(1, Math.ceil(daily * Math.max(1, days)));
 }
@@ -196,11 +259,15 @@ export function PrescriptionPanel({
 
   function addMedicineToDraft(med: MedicineItem) {
     if (draftItems.some((d) => d.medicineId === med.id)) return;
-    const m = '1';
-    const n = '0';
-    const a = '1';
-    const e = '0';
-    const qty = calcQty(m, n, a, e, treatmentDays);
+    const topical = isOphthalmicTopical(med.unit, med.route, med.dosageForm);
+    const ointment = isOintment(med.unit, med.route, med.dosageForm);
+    const eyeSide: EyeSide = topical ? 'OU' : 'ORAL';
+    const m = ointment ? '0' : '1';
+    const n = topical && !ointment ? '1' : '0';
+    const a = ointment ? '0' : '1';
+    const e = topical ? '1' : '0';
+    const defaultDays = topical ? 7 : treatmentDays;
+    const qty = calcQty(m, n, a, e, defaultDays, med.unit, med.route, med.dosageForm);
     setDraftItems((prev) => [
       ...prev,
       {
@@ -208,14 +275,27 @@ export function PrescriptionPanel({
         medicineName: med.name,
         nationalDrugCode: med.nationalDrugCode,
         unit: med.unit,
+        route: med.route,
+        dosageForm: med.dosageForm,
+        eyeSide,
         unitPrice: Number(med.unitPrice),
         dosageMorning: m,
         dosageNoon: n,
         dosageAfternoon: a,
         dosageEvening: e,
-        days: treatmentDays,
+        days: defaultDays,
         quantity: qty,
-        usageInstruction: buildUsageText(m, n, a, e, med.unit, treatmentDays),
+        usageInstruction: buildUsageText(
+          m,
+          n,
+          a,
+          e,
+          med.unit,
+          defaultDays,
+          eyeSide,
+          med.route,
+          med.dosageForm,
+        ),
       },
     ]);
     setMedQuery('');
@@ -232,15 +312,21 @@ export function PrescriptionPanel({
           patch.dosageNoon !== undefined ||
           patch.dosageAfternoon !== undefined ||
           patch.dosageEvening !== undefined ||
-          patch.days !== undefined
+          patch.days !== undefined ||
+          patch.eyeSide !== undefined
         ) {
-          next.quantity = calcQty(
-            next.dosageMorning,
-            next.dosageNoon,
-            next.dosageAfternoon,
-            next.dosageEvening,
-            next.days,
-          );
+          if (patch.quantity === undefined && !isOphthalmicTopical(next.unit, next.route, next.dosageForm)) {
+            next.quantity = calcQty(
+              next.dosageMorning,
+              next.dosageNoon,
+              next.dosageAfternoon,
+              next.dosageEvening,
+              next.days,
+              next.unit,
+              next.route,
+              next.dosageForm,
+            );
+          }
           next.usageInstruction = buildUsageText(
             next.dosageMorning,
             next.dosageNoon,
@@ -248,6 +334,9 @@ export function PrescriptionPanel({
             next.dosageEvening,
             next.unit,
             next.days,
+            next.eyeSide,
+            next.route,
+            next.dosageForm,
           );
         }
         return next;
@@ -310,6 +399,7 @@ export function PrescriptionPanel({
           dosageNoon: i.dosageNoon,
           dosageAfternoon: i.dosageAfternoon,
           dosageEvening: i.dosageEvening,
+          eyeSide: i.eyeSide,
           usageInstruction: i.usageInstruction,
           days: Number(i.days),
         })),
@@ -388,6 +478,7 @@ export function PrescriptionPanel({
         medicineName: item.medicineName,
         nationalDrugCode: item.nationalDrugCode,
         unit: item.unit,
+        eyeSide: (item.eyeSide as EyeSide) || (isOphthalmicTopical(item.unit) ? 'OU' : 'ORAL'),
         unitPrice: 0,
         dosageMorning: item.dosageMorning || '1',
         dosageNoon: item.dosageNoon || '0',
@@ -526,14 +617,15 @@ export function PrescriptionPanel({
             <thead className="border-b border-slate-200 bg-slate-50 text-[11px] text-slate-600 uppercase">
               <tr>
                 <th className="px-3 py-2">Thuốc / Mã dược QG</th>
-                <th className="w-14 px-2 py-2 text-center">Sáng</th>
-                <th className="w-14 px-2 py-2 text-center">Trưa</th>
-                <th className="w-14 px-2 py-2 text-center">Chiều</th>
-                <th className="w-14 px-2 py-2 text-center">Tối</th>
-                <th className="w-16 px-2 py-2 text-center">Ngày</th>
-                <th className="w-20 px-2 py-2 text-center">Tổng SL</th>
+                <th className="w-28 px-2 py-2 text-center">Vị trí mắt</th>
+                <th className="w-12 px-1 py-2 text-center">Sáng</th>
+                <th className="w-12 px-1 py-2 text-center">Trưa</th>
+                <th className="w-12 px-1 py-2 text-center">Chiều</th>
+                <th className="w-12 px-1 py-2 text-center">Tối</th>
+                <th className="w-14 px-1 py-2 text-center">Ngày</th>
+                <th className="w-16 px-1 py-2 text-center">Tổng SL</th>
                 <th className="px-3 py-2">Cách dùng (gửi BYT)</th>
-                <th className="w-10 px-2 py-2" />
+                <th className="w-9 px-1 py-2" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -542,8 +634,23 @@ export function PrescriptionPanel({
                   <td className="px-3 py-2">
                     <div className="font-bold text-slate-900">{item.medicineName}</div>
                     <div className="font-mono text-[10px] text-teal-700">
-                      {item.nationalDrugCode}
+                      {item.nationalDrugCode} • {item.unit}
                     </div>
+                  </td>
+                  <td className="px-1 py-2">
+                    <select
+                      value={item.eyeSide}
+                      onChange={(e) =>
+                        updateDraftItem(idx, { eyeSide: e.target.value as EyeSide })
+                      }
+                      className="w-full rounded border border-cyan-300 bg-[#F7FBFD] px-1.5 py-1 text-[11px] font-semibold text-[#164E63]"
+                    >
+                      <option value="OU">2 mắt (OU)</option>
+                      <option value="OD">MP (OD)</option>
+                      <option value="OS">MT (OS)</option>
+                      <option value="ORAL">Uống</option>
+                      <option value="OTHER">Khác</option>
+                    </select>
                   </td>
                   {(['dosageMorning', 'dosageNoon', 'dosageAfternoon', 'dosageEvening'] as const).map(
                     (field) => (
@@ -602,19 +709,37 @@ export function PrescriptionPanel({
       )}
 
       {/* Advice & Follow-up */}
-      <div className="grid gap-3 md:grid-cols-3">
-        <input
-          value={advice}
-          onChange={(e) => setAdvice(e.target.value)}
-          placeholder="Lời dặn bác sĩ (VD: Uống nhiều nước, kiêng đồ lạnh...)"
-          className="rounded-lg border border-slate-300 px-3 py-2 text-xs md:col-span-2"
-        />
-        <input
-          type="date"
-          value={followUpDate}
-          onChange={(e) => setFollowUpDate(e.target.value)}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
-        />
+      <div className="space-y-2">
+        <div className="grid gap-3 md:grid-cols-3">
+          <input
+            value={advice}
+            onChange={(e) => setAdvice(e.target.value)}
+            placeholder="Lời dặn bác sĩ mắt (VD: Nhỏ cách nhau 5–10 phút giữa các lọ, không dụi mắt...)"
+            className="rounded-lg border border-slate-300 px-3 py-2 text-xs md:col-span-2"
+          />
+          <input
+            type="date"
+            value={followUpDate}
+            onChange={(e) => setFollowUpDate(e.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+          />
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {EYE_RX_ADVICE_CHIPS.map((chip) => (
+            <button
+              key={chip}
+              type="button"
+              onClick={() =>
+                setAdvice((prev) =>
+                  prev.includes(chip) ? prev : prev.trim() ? `${prev.trim()}; ${chip}` : chip,
+                )
+              }
+              className="rounded-full border border-[#CBE4EC] bg-[#F4FAFC] px-2.5 py-0.5 text-[10px] font-medium text-[#164E63] hover:bg-[#ECFEFF]"
+            >
+              + {chip}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Pre-Validation Checklist */}

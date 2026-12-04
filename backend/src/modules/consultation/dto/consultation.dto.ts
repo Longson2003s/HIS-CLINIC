@@ -7,10 +7,12 @@ import {
   IsDateString,
   IsInt,
   IsNotEmpty,
+  IsNumber,
   IsObject,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -29,6 +31,79 @@ export class Icd10SelectionDto {
   @ApiProperty({ example: true })
   @IsBoolean()
   is_primary!: boolean;
+}
+
+export class EyeExamInputDto {
+  @ApiPropertyOptional({
+    description: 'Kính cũ: { od: { vaUncorrected, vaPinhole, sph, cyl, axis, vaCorrected, add }, os: {...}, pdFar, pdNear }',
+  })
+  @IsOptional()
+  @IsObject()
+  oldGlass?: Record<string, unknown> | null;
+
+  @ApiPropertyOptional({ description: 'Khúc xạ hiện tại (OP002_BYT)' })
+  @IsOptional()
+  @IsObject()
+  currentRefraction?: Record<string, unknown> | null;
+
+  @ApiPropertyOptional({ description: 'Khúc xạ sau liệt điều tiết (OP002_BYT)' })
+  @IsOptional()
+  @IsObject()
+  cycloplegicRefraction?: Record<string, unknown> | null;
+
+  @ApiPropertyOptional({ example: '' })
+  @IsOptional()
+  @IsString()
+  skiascopyOd?: string | null;
+
+  @ApiPropertyOptional({ example: '' })
+  @IsOptional()
+  @IsString()
+  skiascopyOs?: string | null;
+
+  @ApiPropertyOptional({ description: 'Kính đề nghị - nhìn xa (OP002_BYT)' })
+  @IsOptional()
+  @IsObject()
+  recommendedGlass?: Record<string, unknown> | null;
+
+  @ApiPropertyOptional({ example: 15.5, description: 'Nhãn áp Mắt Phải (mmHg)' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(80)
+  iopOd?: number | null;
+
+  @ApiPropertyOptional({ example: 16.0, description: 'Nhãn áp Mắt Trái (mmHg)' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(80)
+  iopOs?: number | null;
+
+  @ApiPropertyOptional({ example: 'NCT', description: 'Phương pháp đo nhãn áp (NCT / GOLDMANN / ICARE / SCHIOTZ)' })
+  @IsOptional()
+  @IsString()
+  iopMethod?: string | null;
+
+  @ApiPropertyOptional({ description: 'Khám sinh hiển vi (Slit-Lamp) & Đáy mắt tách MP/MT' })
+  @IsOptional()
+  @IsObject()
+  slitLamp?: Record<string, unknown> | null;
+
+  @ApiPropertyOptional({ example: '2 Mắt: Cận thị - Loạn thị' })
+  @IsOptional()
+  @IsString()
+  conclusion?: string | null;
+
+  @ApiPropertyOptional({ example: 'Thay kính mới đúng độ. Tập thích nghi kính mới thời gian đầu.' })
+  @IsOptional()
+  @IsString()
+  refractionAdvice?: string | null;
+
+  @ApiPropertyOptional({ example: 'Tiền sử đeo kính cận 5 năm, chưa phẫu thuật mắt' })
+  @IsOptional()
+  @IsString()
+  ocularHistory?: string | null;
 }
 
 export class SaveClinicalDto {
@@ -70,6 +145,12 @@ export class SaveClinicalDto {
   @IsOptional()
   @IsDateString()
   followUpDate?: string | null;
+
+  @ApiPropertyOptional({ type: EyeExamInputDto, description: 'Phiếu Khám Mắt & Đo Thị Lực / Khúc Xạ chuẩn OP002_BYT' })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => EyeExamInputDto)
+  eyeExam?: EyeExamInputDto;
 }
 
 export class ServiceOrderItemInputDto {

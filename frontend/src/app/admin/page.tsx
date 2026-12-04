@@ -10,6 +10,7 @@ import {
   Download,
   FileCode2,
   FileSpreadsheet,
+  Glasses,
   Link2,
   Pencil,
   Pill,
@@ -27,6 +28,7 @@ import { AppShell } from '@/components/layout';
 import { ClinicalNotice } from '@/components/ui';
 import { XlsxImportReportBanner } from '@/components/admin/XlsxImportReportBanner';
 import { NationalRxSyncTab } from '@/components/admin/NationalRxSyncTab';
+import { OpticalMasterDataTab } from '@/components/admin/OpticalMasterDataTab';
 import {
   EditMedicineModal,
   EditServiceModal,
@@ -63,6 +65,7 @@ type AdminTab =
   | 'clinic'
   | 'users'
   | 'doctors'
+  | 'optical'
   | 'services'
   | 'standard-technicals'
   | 'medicines'
@@ -708,6 +711,7 @@ export default function AdminCatalogsPage() {
     { id: 'clinic', label: 'Cấu hình CSKCB', icon: Building2 },
     { id: 'users', label: 'Tài khoản RBAC', icon: Shield },
     { id: 'doctors', label: 'Bác sĩ & Phòng', icon: Stethoscope },
+    { id: 'optical', label: 'Kính thuốc & Giá hãng', icon: Glasses },
     { id: 'services', label: 'Dịch vụ kỹ thuật', icon: TestTube2 },
     { id: 'standard-technicals', label: 'DMKT Chuẩn BYT', icon: BookOpenCheck },
     { id: 'medicines', label: 'Thuốc (Mã QG)', icon: Pill },
@@ -772,6 +776,9 @@ export default function AdminCatalogsPage() {
           );
         })}
       </div>
+
+      {/* TAB: OPTICAL MASTER DATA & BRAND PRICING */}
+      {activeTab === 'optical' && <OpticalMasterDataTab onNotify={notify} />}
 
       {/* TAB 1: CLINIC CONFIG & KHAI BÁO SYT */}
       {activeTab === 'clinic' && (

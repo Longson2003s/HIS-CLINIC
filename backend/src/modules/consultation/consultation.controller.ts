@@ -43,9 +43,16 @@ export class ConsultationController {
   }
 
   @Get('visits/:id')
-  @ApiOperation({ summary: 'Chi tiết phiếu khám, sinh hiệu, chỉ định & kết quả CLS' })
+  @ApiOperation({ summary: 'Chi tiết phiếu khám mắt, đo khúc xạ OP002_BYT, sinh hiệu, CLS & đơn kính' })
   getVisitDetail(@Param('id', ParseUUIDPipe) id: string) {
     return this.consultationService.getVisitDetail(id);
+  }
+
+  @Roles(UserRole.DOCTOR, UserRole.CASHIER, UserRole.ADMIN)
+  @Get('patients/:patientId/eye-history')
+  @ApiOperation({ summary: 'Tra cứu bệnh án mắt: lịch sử đo thị lực, khúc xạ, nhãn áp & đơn kính' })
+  getPatientEyeHistory(@Param('patientId', ParseUUIDPipe) patientId: string) {
+    return this.consultationService.getPatientEyeHistory(patientId);
   }
 
   @Roles(UserRole.DOCTOR, UserRole.ADMIN)

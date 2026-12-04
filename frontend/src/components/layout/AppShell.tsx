@@ -4,10 +4,11 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  Activity,
   CalendarDays,
   ClipboardList,
+  Eye,
   FlaskConical,
+  Glasses,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -31,7 +32,15 @@ import { UserRole } from '@/types/his.types';
 
 interface NavItem {
   href: string;
-  labelKey: 'reception' | 'doctor' | 'cls' | 'cashier' | 'pharmacy' | 'reports' | 'admin';
+  labelKey:
+    | 'reception'
+    | 'doctor'
+    | 'cls'
+    | 'cashier'
+    | 'optical'
+    | 'pharmacy'
+    | 'reports'
+    | 'admin';
   group: 'clinical' | 'finance' | 'admin';
   roles: UserRole[];
   icon: React.ComponentType<{ className?: string }>;
@@ -65,6 +74,13 @@ const NAV_ITEMS: NavItem[] = [
     group: 'finance',
     roles: ['CASHIER', 'ADMIN'],
     icon: Receipt,
+  },
+  {
+    href: '/optical',
+    labelKey: 'optical',
+    group: 'finance',
+    roles: ['CASHIER', 'DOCTOR', 'ADMIN'],
+    icon: Glasses,
   },
   {
     href: '/pharmacy',
@@ -151,7 +167,7 @@ export function AppShell({ title, allowedRoles, children }: AppShellProps) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#F3FAFC] text-sm text-[#164E63]">
         <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#0E7490] text-white shadow-sm">
-          <Activity className="h-5 w-5 animate-pulse" aria-hidden="true" />
+          <Eye className="h-5 w-5 animate-pulse" aria-hidden="true" />
         </div>
         <div className="font-medium">{t.nav.verifyingSession}</div>
       </div>
@@ -168,7 +184,7 @@ export function AppShell({ title, allowedRoles, children }: AppShellProps) {
       <div className="flex h-16 shrink-0 items-center justify-between border-b border-[#DCEBF0] px-4">
         <Link href="/" className="flex items-center gap-2.5 rounded-lg focus-visible:outline-none">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0E7490] text-white shadow-xs ring-1 ring-cyan-900/10">
-            <Activity className="h-5 w-5" aria-hidden="true" />
+            <Eye className="h-5 w-5" aria-hidden="true" />
           </div>
           <div className="leading-tight">
             <div className="text-sm font-bold tracking-tight text-[#164E63]">{t.brand.title}</div>

@@ -47,9 +47,32 @@ export default function ClsRoomPage() {
   const [onlyPaid, setOnlyPaid] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<ClsOrderRow | null>(null);
   const [resultSummary, setResultSummary] = useState('');
-  const [metricsText, setMetricsText] = useState('WBC: 8.2 G/L\nHGB: 140 g/L\nPLT: 250 G/L');
+  const [metricsText, setMetricsText] = useState('');
   const [isAbnormal, setIsAbnormal] = useState(false);
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const EYE_CLS_TEMPLATES = [
+    {
+      label: 'OCT Võng mạc',
+      summary: 'Cấu trúc các lớp võng mạc hoàng điểm bình thường, hố trung tâm lõm rõ, không phù hoàng điểm. Lớp sợi thần kinh RNFL trong giới hạn bình thường.',
+      metrics: 'CMT MP: 248 µm\nCMT MT: 251 µm\nRNFL MP: 98 µm\nRNFL MT: 96 µm',
+    },
+    {
+      label: 'Chụp đáy mắt',
+      summary: 'Gai thị hồng, bờ rõ, tỷ lệ C/D 0.3 hai mắt. Mạch máu võng mạc không xuất huyết, không xuất tiết. Hoàng điểm có ánh trung tâm.',
+      metrics: 'C/D Ratio MP: 0.3\nC/D Ratio MT: 0.3\nHoàng điểm: Bình thường',
+    },
+    {
+      label: 'Siêu âm A/B & IOL',
+      summary: 'Dịch kính trong, võng mạc áp đều hai mắt, không khối choán chỗ nội nhãn.',
+      metrics: 'Trục nhãn cầu (AL) MP: 23.45 mm\nTrục nhãn cầu (AL) MT: 23.52 mm\nCông suất IOL gợi ý MP: +21.0 D\nCông suất IOL gợi ý MT: +20.5 D',
+    },
+    {
+      label: 'Thị trường (VF)',
+      summary: 'Thị trường 24-2 trong giới hạn bình thường, không ám điểm bệnh lý Glôcôm.',
+      metrics: 'MD MP: -0.85 dB\nMD MT: -0.92 dB\nPSD MP: 1.45 dB\nPSD MT: 1.52 dB',
+    },
+  ];
 
   const notify = (type: 'ok' | 'err', text: string) => {
     setNotice({ type, text });
@@ -291,6 +314,22 @@ export default function ClsRoomPage() {
                     {selectedOrder.orderCode}
                   </span>
                 </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {EYE_CLS_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.label}
+                    type="button"
+                    onClick={() => {
+                      setResultSummary(tpl.summary);
+                      setMetricsText(tpl.metrics);
+                    }}
+                    className="rounded-full border border-[#CBE4EC] bg-[#F4FAFC] px-2.5 py-1 text-[11px] font-semibold text-[#164E63] hover:bg-[#ECFEFF]"
+                  >
+                    Mẫu: {tpl.label}
+                  </button>
+                ))}
               </div>
 
               <div>

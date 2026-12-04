@@ -73,52 +73,62 @@ export class ReportsService {
   async getOverview(from?: string, to?: string) {
     const range = this.resolveDateRange(from, to);
 
-    const [visitGroups, paidInvoices, voidStats, rxSyncGroups, serviceOrders] = await Promise.all([
-      this.prisma.visit.groupBy({
-        by: ['status'],
-        where: {
-          queueDate: {
-            gte: new Date(`${range.fromStr}T00:00:00.000Z`),
-            lte: new Date(`${range.toStr}T23:59:59.999Z`),
+    const [visitGroups, paidInvoices, voidStats, rxSyncGroups, serviceOrders, opticalRxList] =
+      await Promise.all([
+        this.prisma.visit.groupBy({
+          by: ['status'],
+          where: {
+            queueDate: {
+              gte: new Date(`${range.fromStr}T00:00:00.000Z`),
+              lte: new Date(`${range.toStr}T23:59:59.999Z`),
+            },
           },
-        },
-        _count: { _all: true },
-      }),
-      this.prisma.invoice.findMany({
-        where: {
-          status: InvoiceStatus.PAID,
-          paidAt: { gte: range.fromDate, lt: range.toDateExclusive },
-        },
-        select: {
-          invoiceType: true,
-          paymentMethod: true,
-          isRetailPharmacy: true,
-          totalAmount: true,
-          discountAmount: true,
-        },
-      }),
-      this.prisma.invoice.groupBy({
-        by: ['status'],
-        where: {
-          status: { in: [InvoiceStatus.VOID_PENDING_APPROVAL, InvoiceStatus.VOIDED] },
-          createdAt: { gte: range.fromDate, lt: range.toDateExclusive },
-        },
-        _count: { _all: true },
-      }),
-      this.prisma.prescription.groupBy({
-        by: ['syncStatus'],
-        where: { createdAt: { gte: range.fromDate, lt: range.toDateExclusive } },
-        _count: { _all: true },
-      }),
-      this.prisma.serviceOrder.findMany({
-        where: { createdAt: { gte: range.fromDate, lt: range.toDateExclusive } },
-        select: {
-          status: true,
-          isPaid: true,
-          totalPrice: true,
-        },
-      }),
-    ]);
+          _count: { _all: true },
+        }),
+        this.prisma.invoice.findMany({
+          where: {
+            status: InvoiceStatus.PAID,
+            paidAt: { gte: range.fromDate, lt: range.toDateExclusive },
+          },
+          select: {
+            invoiceType: true,
+            paymentMethod: true,
+            isRetailPharmacy: true,
+            isRetailOptical: true,
+            totalAmount: true,
+            discountAmount: true,
+          },
+        }),
+        this.prisma.invoice.groupBy({
+          by: ['status'],
+          where: {
+            status: { in: [InvoiceStatus.VOID_PENDING_APPROVAL, InvoiceStatus.VOIDED] },
+            createdAt: { gte: range.fromDate, lt: range.toDateExclusive },
+          },
+          _count: { _all: true },
+        }),
+        this.prisma.prescription.groupBy({
+          by: ['syncStatus'],
+          where: { createdAt: { gte: range.fromDate, lt: range.toDateExclusive } },
+          _count: { _all: true },
+        }),
+        this.prisma.serviceOrder.findMany({
+          where: { createdAt: { gte: range.fromDate, lt: range.toDateExclusive } },
+          select: {
+            status: true,
+            isPaid: true,
+            totalPrice: true,
+          },
+        }),
+        this.prisma.opticalPrescription.findMany({
+          where: { createdAt: { gte: range.fromDate, lt: range.toDateExclusive } },
+          select: {
+            status: true,
+            isPaid: true,
+            totalAmount: true,
+          },
+        }),
+      ]);
 
     const visitsByStatus: Record<string, number> = {};
     let totalVisits = 0;
@@ -141,9 +151,11 @@ export class ReportsService {
       EXAMINATION: 0,
       CLS: 0,
       MEDICINE: 0,
+      OPTICAL: 0,
       COMBINED: 0,
     };
 
+    let opticalRetailRevenue = 0;
     for (const inv of paidInvoices) {
       const amount = Number(inv.totalAmount);
       totalRevenue += amount;
@@ -151,6 +163,7 @@ export class ReportsService {
       revenueByMethod[inv.paymentMethod] = (revenueByMethod[inv.paymentMethod] || 0) + amount;
       revenueByType[inv.invoiceType] = (revenueByType[inv.invoiceType] || 0) + amount;
       if (inv.isRetailPharmacy) pharmacyRetailRevenue += amount;
+      else if (inv.isRetailOptical) opticalRetailRevenue += amount;
       else clinicRevenue += amount;
     }
 
@@ -204,6 +217,8 @@ export class ReportsService {
         totalDiscount,
         clinicRevenue,
         pharmacyRetailRevenue,
+        opticalRetailRevenue,
+        opticalTotalRevenue: revenueByType.OPTICAL || 0,
         paidInvoiceCount: paidInvoices.length,
         voidPendingCount:
           voidStats.find((s) => s.status === InvoiceStatus.VOID_PENDING_APPROVAL)?._count._all || 0,
@@ -211,6 +226,13 @@ export class ReportsService {
           voidStats.find((s) => s.status === InvoiceStatus.VOIDED)?._count._all || 0,
         byPaymentMethod: revenueByMethod,
         byInvoiceType: revenueByType,
+      },
+      optical: {
+        totalPrescriptions: opticalRxList.length,
+        paidCount: opticalRxList.filter((o) => o.isPaid).length,
+        deliveredCount: opticalRxList.filter((o) => o.status === 'DELIVERED').length,
+        totalOrderedAmount: opticalRxList.reduce((s, o) => s + Number(o.totalAmount), 0),
+        totalOpticalRevenue: revenueByType.OPTICAL || 0,
       },
       serviceOrders: {
         total: serviceOrders.length,

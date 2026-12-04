@@ -46,7 +46,15 @@ export class PrescriptionItemInputDto {
   @IsString()
   dosageEvening?: string;
 
-  @ApiProperty({ example: 'Uống sau ăn: Sáng 1 viên, Chiều 1 viên' })
+  @ApiPropertyOptional({
+    example: 'OU',
+    description: 'Vị trí nhãn khoa: OD (Mắt phải), OS (Mắt trái), OU (2 mắt), ORAL, OTHER',
+  })
+  @IsOptional()
+  @IsString()
+  eyeSide?: string;
+
+  @ApiProperty({ example: 'Nhỏ 2 mắt (MP & MT): 1 giọt/lần, 4 lần/ngày (7 ngày)' })
   @IsString()
   @IsNotEmpty({ message: 'Cách dùng thuốc là bắt buộc theo chuẩn đơn thuốc quốc gia' })
   usageInstruction!: string;

@@ -1,0 +1,482 @@
+'use client';
+
+import { useState } from 'react';
+import { Check, Printer, X } from 'lucide-react';
+import {
+  EyeExamRecord,
+  EyeRefractionBlock,
+  Icd10Entry,
+  OpticalPrescriptionItem,
+  RECOMMENDED_LENS_OPTIONS,
+  RENEWAL_TARGET_OPTIONS,
+} from '@/types/his.types';
+
+export interface OphthalmologyPrintData {
+  mode: 'refraction' | 'prescription';
+  formCode?: string;
+  clinic?: {
+    maCskcb?: string;
+    clinicName?: string;
+    address?: string;
+    phone?: string | null;
+    secondaryPhone?: string | null;
+    website?: string | null;
+    workingHours?: string | null;
+  } | null;
+  patient: {
+    patientCode: string;
+    fullName: string;
+    dob: string;
+    gender: string;
+    ageYears?: number;
+    weightKg?: number | string | null;
+    ethnicity?: string | null;
+    occupation?: string | null;
+    healthInsuranceNo?: string | null;
+    address?: string | null;
+  };
+  diagnosisText?: string;
+  icd10Codes?: Icd10Entry[] | null;
+  doctorName?: string;
+  createdAt?: string;
+  eyeExam?: EyeExamRecord | null;
+  opticalPrescription?: OpticalPrescriptionItem | null;
+}
+
+function formatDateVi(raw?: string): string {
+  const d = raw ? new Date(raw) : new Date();
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `Ngày ${dd} tháng ${mm} năm ${yyyy}`;
+}
+
+function formatDobVi(dob: string): string {
+  if (!dob) return '';
+  const iso = dob.slice(0, 10);
+  const parts = iso.split('-');
+  if (parts.length !== 3) return iso;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+function formatPdPair(block?: EyeRefractionBlock | null): string {
+  const far = block?.pdFar?.trim();
+  const near = block?.pdNear?.trim();
+  if (!far && !near) return '/ mm';
+  return `${far || ''}/${near || ''} mm`;
+}
+
+function PrintRefractionTable({
+  title,
+  block,
+  includeAdd = true,
+}: {
+  title: string;
+  block?: EyeRefractionBlock | null;
+  includeAdd?: boolean;
+}) {
+  const od = block?.od;
+  const os = block?.os;
+  return (
+    <div className="mb-2.5">
+      <div className="mb-0.5 text-[12px] font-semibold text-black">{title}</div>
+      <table className="w-full border-collapse border border-black text-[11px] text-black">
+        <thead>
+          <tr>
+            <th className="w-10 border border-black px-1.5 py-1 text-left font-normal" />
+            <th className="w-24 border border-black px-1.5 py-1 text-left font-normal">Không Kính</th>
+            <th className="w-16 border border-black px-1.5 py-1 text-left font-normal">Cầu</th>
+            <th className="w-16 border border-black px-1.5 py-1 text-left font-normal">Trụ</th>
+            <th className="w-16 border border-black px-1.5 py-1 text-left font-normal">Trục</th>
+            <th className="w-20 border border-black px-1.5 py-1 text-left font-normal">Có Kính</th>
+            {includeAdd && (
+              <th className="w-20 border border-black px-1.5 py-1 text-left font-normal">ADD</th>
+            )}
+            <th className="w-28 border border-black px-1.5 py-1 text-left font-normal">KCĐT</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td className="border border-black px-1.5 py-1 font-bold">MP</td>
+            <td className="border border-black px-1.5 py-1 font-bold">{od?.vaUncorrected || ''}</td>
+            <td className="border border-black px-1.5 py-1 font-bold">{od?.sph || ''}</td>
+            <td className="border border-black px-1.5 py-1 font-bold">{od?.cyl || ''}</td>
+            <td className="border border-black px-1.5 py-1 font-bold">{od?.axis || ''}</td>
+            <td className="border border-black px-1.5 py-1 font-bold">{od?.vaCorrected || ''}</td>
+            {includeAdd && (
+              <td className="border border-black px-1.5 py-1 font-bold">{od?.add || ''}</td>
+            )}
+            <td rowSpan={2} className="border border-black px-1.5 py-1 text-center font-bold">
+              {formatPdPair(block)}
+            </td>
+          </tr>
+          <tr>
+            <td className="border border-black px-1.5 py-1 font-bold">MT</td>
+            <td className="border border-black px-1.5 py-1 font-bold">{os?.vaUncorrected || ''}</td>
+            <td className="border border-black px-1.5 py-1 font-bold">{os?.sph || ''}</td>
+            <td className="border border-black px-1.5 py-1 font-bold">{os?.cyl || ''}</td>
+            <td className="border border-black px-1.5 py-1 font-bold">{os?.axis || ''}</td>
+            <td className="border border-black px-1.5 py-1 font-bold">{os?.vaCorrected || ''}</td>
+            {includeAdd && (
+              <td className="border border-black px-1.5 py-1 font-bold">{os?.add || ''}</td>
+            )}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function OphthalmologyPrintModal({
+  data,
+  onClose,
+}: {
+  data: OphthalmologyPrintData;
+  onClose: () => void;
+}) {
+  const [printMode, setPrintMode] = useState<'refraction' | 'prescription'>(data.mode);
+  const rx = data.opticalPrescription;
+  const ex = data.eyeExam;
+
+  const formCode = rx?.code || ex?.formCode || data.formCode || 'OP002';
+  const qrData = encodeURIComponent(`OP002_BYT|${data.patient.patientCode}|${formCode}`);
+  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=96x96&data=${qrData}`;
+
+  const diagnosisDisplay =
+    data.diagnosisText ||
+    (data.icd10Codes || []).map((c) => `${c.code} - ${c.name}`).join('; ') ||
+    ex?.conclusion ||
+    '';
+
+  const adviceText =
+    (printMode === 'prescription' ? rx?.advice : undefined) || ex?.refractionAdvice || '';
+  const adviceLines = adviceText
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const age =
+    data.patient.ageYears ??
+    Math.max(0, new Date().getFullYear() - new Date(data.patient.dob).getFullYear());
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+      <div className="his-print-paper max-h-[94vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white p-6 text-black shadow-2xl">
+        {/* Toolbar (hidden on print) */}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 print:hidden">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-bold text-[#164E63]">
+              Mẫu in Chuẩn OP002_BYT
+            </span>
+            {rx && (
+              <div className="flex rounded-lg border border-[#CBE4EC] bg-[#F4FAFC] p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setPrintMode('refraction')}
+                  className={`rounded-md px-2.5 py-1 font-semibold ${
+                    printMode === 'refraction'
+                      ? 'bg-[#0E7490] text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Phiếu Đo Khúc Xạ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrintMode('prescription')}
+                  className={`rounded-md px-2.5 py-1 font-semibold ${
+                    printMode === 'prescription'
+                      ? 'bg-[#0E7490] text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Đo Khúc Xạ + Đơn Kính
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="flex items-center gap-1.5 rounded-lg bg-[#0E7490] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#155E75]"
+            >
+              <Printer className="h-3.5 w-3.5" /> In phiếu (A4)
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-slate-300 p-1.5 text-slate-600 hover:bg-slate-100"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Printable Document Body (Matches OP002_BYT PDFs) */}
+        <div className="font-serif text-[12px] leading-snug text-black">
+          {/* Header Row */}
+          <div className="mb-3 flex items-start justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border-2 border-emerald-700 bg-emerald-50 text-center text-[10px] font-bold text-emerald-800">
+                EYE
+                <br />
+                HIS
+              </div>
+              <div className="text-[11px] leading-tight">
+                <div className="text-[12px] font-bold uppercase">
+                  {data.clinic?.clinicName || 'PHÒNG KHÁM CHUYÊN KHOA MẮT CLINICEYES'}
+                </div>
+                <div>{data.clinic?.address || '355 - 365 Ngô Gia Tự, TP. Hồ Chí Minh'}</div>
+                <div>
+                  Tel: {data.clinic?.phone || '028 3830 0999'}
+                  {data.clinic?.secondaryPhone ? ` • Hotline: ${data.clinic.secondaryPhone}` : ''}
+                </div>
+                {data.clinic?.website && <div>Website: {data.clinic.website}</div>}
+                {data.clinic?.workingHours && (
+                  <div className="italic">*Giờ khám bệnh: {data.clinic.workingHours}</div>
+                )}
+              </div>
+            </div>
+
+            <div className="shrink-0 text-center text-[10px]">
+              <div className="font-semibold italic">OP002_BYT</div>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={qrUrl}
+                alt={formCode}
+                className="mx-auto my-0.5 h-14 w-14 border border-slate-300"
+              />
+              <div className="font-mono font-bold">{data.patient.patientCode}</div>
+              <div>Mã phiếu: {formCode}</div>
+            </div>
+          </div>
+
+          {/* Document Title */}
+          <h1 className="mb-3 text-center text-[17px] font-bold tracking-wide uppercase">
+            PHIẾU KẾT QUẢ ĐO THỊ LỰC/ĐO KHÚC XẠ MÁY
+          </h1>
+
+          {/* Administrative Info */}
+          <div className="mb-3 space-y-1 text-[12px]">
+            <div className="flex flex-wrap gap-x-6">
+              <div>
+                <span className="font-bold">Họ tên BN:</span>{' '}
+                <span className="text-[13px] font-bold uppercase">
+                  {data.patient.fullName} ({data.patient.patientCode})
+                </span>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <span className="font-bold">Ngày sinh:</span> {formatDobVi(data.patient.dob)} -{' '}
+                {age} tuổi
+              </div>
+              <div>
+                <span className="font-bold">Cân nặng:</span>{' '}
+                {data.patient.weightKg ? `${data.patient.weightKg} kg` : ''}
+              </div>
+              <div>
+                <span className="font-bold">Giới tính:</span>{' '}
+                {data.patient.gender === 'MALE'
+                  ? 'Nam'
+                  : data.patient.gender === 'FEMALE'
+                    ? 'Nữ'
+                    : 'Khác'}
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <span className="font-bold">Dân tộc:</span> {data.patient.ethnicity || 'Kinh'}
+              </div>
+              <div className="col-span-2">
+                <span className="font-bold">Nghề nghiệp:</span> {data.patient.occupation || ''}
+              </div>
+            </div>
+            {data.patient.healthInsuranceNo && (
+              <div>
+                <span className="font-bold">Số BHYT:</span> {data.patient.healthInsuranceNo}
+              </div>
+            )}
+            <div>
+              <span className="font-bold">Địa chỉ:</span> {data.patient.address || ''}
+            </div>
+            <div>
+              <span className="font-bold">Chẩn đoán:</span> {diagnosisDisplay}
+            </div>
+          </div>
+
+          {/* 3 Main Measurement Tables */}
+          <PrintRefractionTable title="Kính Cũ:" block={ex?.oldGlass} includeAdd />
+          <PrintRefractionTable title="Khúc Xạ Hiện Tại:" block={ex?.currentRefraction} includeAdd />
+          <PrintRefractionTable
+            title="Khúc Xạ Sau Liệt Điều Tiết:"
+            block={ex?.cycloplegicRefraction}
+            includeAdd
+          />
+
+          {/* Skiascopy */}
+          <div className="mb-3">
+            <div className="mb-1 text-[12px] font-semibold">Skiascopy:</div>
+            <div className="grid grid-cols-2 gap-6 pl-4">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold">MP</span>
+                <div className="min-h-[24px] flex-1 border border-black px-2 py-0.5 font-bold">
+                  {ex?.skiascopyOd || ''}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="font-semibold">MT</span>
+                <div className="min-h-[24px] flex-1 border border-black px-2 py-0.5 font-bold">
+                  {ex?.skiascopyOs || ''}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Conditional Bottom Section: Kính Đề Nghị (Mode 1) OR ĐƠN KÍNH (Mode 2) */}
+          {printMode === 'refraction' || !rx ? (
+            <PrintRefractionTable
+              title="Kính Đề Nghị:"
+              block={ex?.recommendedGlass}
+              includeAdd={false}
+            />
+          ) : (
+            <div className="mb-3">
+              <h2 className="mb-2 text-center text-[15px] font-bold uppercase">ĐƠN KÍNH</h2>
+
+              <div className="mb-2.5 grid grid-cols-12 items-start gap-4">
+                {/* Left: OD / OS / KCĐT table */}
+                <div className="col-span-8">
+                  <table className="w-full border-collapse border border-black text-[11px]">
+                    <thead>
+                      <tr>
+                        <th className="w-10 border border-black px-1.5 py-1 text-left font-normal" />
+                        <th className="border border-black px-1.5 py-1 text-left font-normal">Cầu</th>
+                        <th className="border border-black px-1.5 py-1 text-left font-normal">Trụ</th>
+                        <th className="border border-black px-1.5 py-1 text-left font-normal">Trục</th>
+                        <th className="border border-black px-1.5 py-1 text-left font-normal">ADD</th>
+                        <th className="w-24 border border-black px-1.5 py-1 text-left font-normal">KCĐT</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td className="border border-black px-1.5 py-1 font-bold">MP</td>
+                        <td className="border border-black px-1.5 py-1 font-bold">{rx.odSph || ''}</td>
+                        <td className="border border-black px-1.5 py-1 font-bold">{rx.odCyl || ''}</td>
+                        <td className="border border-black px-1.5 py-1 font-bold">
+                          {rx.odAxis != null ? rx.odAxis : ''}
+                        </td>
+                        <td className="border border-black px-1.5 py-1 font-bold">{rx.odAdd || ''}</td>
+                        <td rowSpan={2} className="border border-black px-1.5 py-1 text-center font-bold">
+                          {rx.pdFar || rx.pdNear ? `${rx.pdFar || ''}/${rx.pdNear || ''} mm` : '/ mm'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="border border-black px-1.5 py-1 font-bold">MT</td>
+                        <td className="border border-black px-1.5 py-1 font-bold">{rx.osSph || ''}</td>
+                        <td className="border border-black px-1.5 py-1 font-bold">{rx.osCyl || ''}</td>
+                        <td className="border border-black px-1.5 py-1 font-bold">
+                          {rx.osAxis != null ? rx.osAxis : ''}
+                        </td>
+                        <td className="border border-black px-1.5 py-1 font-bold">{rx.osAdd || ''}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Right: Đề nghị cấp mới / thay mới tròng kính */}
+                <div className="col-span-4 text-[11px]">
+                  <div className="mb-1.5 font-semibold">Đề nghị cấp mới / thay mới tròng kính:</div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {RENEWAL_TARGET_OPTIONS.map((opt) => {
+                      const checked = (rx.renewalTargets || []).includes(opt.code);
+                      return (
+                        <div key={opt.code} className="flex items-center gap-1.5">
+                          <span
+                            className={`inline-flex h-3.5 w-3.5 items-center justify-center rounded-[2px] border ${
+                              checked
+                                ? 'border-blue-600 bg-blue-600 text-white'
+                                : 'border-slate-500 bg-white'
+                            }`}
+                          >
+                            {checked && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+                          </span>
+                          <span>{opt.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* 10 Loại tròng đề nghị (4-column grid matching đo thị lực đơn kính.pdf) */}
+              <div className="text-[11px]">
+                <div className="mb-1 font-semibold">Loại tròng đề nghị:</div>
+                <div className="grid grid-cols-3 gap-x-3 gap-y-1">
+                  {RECOMMENDED_LENS_OPTIONS.map((opt) => {
+                    const checked = (rx.recommendedLensTypes || []).includes(opt.code);
+                    return (
+                      <div key={opt.code} className="flex items-center gap-1.5">
+                        <span
+                          className={`inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[2px] border ${
+                            checked
+                              ? 'border-blue-600 bg-blue-600 text-white'
+                              : 'border-slate-500 bg-white'
+                          }`}
+                        >
+                          {checked && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+                        </span>
+                        <span>{opt.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {(rx.lensProductName || rx.frameProductName) && (
+                <div className="mt-2 rounded border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-[11px]">
+                  {rx.lensProductName && (
+                    <div>
+                      <strong>Tròng chọn:</strong> {rx.lensProductName}
+                    </div>
+                  )}
+                  {rx.frameProductName && (
+                    <div>
+                      <strong>Gọng chọn:</strong> {rx.frameProductName}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Lời dặn */}
+          <div className="mb-4">
+            <div className="mb-1 text-[12px] underline italic">Lời dặn:</div>
+            {ex?.conclusion && printMode === 'refraction' && (
+              <div className="mb-1 text-[13px] font-bold italic">{ex.conclusion}</div>
+            )}
+            <div className="space-y-0.5 text-[11px] font-bold italic">
+              {adviceLines.length > 0 ? (
+                adviceLines.map((line, i) => <div key={i}>{line}</div>)
+              ) : (
+                <div className="font-normal text-slate-500">—</div>
+              )}
+            </div>
+          </div>
+
+          {/* Date & Signature */}
+          <div className="mt-6 flex justify-end">
+            <div className="w-60 text-center text-[12px]">
+              <div>{formatDateVi(rx?.createdAt || ex?.createdAt || data.createdAt)}</div>
+              <div className="mt-12 font-bold">
+                {data.doctorName || rx?.doctor?.fullName || 'Bác sĩ khám bệnh'}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

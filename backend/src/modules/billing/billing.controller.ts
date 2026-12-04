@@ -21,6 +21,7 @@ import { BillingService } from './billing.service';
 import {
   ApproveVoidInvoiceDto,
   CreateInvoiceDto,
+  CreateRetailOpticalSaleDto,
   CreateRetailSaleDto,
   RequestVoidInvoiceDto,
   VietQrWebhookDto,
@@ -72,6 +73,20 @@ export class BillingController {
     @Ip() ip: string,
   ) {
     return this.billingService.createRetailPharmacySale(dto, actor.id, ip);
+  }
+
+  @ApiBearerAuth()
+  @Roles(UserRole.CASHIER, UserRole.DOCTOR, UserRole.ADMIN)
+  @Post('optical/retail-sale')
+  @ApiOperation({
+    summary: '[QUẦY KÍNH] Bán lẻ Tròng kính / Gọng kính / Phụ kiện & tự động trừ tồn kho',
+  })
+  createRetailOpticalSale(
+    @Body() dto: CreateRetailOpticalSaleDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Ip() ip: string,
+  ) {
+    return this.billingService.createRetailOpticalSale(dto, actor.id, ip);
   }
 
   @ApiBearerAuth()

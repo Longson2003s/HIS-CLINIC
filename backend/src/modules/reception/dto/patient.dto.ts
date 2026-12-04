@@ -68,6 +68,18 @@ export class CreatePatientDto {
   @MaxLength(20)
   healthInsuranceNo?: string;
 
+  @ApiPropertyOptional({ example: 'Kinh' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  ethnicity?: string;
+
+  @ApiPropertyOptional({ example: 'Nhân viên văn phòng' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  occupation?: string;
+
   @ApiPropertyOptional({ example: '45 Lê Văn Sỹ, Quận 3, TP.HCM' })
   @IsOptional()
   @IsString()
@@ -125,6 +137,18 @@ export class UpdatePatientDto {
   @IsString()
   @MaxLength(20)
   healthInsuranceNo?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  ethnicity?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  occupation?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

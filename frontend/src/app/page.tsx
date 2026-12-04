@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import {
-  Activity,
   ArrowRight,
   ClipboardList,
+  Eye,
   FlaskConical,
+  Glasses,
   LayoutDashboard,
   Pill,
   Receipt,
@@ -49,6 +50,13 @@ export default function HomePage() {
       desc: t.home.modules.cashierDesc,
     },
     {
+      title: t.home.modules.opticalTitle,
+      role: t.home.modules.opticalRole,
+      href: '/optical',
+      icon: Glasses,
+      desc: t.home.modules.opticalDesc,
+    },
+    {
       title: t.home.modules.pharmacyTitle,
       role: t.home.modules.pharmacyRole,
       href: '/pharmacy',
@@ -78,7 +86,7 @@ export default function HomePage() {
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0E7490] text-white shadow-xs">
-              <Activity className="h-5 w-5" aria-hidden="true" />
+              <Eye className="h-5 w-5" aria-hidden="true" />
             </div>
             <div className="leading-tight">
               <div className="text-sm font-bold text-[#164E63]">{t.brand.fullTitle}</div>

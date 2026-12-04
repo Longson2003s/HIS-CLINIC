@@ -151,6 +151,7 @@ export class PrescriptionsService {
         dosageNoon: item.dosageNoon?.trim() || null,
         dosageAfternoon: item.dosageAfternoon?.trim() || null,
         dosageEvening: item.dosageEvening?.trim() || null,
+        eyeSide: item.eyeSide?.trim().toUpperCase() || null,
         usageInstruction: item.usageInstruction.trim(),
         days: item.days ?? null,
       };

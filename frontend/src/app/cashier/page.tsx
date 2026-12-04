@@ -74,11 +74,26 @@ interface InvoiceRow {
   createdAt: string;
 }
 
+interface PendingOpticalOrder {
+  id: string;
+  code: string;
+  lensProductName?: string | null;
+  lensQuantity: number;
+  lensUnitPrice: number | string;
+  frameProductName?: string | null;
+  frameUnitPrice: number | string;
+  assemblyFee: number | string;
+  totalAmount: number | string;
+  patient: { patientCode: string; fullName: string; phone: string };
+  visit: { id: string; visitCode: string };
+}
+
 interface PendingResponse {
   date: string;
   examinationOrders: PendingOrder[];
   clsOrders: PendingOrder[];
   unpaidPrescriptions: PendingPrescription[];
+  unpaidOpticalPrescriptions?: PendingOpticalOrder[];
   pendingVietQrInvoices: InvoiceRow[];
 }
 
@@ -110,11 +125,12 @@ interface CollectModalTarget {
   invoiceType: InvoiceType;
   serviceOrderIds?: string[];
   prescriptionIds?: string[];
+  opticalPrescriptionIds?: string[];
   subtotal: number;
   itemsPreview: { label: string; amount: number }[];
 }
 
-type CashierTab = 'exam' | 'cls' | 'medicine' | 'vietqr' | 'invoices';
+type CashierTab = 'exam' | 'cls' | 'optical' | 'medicine' | 'vietqr' | 'invoices';
 type HistoryPeriod = 'day' | 'month' | 'year' | 'all';
 
 const PAYMENT_LABEL: Record<PaymentMethod, string> = {
@@ -128,6 +144,7 @@ const INVOICE_TYPE_LABEL: Record<InvoiceType, string> = {
   EXAMINATION: 'Công khám',
   CLS: 'Cận lâm sàng',
   MEDICINE: 'Tiền thuốc',
+  OPTICAL: 'Kính thuốc',
   COMBINED: 'Thu gộp',
 };
 
@@ -260,6 +277,45 @@ export default function CashierPage() {
     setCollectNotes('');
   }
 
+  function openCollectOpticalModal(opt: PendingOpticalOrder) {
+    const subtotal = Number(opt.totalAmount);
+    const itemsPreview: { label: string; amount: number }[] = [];
+    if (opt.lensProductName && Number(opt.lensUnitPrice) > 0) {
+      itemsPreview.push({
+        label: `Tròng: ${opt.lensProductName} × ${opt.lensQuantity || 1}`,
+        amount: Number(opt.lensUnitPrice) * (opt.lensQuantity || 1),
+      });
+    }
+    if (opt.frameProductName && Number(opt.frameUnitPrice) > 0) {
+      itemsPreview.push({
+        label: `Gọng: ${opt.frameProductName}`,
+        amount: Number(opt.frameUnitPrice),
+      });
+    }
+    if (Number(opt.assemblyFee) > 0) {
+      itemsPreview.push({
+        label: 'Công mài lắp gia công kính',
+        amount: Number(opt.assemblyFee),
+      });
+    }
+    if (itemsPreview.length === 0) {
+      itemsPreview.push({ label: `Đơn kính ${opt.code}`, amount: subtotal });
+    }
+    setCollectTarget({
+      title: `${opt.patient.fullName} (${opt.visit.visitCode})`,
+      subtitle: `Đơn kính mắt: ${opt.code}`,
+      visitId: opt.visit.id,
+      invoiceType: 'OPTICAL',
+      opticalPrescriptionIds: [opt.id],
+      subtotal,
+      itemsPreview,
+    });
+    setCollectMethod('CASH');
+    setCollectDiscount('0');
+    setCollectCashGiven(String(subtotal));
+    setCollectNotes('');
+  }
+
   async function handleSubmitCollect() {
     if (!collectTarget) return;
     setCollecting(true);
@@ -271,6 +327,7 @@ export default function CashierPage() {
         paymentMethod: collectMethod,
         serviceOrderIds: collectTarget.serviceOrderIds,
         prescriptionIds: collectTarget.prescriptionIds,
+        opticalPrescriptionIds: collectTarget.opticalPrescriptionIds,
         discountAmount: discount,
         notes: collectNotes.trim() || undefined,
       });
@@ -452,6 +509,7 @@ export default function CashierPage() {
             <span className="text-2xl font-extrabold text-[#0F172A] tabular-nums">
               {(pending?.examinationOrders.length ?? 0) +
                 (pending?.clsOrders.length ?? 0) +
+                (pending?.unpaidOpticalPrescriptions?.length ?? 0) +
                 (pending?.unpaidPrescriptions.length ?? 0)}
             </span>
             <span className="text-xs text-slate-500">khoản chờ thu hôm nay</span>
@@ -512,6 +570,10 @@ export default function CashierPage() {
           {[
             { id: 'exam' as CashierTab, label: `Công khám (${pending?.examinationOrders.length ?? 0})` },
             { id: 'cls' as CashierTab, label: `Cận lâm sàng (${pending?.clsOrders.length ?? 0})` },
+            {
+              id: 'optical' as CashierTab,
+              label: `Đơn Kính thuốc (${pending?.unpaidOpticalPrescriptions?.length ?? 0})`,
+            },
             {
               id: 'medicine' as CashierTab,
               label: `Thu tiền đơn thuốc (${pending?.unpaidPrescriptions.length ?? 0})`,
@@ -672,6 +734,60 @@ export default function CashierPage() {
                           <Banknote className="h-3.5 w-3.5" /> Thu tiền & In phiếu
                         </button>
                       </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* TAB: OPTICAL PRESCRIPTIONS PENDING */}
+      {tab === 'optical' && (
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600 uppercase">
+              <tr>
+                <th className="px-4 py-3">Mã đơn kính / Bệnh nhân</th>
+                <th className="px-4 py-3">Tròng &amp; Gọng kính</th>
+                <th className="px-4 py-3 text-right">Thành tiền</th>
+                <th className="px-4 py-3 text-right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {!pending?.unpaidOpticalPrescriptions?.length ? (
+                <tr>
+                  <td colSpan={4} className="px-4 py-8 text-center text-xs text-slate-500">
+                    Chưa có đơn kính nào chờ thanh toán.
+                  </td>
+                </tr>
+              ) : (
+                pending.unpaidOpticalPrescriptions.map((opt) => (
+                  <tr key={opt.id}>
+                    <td className="px-4 py-3">
+                      <div className="font-mono text-xs font-bold text-[#0E7490]">{opt.code}</div>
+                      <div className="font-semibold text-slate-900">{opt.patient.fullName}</div>
+                      <div className="text-xs text-slate-500">SĐT: {opt.patient.phone}</div>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-700">
+                      {opt.lensProductName && <div>• Tròng: {opt.lensProductName}</div>}
+                      {opt.frameProductName && <div>• Gọng: {opt.frameProductName}</div>}
+                      {Number(opt.assemblyFee) > 0 && (
+                        <div>• Công mài lắp: {Number(opt.assemblyFee).toLocaleString('vi-VN')} đ</div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold text-[#0E7490]">
+                      {Number(opt.totalAmount).toLocaleString('vi-VN')} đ
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => openCollectOpticalModal(opt)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#0E7490] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#155E75]"
+                      >
+                        <Banknote className="h-3.5 w-3.5" /> Thu tiền Đơn kính
+                      </button>
                     </td>
                   </tr>
                 ))

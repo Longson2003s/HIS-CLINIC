@@ -48,7 +48,7 @@ export default function LoginPage() {
     },
     {
       label: t.login.demoDoctor,
-      username: 'bs.quan',
+      username: 'bs.mat01',
       desc: t.login.demoDoctorDesc,
       icon: Stethoscope,
     },
@@ -108,7 +108,7 @@ export default function LoginPage() {
 
             <div className="mt-6 flex items-center gap-3">
               <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#0891B2] text-white shadow-sm ring-1 ring-white/20">
-                <Activity className="h-6 w-6" aria-hidden="true" />
+                <Eye className="h-6 w-6" aria-hidden="true" />
               </div>
               <div>
                 <h1 className="text-xl font-bold tracking-tight text-white">{t.brand.title}</h1>

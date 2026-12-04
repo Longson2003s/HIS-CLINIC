@@ -9,6 +9,7 @@ import {
   InvoiceItemType,
   InvoiceStatus,
   InvoiceType,
+  OpticalOrderStatus,
   PaymentMethod,
   Prisma,
   ServiceCategory,
@@ -21,6 +22,7 @@ import { formatDateCompact, getLocalDateOnly } from '../../common/utils/date.uti
 import {
   ApproveVoidInvoiceDto,
   CreateInvoiceDto,
+  CreateRetailOpticalSaleDto,
   CreateRetailSaleDto,
   RequestVoidInvoiceDto,
   VietQrWebhookDto,
@@ -39,60 +41,74 @@ export class BillingService {
   async getPendingCharges(date?: string) {
     const targetDate = getLocalDateOnly(date);
 
-    const [unpaidOrders, unpaidPrescriptions, pendingVietQrInvoices] = await Promise.all([
-      this.prisma.serviceOrder.findMany({
-        where: {
-          isPaid: false,
-          status: 'ORDERED',
-          visit: {
-            queueDate: targetDate,
-            status: { not: VisitStatus.CANCELLED },
-          },
-        },
-        include: {
-          service: { select: { id: true, code: true, name: true, category: true } },
-          visit: {
-            select: {
-              id: true,
-              visitCode: true,
-              queueNumber: true,
-              status: true,
-              patient: {
-                select: { id: true, patientCode: true, fullName: true, phone: true },
-              },
-              room: { select: { id: true, code: true, name: true } },
+    const [unpaidOrders, unpaidPrescriptions, unpaidOpticalPrescriptions, pendingVietQrInvoices] =
+      await Promise.all([
+        this.prisma.serviceOrder.findMany({
+          where: {
+            isPaid: false,
+            status: 'ORDERED',
+            visit: {
+              queueDate: targetDate,
+              status: { not: VisitStatus.CANCELLED },
             },
           },
-        },
-        orderBy: { createdAt: 'asc' },
-      }),
-      this.prisma.prescription.findMany({
-        where: {
-          isPaid: false,
-          status: 'ACTIVE',
-          visit: { queueDate: targetDate },
-        },
-        include: {
-          items: true,
-          patient: { select: { id: true, patientCode: true, fullName: true, phone: true } },
-          visit: { select: { id: true, visitCode: true, status: true } },
-          doctor: { select: { id: true, fullName: true } },
-        },
-        orderBy: { createdAt: 'asc' },
-      }),
-      this.prisma.invoice.findMany({
-        where: {
-          status: InvoiceStatus.PENDING,
-          paymentMethod: PaymentMethod.VIETQR,
-        },
-        include: {
-          patient: { select: { id: true, patientCode: true, fullName: true, phone: true } },
-          visit: { select: { id: true, visitCode: true } },
-          items: true,
-        },
-        orderBy: { createdAt: 'desc' },
-      }),
-    ]);
+          include: {
+            service: { select: { id: true, code: true, name: true, category: true } },
+            visit: {
+              select: {
+                id: true,
+                visitCode: true,
+                queueNumber: true,
+                status: true,
+                patient: {
+                  select: { id: true, patientCode: true, fullName: true, phone: true },
+                },
+                room: { select: { id: true, code: true, name: true } },
+              },
+            },
+          },
+          orderBy: { createdAt: 'asc' },
+        }),
+        this.prisma.prescription.findMany({
+          where: {
+            isPaid: false,
+            status: 'ACTIVE',
+            visit: { queueDate: targetDate },
+          },
+          include: {
+            items: true,
+            patient: { select: { id: true, patientCode: true, fullName: true, phone: true } },
+            visit: { select: { id: true, visitCode: true, status: true } },
+            doctor: { select: { id: true, fullName: true } },
+          },
+          orderBy: { createdAt: 'asc' },
+        }),
+        this.prisma.opticalPrescription.findMany({
+          where: {
+            isPaid: false,
+            status: OpticalOrderStatus.ORDERED,
+            totalAmount: { gt: 0 },
+          },
+          include: {
+            patient: { select: { id: true, patientCode: true, fullName: true, phone: true } },
+            visit: { select: { id: true, visitCode: true, status: true } },
+            doctor: { select: { id: true, fullName: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+        }),
+        this.prisma.invoice.findMany({
+          where: {
+            status: InvoiceStatus.PENDING,
+            paymentMethod: PaymentMethod.VIETQR,
+          },
+          include: {
+            patient: { select: { id: true, patientCode: true, fullName: true, phone: true } },
+            visit: { select: { id: true, visitCode: true } },
+            items: true,
+          },
+          orderBy: { createdAt: 'desc' },
+        }),
+      ]);
 
     const examinationOrders = unpaidOrders.filter(
       (o) => o.service.category === ServiceCategory.EXAMINATION,
@@ -109,6 +125,7 @@ export class BillingService {
         ...rx,
         totalMedicineAmount: rx.items.reduce((sum, item) => sum + Number(item.totalPrice), 0),
       })),
+      unpaidOpticalPrescriptions,
       pendingVietQrInvoices,
     };
   }
@@ -127,11 +144,14 @@ export class BillingService {
 
     const orderIds = dto.serviceOrderIds ?? [];
     const rxIds = dto.prescriptionIds ?? [];
-    if (orderIds.length === 0 && rxIds.length === 0) {
-      throw new BadRequestException('Phải chọn ít nhất 1 dịch vụ hoặc đơn thuốc để lập phiếu thu');
+    const opticalRxIds = dto.opticalPrescriptionIds ?? [];
+    if (orderIds.length === 0 && rxIds.length === 0 && opticalRxIds.length === 0) {
+      throw new BadRequestException(
+        'Phải chọn ít nhất 1 dịch vụ, đơn thuốc hoặc đơn kính để lập phiếu thu',
+      );
     }
 
-    const [orders, prescriptions, clinicConfig] = await Promise.all([
+    const [orders, prescriptions, opticalPrescriptions, clinicConfig] = await Promise.all([
       orderIds.length > 0
         ? this.prisma.serviceOrder.findMany({
             where: { id: { in: orderIds }, visitId: visit.id },
@@ -142,6 +162,15 @@ export class BillingService {
         ? this.prisma.prescription.findMany({
             where: { id: { in: rxIds }, visitId: visit.id, status: 'ACTIVE' },
             include: { items: true },
+          })
+        : Promise.resolve([]),
+      opticalRxIds.length > 0
+        ? this.prisma.opticalPrescription.findMany({
+            where: {
+              id: { in: opticalRxIds },
+              visitId: visit.id,
+              status: { not: OpticalOrderStatus.CANCELLED },
+            },
           })
         : Promise.resolve([]),
       this.prisma.clinicConfig.findFirst({ where: { isActive: true } }),
@@ -159,11 +188,19 @@ export class BillingService {
     if (prescriptions.some((p) => p.isPaid)) {
       throw new BadRequestException('Đơn thuốc đã được thanh toán trước đó');
     }
+    if (opticalPrescriptions.length !== opticalRxIds.length) {
+      throw new BadRequestException('Đơn kính không tồn tại hoặc đã bị hủy');
+    }
+    if (opticalPrescriptions.some((o) => o.isPaid)) {
+      throw new BadRequestException('Đơn kính đã được thanh toán trước đó');
+    }
 
     const invoiceItemsData: {
       itemType: InvoiceItemType;
       serviceOrderId?: string;
       prescriptionId?: string;
+      opticalPrescriptionId?: string;
+      opticalProductId?: string;
       description: string;
       quantity: number;
       unitPrice: number;
@@ -194,6 +231,61 @@ export class BillingService {
         unitPrice: rxTotal,
         totalPrice: rxTotal,
       });
+    }
+
+    for (const opt of opticalPrescriptions) {
+      if (opt.lensProductId && Number(opt.lensUnitPrice) > 0) {
+        const qty = Math.max(1, opt.lensQuantity || 1);
+        const unitPrice = Number(opt.lensUnitPrice);
+        invoiceItemsData.push({
+          itemType: InvoiceItemType.OPTICAL_PRODUCT,
+          opticalPrescriptionId: opt.id,
+          opticalProductId: opt.lensProductId,
+          description: `Tròng kính (${opt.code}): ${opt.lensProductName || 'Tròng kính'}`,
+          quantity: qty,
+          unitPrice,
+          totalPrice: unitPrice * qty,
+        });
+      }
+      if (opt.frameProductId && Number(opt.frameUnitPrice) > 0) {
+        const unitPrice = Number(opt.frameUnitPrice);
+        invoiceItemsData.push({
+          itemType: InvoiceItemType.OPTICAL_PRODUCT,
+          opticalPrescriptionId: opt.id,
+          opticalProductId: opt.frameProductId,
+          description: `Gọng kính (${opt.code}): ${opt.frameProductName || 'Gọng kính'}`,
+          quantity: 1,
+          unitPrice,
+          totalPrice: unitPrice,
+        });
+      }
+      if (Number(opt.assemblyFee) > 0) {
+        const fee = Number(opt.assemblyFee);
+        invoiceItemsData.push({
+          itemType: InvoiceItemType.OPTICAL_PRODUCT,
+          opticalPrescriptionId: opt.id,
+          description: `Công mài lắp kính (${opt.code})`,
+          quantity: 1,
+          unitPrice: fee,
+          totalPrice: fee,
+        });
+      }
+      if (
+        !opt.lensProductId &&
+        !opt.frameProductId &&
+        Number(opt.assemblyFee) === 0 &&
+        Number(opt.totalAmount) > 0
+      ) {
+        const total = Number(opt.totalAmount);
+        invoiceItemsData.push({
+          itemType: InvoiceItemType.OPTICAL_PRODUCT,
+          opticalPrescriptionId: opt.id,
+          description: `Đơn kính mắt ${opt.code}`,
+          quantity: 1,
+          unitPrice: total,
+          totalPrice: total,
+        });
+      }
     }
 
     const subtotalAmount = invoiceItemsData.reduce((sum, i) => sum + i.totalPrice, 0);
@@ -314,6 +406,13 @@ export class BillingService {
     const prescriptionIds = items
       .map((i) => i.prescriptionId)
       .filter((id): id is string => Boolean(id));
+    const opticalRxIds = [
+      ...new Set(
+        items
+          .map((i) => i.opticalPrescriptionId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
 
     if (serviceOrderIds.length > 0) {
       await tx.serviceOrder.updateMany({
@@ -327,6 +426,30 @@ export class BillingService {
         where: { id: { in: prescriptionIds } },
         data: { isPaid: true },
       });
+    }
+
+    if (opticalRxIds.length > 0) {
+      await tx.opticalPrescription.updateMany({
+        where: { id: { in: opticalRxIds } },
+        data: { isPaid: true, status: OpticalOrderStatus.PAID },
+      });
+    }
+
+    // Tự động trừ tồn kho Tròng kính / Gọng kính (cho cả Đơn kính bác sĩ & Bán lẻ kính)
+    for (const item of items) {
+      if (item.opticalProductId) {
+        const qty = Math.ceil(Number(item.quantity));
+        const prod = await tx.opticalProduct.findUnique({
+          where: { id: item.opticalProductId },
+          select: { stockQuantity: true },
+        });
+        if (prod && prod.stockQuantity >= qty) {
+          await tx.opticalProduct.update({
+            where: { id: item.opticalProductId },
+            data: { stockQuantity: { decrement: qty } },
+          });
+        }
+      }
     }
 
     if (isRetailPharmacy) {
@@ -575,6 +698,33 @@ export class BillingService {
           where: { id: { in: rxIds }, isDispensed: false },
           data: { isPaid: false },
         });
+      }
+
+      const opticalRxIds = [
+        ...new Set(
+          invoice.items
+            .map((i) => i.opticalPrescriptionId)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      ];
+      if (opticalRxIds.length > 0) {
+        await tx.opticalPrescription.updateMany({
+          where: {
+            id: { in: opticalRxIds },
+            status: { in: [OpticalOrderStatus.PAID, OpticalOrderStatus.ORDERED] },
+          },
+          data: { isPaid: false, status: OpticalOrderStatus.ORDERED },
+        });
+      }
+
+      // Hoàn tồn kho Tròng / Gọng kính nếu hủy phiếu thu kính
+      for (const item of invoice.items) {
+        if (item.opticalProductId) {
+          await tx.opticalProduct.update({
+            where: { id: item.opticalProductId },
+            data: { stockQuantity: { increment: Math.ceil(Number(item.quantity)) } },
+          });
+        }
       }
 
       // Hoàn tồn kho nếu hủy hóa đơn bán lẻ nhà thuốc
@@ -1063,6 +1213,178 @@ export class BillingService {
     await this.auditLog.record({
       userId: cashierId,
       action: isInstantPaid ? 'PHARMACY_RETAIL_SALE_PAID' : 'PHARMACY_RETAIL_SALE_VIETQR',
+      entityType: 'Invoice',
+      entityId: invoice.id,
+      newValues: {
+        invoiceCode: invoice.invoiceCode,
+        customerName: resolvedCustomerName,
+        itemCount: invoiceItemsData.length,
+        totalAmount,
+        paymentMethod: dto.paymentMethod,
+      },
+      ipAddress,
+    });
+
+    return invoice;
+  }
+
+  // ===========================================================================
+  // QUẦY KÍNH THUỐC: BÁN LẺ TRÒNG / GỌNG / PHỤ KIỆN & TRỪ TỒN KHO TỰ ĐỘNG
+  // ===========================================================================
+
+  async createRetailOpticalSale(
+    dto: CreateRetailOpticalSaleDto,
+    cashierId: string,
+    ipAddress?: string,
+  ) {
+    const productIds = [...new Set(dto.items.map((i) => i.opticalProductId))];
+    const [products, clinicConfig, patient] = await Promise.all([
+      this.prisma.opticalProduct.findMany({
+        where: { id: { in: productIds }, isActive: true },
+        include: { brand: { select: { name: true } } },
+      }),
+      this.prisma.clinicConfig.findFirst({ where: { isActive: true } }),
+      dto.patientId
+        ? this.prisma.patient.findUnique({ where: { id: dto.patientId } })
+        : Promise.resolve(null),
+    ]);
+
+    const prodMap = new Map(products.map((p) => [p.id, p]));
+    const invoiceItemsData: {
+      itemType: InvoiceItemType;
+      opticalProductId?: string;
+      usageInstruction?: string | null;
+      description: string;
+      quantity: number;
+      unitPrice: number;
+      totalPrice: number;
+    }[] = [];
+
+    const requestedQty = new Map<string, number>();
+    for (const row of dto.items) {
+      const prod = prodMap.get(row.opticalProductId);
+      if (!prod) {
+        throw new BadRequestException(
+          `Sản phẩm kính (${row.opticalProductId}) không tồn tại hoặc đã ngừng kinh doanh`,
+        );
+      }
+      const nextQty = (requestedQty.get(prod.id) || 0) + row.quantity;
+      if (nextQty > prod.stockQuantity) {
+        throw new BadRequestException(
+          `Sản phẩm "${prod.name}" không đủ tồn kho (còn ${prod.stockQuantity} ${prod.unit}, yêu cầu ${nextQty})`,
+        );
+      }
+      requestedQty.set(prod.id, nextQty);
+
+      const unitPrice = Number(prod.sellPrice);
+      const totalPrice = Number((unitPrice * row.quantity).toFixed(2));
+      invoiceItemsData.push({
+        itemType: InvoiceItemType.OPTICAL_PRODUCT,
+        opticalProductId: prod.id,
+        usageInstruction: row.note?.trim() || null,
+        description: `[${prod.brand.name}] ${prod.name} (${prod.unit})`,
+        quantity: row.quantity,
+        unitPrice,
+        totalPrice,
+      });
+    }
+
+    if (dto.assemblyFee && dto.assemblyFee > 0) {
+      invoiceItemsData.push({
+        itemType: InvoiceItemType.OPTICAL_PRODUCT,
+        description: 'Công mài lắp gia công kính',
+        quantity: 1,
+        unitPrice: dto.assemblyFee,
+        totalPrice: dto.assemblyFee,
+      });
+    }
+
+    const subtotalAmount = invoiceItemsData.reduce((sum, i) => sum + i.totalPrice, 0);
+    const discountAmount = dto.discountAmount ?? 0;
+    if (discountAmount > subtotalAmount) {
+      throw new BadRequestException('Số tiền giảm giá không được vượt quá tổng tiền đơn kính');
+    }
+    const totalAmount = Math.max(0, subtotalAmount - discountAmount);
+
+    const today = getLocalDateOnly();
+    const compactDate = formatDateCompact(today);
+    const randomCode = crypto.randomBytes(2).toString('hex').toUpperCase();
+    const invoiceCount = await this.prisma.invoice.count();
+    const invoiceCode = `KT${compactDate}-${String(invoiceCount + 1).padStart(4, '0')}`;
+
+    const isInstantPaid = dto.paymentMethod !== PaymentMethod.VIETQR;
+    const vietqrTransactionRef =
+      dto.paymentMethod === PaymentMethod.VIETQR
+        ? `KTQR${compactDate}${String(invoiceCount + 1).padStart(4, '0')}${randomCode}`
+        : null;
+
+    let vietqrPayload: Prisma.InputJsonValue | typeof Prisma.JsonNull = Prisma.JsonNull;
+    if (dto.paymentMethod === PaymentMethod.VIETQR && vietqrTransactionRef) {
+      const bankBin = clinicConfig?.vietqrBankBin || '970436';
+      const accountNo = clinicConfig?.vietqrAccountNo || '0071001234567';
+      const accountName = clinicConfig?.vietqrAccountName || 'PHONG KHAM MAT CLINICEYES';
+      const qrImageUrl = `https://img.vietqr.io/image/${bankBin}-${accountNo}-compact2.png?amount=${Math.round(
+        totalAmount,
+      )}&addInfo=${encodeURIComponent(vietqrTransactionRef)}&accountName=${encodeURIComponent(
+        accountName,
+      )}`;
+      vietqrPayload = {
+        bankBin,
+        accountNo,
+        accountName,
+        transactionRef: vietqrTransactionRef,
+        amount: totalAmount,
+        qrImageUrl,
+      };
+    }
+
+    const resolvedCustomerName =
+      dto.customerName?.trim() || patient?.fullName || 'Khách mua lẻ Quầy Kính';
+    const resolvedCustomerPhone = dto.customerPhone?.trim() || patient?.phone || null;
+
+    const invoice = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.invoice.create({
+        data: {
+          invoiceCode,
+          visitId: null,
+          patientId: patient?.id || null,
+          customerName: resolvedCustomerName,
+          customerPhone: resolvedCustomerPhone,
+          isRetailPharmacy: false,
+          isRetailOptical: true,
+          notes: dto.notes?.trim() || null,
+          cashierId,
+          invoiceType: InvoiceType.OPTICAL,
+          paymentMethod: dto.paymentMethod,
+          status: isInstantPaid ? InvoiceStatus.PAID : InvoiceStatus.PENDING,
+          subtotalAmount,
+          discountAmount,
+          totalAmount,
+          paidAmount: isInstantPaid ? totalAmount : 0,
+          paidAt: isInstantPaid ? new Date() : null,
+          vietqrTransactionRef,
+          vietqrPayload,
+          items: {
+            create: invoiceItemsData,
+          },
+        },
+        include: {
+          items: true,
+          patient: { select: { id: true, patientCode: true, fullName: true, phone: true } },
+          cashier: { select: { id: true, fullName: true, username: true } },
+        },
+      });
+
+      if (isInstantPaid) {
+        await this.applyPaidEffectsTx(tx, created.id, null, false);
+      }
+
+      return created;
+    });
+
+    await this.auditLog.record({
+      userId: cashierId,
+      action: isInstantPaid ? 'OPTICAL_RETAIL_SALE_PAID' : 'OPTICAL_RETAIL_SALE_VIETQR',
       entityType: 'Invoice',
       entityId: invoice.id,
       newValues: {
