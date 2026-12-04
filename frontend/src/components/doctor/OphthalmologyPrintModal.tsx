@@ -4,6 +4,10 @@ import { useState } from 'react';
 import { Check, Printer, X } from 'lucide-react';
 import { PrintModalPortal } from '@/components/ui/PrintModalPortal';
 import {
+  PrintFormTemplates,
+  resolvePrintFormTemplates,
+} from '@/lib/print-form-templates';
+import {
   EyeExamRecord,
   EyeRefractionBlock,
   Icd10Entry,
@@ -23,6 +27,7 @@ export interface OphthalmologyPrintData {
     secondaryPhone?: string | null;
     website?: string | null;
     workingHours?: string | null;
+    printFormTemplates?: PrintFormTemplates | null;
   } | null;
   patient: {
     patientCode: string;
@@ -139,8 +144,21 @@ export function OphthalmologyPrintModal({
   const rx = data.opticalPrescription;
   const ex = data.eyeExam;
 
+  const tpl = resolvePrintFormTemplates(data.clinic?.printFormTemplates);
+  const hdr = tpl.header;
+  const oph = tpl.ophthalmology;
+
+  const clinicTitle =
+    hdr.clinicNameOverride.trim() ||
+    data.clinic?.clinicName ||
+    'PHÒNG KHÁM CHUYÊN KHOA MẮT CLINICEYES';
+  const clinicAddress =
+    hdr.addressOverride.trim() ||
+    data.clinic?.address ||
+    '355 - 365 Ngô Gia Tự, TP. Hồ Chí Minh';
+
   const formCode = rx?.code || ex?.formCode || data.formCode || 'OP002';
-  const qrData = encodeURIComponent(`OP002_BYT|${data.patient.patientCode}|${formCode}`);
+  const qrData = encodeURIComponent(`${oph.formCode || 'OP002_BYT'}|${data.patient.patientCode}|${formCode}`);
   const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=96x96&data=${qrData}`;
 
   const diagnosisDisplay =
@@ -150,7 +168,10 @@ export function OphthalmologyPrintModal({
     '';
 
   const adviceText =
-    (printMode === 'prescription' ? rx?.advice : undefined) || ex?.refractionAdvice || '';
+    (printMode === 'prescription' ? rx?.advice : undefined) ||
+    ex?.refractionAdvice ||
+    oph.defaultAdvice ||
+    '';
   const adviceLines = adviceText
     .split('\n')
     .map((l) => l.trim())
@@ -167,7 +188,7 @@ export function OphthalmologyPrintModal({
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 print:hidden">
           <div className="flex items-center gap-2">
             <span className="text-sm font-bold text-[#164E63]">
-              Mẫu in Chuẩn OP002_BYT
+              Mẫu in Chuẩn {oph.formCode}
             </span>
             {rx && (
               <div className="flex rounded-lg border border-[#CBE4EC] bg-[#F4FAFC] p-0.5 text-xs">
@@ -219,50 +240,67 @@ export function OphthalmologyPrintModal({
           {/* Header Row */}
           <div className="mb-3 flex items-start justify-between gap-4 print:mb-2">
             <div className="flex items-start gap-3">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border-2 border-emerald-700 bg-emerald-50 text-center text-[10px] font-bold text-emerald-800">
-                EYE
-                <br />
-                HIS
-              </div>
+              {hdr.logoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={hdr.logoUrl}
+                  alt={clinicTitle}
+                  className="h-12 w-12 shrink-0 object-contain"
+                />
+              ) : (
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border-2 border-emerald-700 bg-emerald-50 text-center text-[10px] font-bold text-emerald-800">
+                  {hdr.logoBadgeTop || 'EYE'}
+                  <br />
+                  {hdr.logoBadgeBottom || 'HIS'}
+                </div>
+              )}
               <div className="text-[11px] leading-tight">
-                <div className="text-[12px] font-bold uppercase">
-                  {data.clinic?.clinicName || 'PHÒNG KHÁM CHUYÊN KHOA MẮT CLINICEYES'}
-                </div>
-                <div>{data.clinic?.address || '355 - 365 Ngô Gia Tự, TP. Hồ Chí Minh'}</div>
+                <div className="text-[12px] font-bold uppercase">{clinicTitle}</div>
+                <div>{clinicAddress}</div>
                 <div>
-                  Tel: {data.clinic?.phone || '028 3830 0999'}
-                  {data.clinic?.secondaryPhone ? ` • Hotline: ${data.clinic.secondaryPhone}` : ''}
+                  {hdr.phoneLabel}: {data.clinic?.phone || '028 3830 0999'}
+                  {data.clinic?.secondaryPhone
+                    ? ` • ${hdr.hotlineLabel}: ${data.clinic.secondaryPhone}`
+                    : ''}
                 </div>
-                {data.clinic?.website && <div>Website: {data.clinic.website}</div>}
-                {data.clinic?.workingHours && (
-                  <div className="italic">*Giờ khám bệnh: {data.clinic.workingHours}</div>
+                {hdr.showWebsite && data.clinic?.website && (
+                  <div>Website: {data.clinic.website}</div>
+                )}
+                {hdr.showWorkingHours && data.clinic?.workingHours && (
+                  <div className="italic">
+                    {hdr.workingHoursPrefix} {data.clinic.workingHours}
+                  </div>
                 )}
               </div>
             </div>
 
             <div className="shrink-0 text-center text-[10px]">
-              <div className="font-semibold italic">OP002_BYT</div>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={qrUrl}
-                alt={formCode}
-                className="mx-auto my-0.5 h-14 w-14 border border-slate-300 print:h-12 print:w-12"
-              />
+              {oph.formCode && <div className="font-semibold italic">{oph.formCode}</div>}
+              {oph.showQrCode && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={qrUrl}
+                  alt={formCode}
+                  className="mx-auto my-0.5 h-14 w-14 border border-slate-300 print:h-12 print:w-12"
+                />
+              )}
               <div className="font-mono font-bold">{data.patient.patientCode}</div>
-              <div>Mã phiếu: {formCode}</div>
+              <div>
+                {oph.ticketCodeLabel} {formCode}
+              </div>
             </div>
           </div>
 
           {/* Document Title */}
           <h1 className="mb-3 text-center text-[17px] font-bold tracking-wide uppercase print:mb-2">
-            PHIẾU KẾT QUẢ ĐO THỊ LỰC/ĐO KHÚC XẠ MÁY
+            {oph.title}
           </h1>
 
           {/* Administrative Info */}
           <div className="mb-3 space-y-1 text-[12px] print:mb-2 print:space-y-0.5">
             <div className="flex flex-wrap gap-x-6">
               <div>
-                <span className="font-bold">Họ tên BN:</span>{' '}
+                <span className="font-bold">{oph.patientNameLabel}</span>{' '}
                 <span className="text-[13px] font-bold uppercase">
                   {data.patient.fullName} ({data.patient.patientCode})
                 </span>
@@ -270,15 +308,15 @@ export function OphthalmologyPrintModal({
             </div>
             <div className="grid grid-cols-3 gap-2">
               <div>
-                <span className="font-bold">Ngày sinh:</span> {formatDobVi(data.patient.dob)} -{' '}
+                <span className="font-bold">{oph.dobLabel}</span> {formatDobVi(data.patient.dob)} -{' '}
                 {age} tuổi
               </div>
               <div>
-                <span className="font-bold">Cân nặng:</span>{' '}
+                <span className="font-bold">{oph.weightLabel}</span>{' '}
                 {data.patient.weightKg ? `${data.patient.weightKg} kg` : ''}
               </div>
               <div>
-                <span className="font-bold">Giới tính:</span>{' '}
+                <span className="font-bold">{oph.genderLabel}</span>{' '}
                 {data.patient.gender === 'MALE'
                   ? 'Nam'
                   : data.patient.gender === 'FEMALE'
@@ -286,39 +324,47 @@ export function OphthalmologyPrintModal({
                     : 'Khác'}
               </div>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <span className="font-bold">Dân tộc:</span> {data.patient.ethnicity || 'Kinh'}
+            {oph.showEthnicityOccupation && (
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <span className="font-bold">{oph.ethnicityLabel}</span>{' '}
+                  {data.patient.ethnicity || 'Kinh'}
+                </div>
+                <div className="col-span-2">
+                  <span className="font-bold">{oph.occupationLabel}</span>{' '}
+                  {data.patient.occupation || ''}
+                </div>
               </div>
-              <div className="col-span-2">
-                <span className="font-bold">Nghề nghiệp:</span> {data.patient.occupation || ''}
-              </div>
-            </div>
+            )}
             {data.patient.healthInsuranceNo && (
               <div>
-                <span className="font-bold">Số BHYT:</span> {data.patient.healthInsuranceNo}
+                <span className="font-bold">{oph.bhytLabel}</span> {data.patient.healthInsuranceNo}
               </div>
             )}
             <div>
-              <span className="font-bold">Địa chỉ:</span> {data.patient.address || ''}
+              <span className="font-bold">{oph.addressLabel}</span> {data.patient.address || ''}
             </div>
             <div>
-              <span className="font-bold">Chẩn đoán:</span> {diagnosisDisplay}
+              <span className="font-bold">{oph.diagnosisLabel}</span> {diagnosisDisplay}
             </div>
           </div>
 
           {/* 3 Main Measurement Tables */}
-          <PrintRefractionTable title="Kính Cũ:" block={ex?.oldGlass} includeAdd />
-          <PrintRefractionTable title="Khúc Xạ Hiện Tại:" block={ex?.currentRefraction} includeAdd />
+          <PrintRefractionTable title={oph.oldGlassTitle} block={ex?.oldGlass} includeAdd />
           <PrintRefractionTable
-            title="Khúc Xạ Sau Liệt Điều Tiết:"
+            title={oph.currentRefractionTitle}
+            block={ex?.currentRefraction}
+            includeAdd
+          />
+          <PrintRefractionTable
+            title={oph.cycloplegicTitle}
             block={ex?.cycloplegicRefraction}
             includeAdd
           />
 
           {/* Skiascopy */}
           <div className="his-print-avoid-break mb-3 print:mb-2">
-            <div className="mb-1 text-[12px] font-semibold print:mb-0.5">Skiascopy:</div>
+            <div className="mb-1 text-[12px] font-semibold print:mb-0.5">{oph.skiascopyTitle}</div>
             <div className="grid grid-cols-2 gap-6 pl-4">
               <div className="flex items-center gap-2">
                 <span className="font-semibold">MP</span>
@@ -338,13 +384,15 @@ export function OphthalmologyPrintModal({
           {/* Conditional Bottom Section: Kính Đề Nghị (Mode 1) OR ĐƠN KÍNH (Mode 2) */}
           {printMode === 'refraction' || !rx ? (
             <PrintRefractionTable
-              title="Kính Đề Nghị:"
+              title={oph.recommendedGlassTitle}
               block={ex?.recommendedGlass}
               includeAdd={false}
             />
           ) : (
             <div className="his-print-avoid-break mb-3 print:mb-2">
-              <h2 className="mb-2 text-center text-[15px] font-bold uppercase print:mb-1">ĐƠN KÍNH</h2>
+              <h2 className="mb-2 text-center text-[15px] font-bold uppercase print:mb-1">
+                {oph.opticalRxTitle}
+              </h2>
 
               <div className="mb-2.5 grid grid-cols-12 items-start gap-4 print:mb-1.5">
                 {/* Left: OD / OS / KCĐT table */}
@@ -388,7 +436,7 @@ export function OphthalmologyPrintModal({
 
                 {/* Right: Đề nghị cấp mới / thay mới tròng kính */}
                 <div className="col-span-4 text-[11px]">
-                  <div className="mb-1.5 font-semibold print:mb-1">Đề nghị cấp mới / thay mới tròng kính:</div>
+                  <div className="mb-1.5 font-semibold print:mb-1">{oph.renewalTargetsTitle}</div>
                   <div className="grid grid-cols-2 gap-1.5 print:gap-1">
                     {RENEWAL_TARGET_OPTIONS.map((opt) => {
                       const checked = (rx.renewalTargets || []).includes(opt.code);
@@ -413,7 +461,7 @@ export function OphthalmologyPrintModal({
 
               {/* 10 Loại tròng đề nghị (4-column grid matching đo thị lực đơn kính.pdf) */}
               <div className="text-[11px]">
-                <div className="mb-1 font-semibold print:mb-0.5">Loại tròng đề nghị:</div>
+                <div className="mb-1 font-semibold print:mb-0.5">{oph.recommendedLensTitle}</div>
                 <div className="grid grid-cols-3 gap-x-3 gap-y-1 print:gap-y-0.5">
                   {RECOMMENDED_LENS_OPTIONS.map((opt) => {
                     const checked = (rx.recommendedLensTypes || []).includes(opt.code);
@@ -454,7 +502,7 @@ export function OphthalmologyPrintModal({
 
           {/* Lời dặn */}
           <div className="his-print-avoid-break mb-4 print:mb-2">
-            <div className="mb-1 text-[12px] underline italic print:mb-0.5">Lời dặn:</div>
+            <div className="mb-1 text-[12px] underline italic print:mb-0.5">{oph.adviceLabel}</div>
             {ex?.conclusion && printMode === 'refraction' && (
               <div className="mb-1 text-[13px] font-bold italic">{ex.conclusion}</div>
             )}
@@ -471,11 +519,18 @@ export function OphthalmologyPrintModal({
           <div className="his-print-avoid-break mt-6 flex justify-end print:mt-3">
             <div className="w-60 text-center text-[12px]">
               <div>{formatDateVi(rx?.createdAt || ex?.createdAt || data.createdAt)}</div>
+              {oph.signatureTitle && <div className="mt-0.5 font-bold">{oph.signatureTitle}</div>}
               <div className="mt-12 font-bold print:mt-9">
                 {data.doctorName || rx?.doctor?.fullName || 'Bác sĩ khám bệnh'}
               </div>
             </div>
           </div>
+
+          {oph.footerNote && (
+            <div className="his-print-avoid-break mt-4 border-t border-black/40 pt-1.5 text-[11px] italic">
+              {oph.footerNote}
+            </div>
+          )}
         </div>
       </div>
     </PrintModalPortal>

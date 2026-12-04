@@ -4,6 +4,10 @@ import { useEffect, useState } from 'react';
 import { Printer, X } from 'lucide-react';
 import { PrintModalPortal } from '@/components/ui/PrintModalPortal';
 import { apiClient } from '@/lib/api';
+import {
+  PrintFormTemplates,
+  resolvePrintFormTemplates,
+} from '@/lib/print-form-templates';
 import { InvoiceStatus, InvoiceType, PaymentMethod } from '@/types/his.types';
 
 interface InvoiceDetailResponse {
@@ -39,7 +43,11 @@ interface InvoiceDetailResponse {
     clinicName: string;
     address: string;
     phone?: string | null;
+    secondaryPhone?: string | null;
+    website?: string | null;
+    workingHours?: string | null;
     taxCode?: string | null;
+    printFormTemplates?: PrintFormTemplates | null;
   } | null;
   items: {
     id: string;
@@ -145,6 +153,12 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
 
   const customerName = data?.patient?.fullName || data?.customerName || 'Khách lẻ';
   const customerPhone = data?.patient?.phone || data?.customerPhone || '—';
+  const tpl = resolvePrintFormTemplates(data?.clinic?.printFormTemplates);
+  const hdr = tpl.header;
+  const inv = tpl.invoice;
+  const clinicTitle =
+    hdr.clinicNameOverride.trim() || data?.clinic?.clinicName || 'PHÒNG KHÁM ĐA KHOA HIS';
+  const clinicAddress = hdr.addressOverride.trim() || data?.clinic?.address || '';
 
   return (
     <PrintModalPortal className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 p-4">
@@ -181,19 +195,30 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
           <div className="his-print-doc p-6 text-[13.5px] leading-snug text-black print:p-0">
             {/* Clinic Header */}
             <div className="flex items-start justify-between border-b-2 border-slate-800 pb-3">
-              <div>
-                <div className="text-base font-bold uppercase text-slate-900">
-                  {data.clinic?.clinicName || 'PHÒNG KHÁM ĐA KHOA HIS'}
-                </div>
-                <div className="text-xs text-slate-600">{data.clinic?.address || ''}</div>
-                <div className="text-xs text-slate-600">
-                  {data.clinic?.phone ? `ĐT: ${data.clinic.phone}` : ''}
-                  {data.clinic?.taxCode ? ` · MST: ${data.clinic.taxCode}` : ''}
+              <div className="flex items-start gap-3">
+                {hdr.logoUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={hdr.logoUrl}
+                    alt={clinicTitle}
+                    className="h-11 w-11 shrink-0 object-contain"
+                  />
+                )}
+                <div>
+                  <div className="text-base font-bold uppercase text-slate-900">{clinicTitle}</div>
+                  <div className="text-xs text-slate-600">{clinicAddress}</div>
+                  <div className="text-xs text-slate-600">
+                    {data.clinic?.phone ? `${hdr.phoneLabel}: ${data.clinic.phone}` : ''}
+                    {data.clinic?.secondaryPhone
+                      ? `${data.clinic?.phone ? ' · ' : ''}${hdr.hotlineLabel}: ${data.clinic.secondaryPhone}`
+                      : ''}
+                    {data.clinic?.taxCode ? ` · MST: ${data.clinic.taxCode}` : ''}
+                  </div>
                 </div>
               </div>
               <div className="text-right text-xs">
                 <div className="font-bold text-slate-900">
-                  Số: <span className="font-mono">{data.invoiceCode}</span>
+                  {inv.numberLabel} <span className="font-mono">{data.invoiceCode}</span>
                 </div>
                 <div className="text-slate-600">
                   {new Date(data.paidAt || data.createdAt).toLocaleString('vi-VN')}
@@ -221,14 +246,10 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
             {/* Title */}
             <div className="my-4 text-center">
               <h2 className="text-lg font-extrabold uppercase tracking-wide text-slate-900">
-                {data.isRetailPharmacy
-                  ? 'HÓA ĐƠN BÁN LẺ NHÀ THUỐC'
-                  : 'PHIẾU THU TIỀN VIỆN PHÍ'}
+                {data.isRetailPharmacy ? inv.retailInvoiceTitle : inv.clinicInvoiceTitle}
               </h2>
               <div className="text-xs text-slate-600">
-                {data.isRetailPharmacy
-                  ? 'Nhà thuốc Phòng khám đạt chuẩn GPP'
-                  : INVOICE_TYPE_LABEL[data.invoiceType]}
+                {data.isRetailPharmacy ? inv.retailSubtitle : INVOICE_TYPE_LABEL[data.invoiceType]}
               </div>
             </div>
 
@@ -236,12 +257,12 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
             <div className="his-print-avoid-break mb-4 grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs">
               <div>
                 <span className="text-slate-500">
-                  {data.isRetailPharmacy ? 'Khách hàng:' : 'Bệnh nhân:'}
+                  {data.isRetailPharmacy ? inv.retailCustomerLabel : inv.patientLabel}
                 </span>{' '}
                 <strong className="text-slate-900">{customerName}</strong>
               </div>
               <div>
-                <span className="text-slate-500">Số điện thoại:</span>{' '}
+                <span className="text-slate-500">{inv.phoneLabel}</span>{' '}
                 <strong className="font-mono text-slate-900">{customerPhone}</strong>
               </div>
               {data.patient?.patientCode && (
@@ -257,12 +278,12 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
                 </div>
               )}
               <div>
-                <span className="text-slate-500">Hình thức thanh toán:</span>{' '}
+                <span className="text-slate-500">{inv.paymentMethodLabel}</span>{' '}
                 <strong>{PAYMENT_LABEL[data.paymentMethod]}</strong>
               </div>
               <div>
                 <span className="text-slate-500">
-                  {data.isRetailPharmacy ? 'Dược sĩ / Thu ngân:' : 'Thu ngân:'}
+                  {data.isRetailPharmacy ? `${inv.retailCashierSignatureTitle}:` : inv.cashierLabel}
                 </span>{' '}
                 <strong>{data.cashier?.fullName || '—'}</strong>
               </div>
@@ -325,13 +346,13 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
                 </div>
               )}
               <div className="flex justify-between text-base font-extrabold text-slate-900">
-                <span>TỔNG CỘNG THANH TOÁN:</span>
+                <span>{inv.totalLabel}</span>
                 <span className="tabular-nums text-teal-800">
                   {Number(data.totalAmount).toLocaleString('vi-VN')} đ
                 </span>
               </div>
               <div className="pt-1 italic text-slate-700">
-                Bằng chữ: <strong>{readNumberVi(Number(data.totalAmount))}</strong>
+                {inv.amountInWordsLabel} <strong>{readNumberVi(Number(data.totalAmount))}</strong>
               </div>
               {data.notes && (
                 <div className="pt-1 text-slate-600">Ghi chú: {data.notes}</div>
@@ -341,18 +362,26 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
             {/* Signatures */}
             <div className="his-print-avoid-break mt-8 grid grid-cols-2 gap-6 text-center text-xs">
               <div>
-                <div className="font-bold uppercase">Người nộp tiền</div>
-                <div className="text-[11px] italic text-slate-500">(Ký, ghi rõ họ tên)</div>
+                <div className="font-bold uppercase">{inv.payerSignatureTitle}</div>
+                <div className="text-[11px] italic text-slate-500">{inv.signatureHint}</div>
                 <div className="mt-12 font-semibold">{customerName}</div>
               </div>
               <div>
                 <div className="font-bold uppercase">
-                  {data.isRetailPharmacy ? 'Dược sĩ / Thu ngân' : 'Nhân viên Thu ngân'}
+                  {data.isRetailPharmacy
+                    ? inv.retailCashierSignatureTitle
+                    : inv.cashierSignatureTitle}
                 </div>
-                <div className="text-[11px] italic text-slate-500">(Ký, ghi rõ họ tên)</div>
+                <div className="text-[11px] italic text-slate-500">{inv.signatureHint}</div>
                 <div className="mt-12 font-semibold">{data.cashier?.fullName || ''}</div>
               </div>
             </div>
+
+            {inv.footerNote && (
+              <div className="his-print-avoid-break mt-5 border-t border-slate-300 pt-2 text-center text-[11px] italic text-slate-600">
+                {inv.footerNote}
+              </div>
+            )}
           </div>
         )}
       </div>
