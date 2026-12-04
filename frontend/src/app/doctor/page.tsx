@@ -6,8 +6,13 @@ import {
   AlertTriangle,
   Baby,
   CheckCircle2,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Eye,
   FlaskConical,
   Glasses,
+  History,
+  Pill,
   Plus,
   Printer,
   RefreshCw,
@@ -25,6 +30,7 @@ import {
   ServiceOrderStatusBadge,
   VisitStatusBadge,
 } from '@/components/ui';
+import { ClinicalSectionBar } from '@/components/doctor/ClinicalSectionBar';
 import {
   ExistingPrescription,
   PrescriptionPanel,
@@ -149,6 +155,41 @@ export default function DoctorConsultationPage() {
   const [printEyeData, setPrintEyeData] = useState<OphthalmologyPrintData | null>(null);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
 
+  // Collapsible function bars state (all collapsed by default for a clean, clutter-free overview)
+  type DoctorSectionKey = 'eye_exam' | 'optical_rx' | 'clinical_icd' | 'cls_orders' | 'prescriptions';
+  const [openSections, setOpenSections] = useState<Record<DoctorSectionKey, boolean>>({
+    eye_exam: false,
+    optical_rx: false,
+    clinical_icd: false,
+    cls_orders: false,
+    prescriptions: false,
+  });
+  const [rxFocusTrigger, setRxFocusTrigger] = useState(0);
+
+  const toggleSection = useCallback((key: DoctorSectionKey) => {
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  }, []);
+
+  const expandAllSections = useCallback(() => {
+    setOpenSections({
+      eye_exam: true,
+      optical_rx: true,
+      clinical_icd: true,
+      cls_orders: true,
+      prescriptions: true,
+    });
+  }, []);
+
+  const collapseAllSections = useCallback(() => {
+    setOpenSections({
+      eye_exam: false,
+      optical_rx: false,
+      clinical_icd: false,
+      cls_orders: false,
+      prescriptions: false,
+    });
+  }, []);
+
   // ICD-10 fast search
   const [icdQuery, setIcdQuery] = useState('');
   const [icdSuggestions, setIcdSuggestions] = useState<Icd10Item[]>([]);
@@ -246,12 +287,15 @@ export default function DoctorConsultationPage() {
       const { data } = autoStart
         ? await apiClient.post<VisitDetail>(endpoint)
         : await apiClient.get<VisitDetail>(endpoint);
+      if (visit?.id !== data.id) {
+        collapseAllSections();
+      }
       hydrateChart(data);
       void loadQueue();
     } catch (err) {
       notify('err', extractErr(err));
     }
-  }, [loadQueue]);
+  }, [collapseAllSections, loadQueue, visit?.id]);
 
   const handleSaveClinical = useCallback(async () => {
     if (!visit) return;
@@ -313,7 +357,7 @@ export default function DoctorConsultationPage() {
     eyeExam,
   ]);
 
-  // Keyboard shortcuts: Ctrl+S save, F2 call next waiting patient
+  // Keyboard shortcuts: Ctrl+S save, F2 call next waiting patient, F4 open & focus prescription search
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
@@ -323,11 +367,15 @@ export default function DoctorConsultationPage() {
         e.preventDefault();
         const nextWaiting = queue.find((q) => q.status === 'WAITING_FOR_DOCTOR');
         if (nextWaiting) void handleOpenVisit(nextWaiting.id, true);
+      } else if (e.key === 'F4' && visit) {
+        e.preventDefault();
+        setOpenSections((prev) => ({ ...prev, prescriptions: true }));
+        setRxFocusTrigger((n) => n + 1);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleSaveClinical, handleOpenVisit, queue]);
+  }, [handleSaveClinical, handleOpenVisit, queue, visit]);
 
   function addIcd10(item: Icd10Item) {
     if (icd10Selected.some((x) => x.code === item.code)) return;
@@ -402,6 +450,23 @@ export default function DoctorConsultationPage() {
   const clsOrders = (visit?.serviceOrders || []).filter(
     (o) => o.service.category !== 'EXAMINATION',
   );
+  const clsCompletedCount = clsOrders.filter((o) => o.status === 'COMPLETED').length;
+  const clsUnpaidCount = clsOrders.filter((o) => !o.isPaid).length;
+  const hasAbnormalCls = clsOrders.some((o) => o.result?.isAbnormal);
+
+  const opticalRxList = visit?.opticalPrescriptions || [];
+  const drugRxList = visit?.prescriptions || [];
+
+  const iopOdNum =
+    eyeExam.iopOd !== undefined && eyeExam.iopOd !== null && eyeExam.iopOd !== ''
+      ? Number(eyeExam.iopOd)
+      : null;
+  const iopOsNum =
+    eyeExam.iopOs !== undefined && eyeExam.iopOs !== null && eyeExam.iopOs !== ''
+      ? Number(eyeExam.iopOs)
+      : null;
+  const isIopHigh =
+    (iopOdNum !== null && iopOdNum > 21) || (iopOsNum !== null && iopOsNum > 21);
 
   // Clinical abnormal vital-sign highlighting for immediate bedside scanning
   const isPulseAbnormal =
@@ -412,6 +477,12 @@ export default function DoctorConsultationPage() {
   const isBpDiaAbnormal =
     vitals.bp_diastolic !== undefined && (vitals.bp_diastolic >= 90 || vitals.bp_diastolic < 60);
   const isSpo2Abnormal = vitals.spo2 !== undefined && vitals.spo2 < 95;
+  const hasAbnormalVital =
+    isPulseAbnormal || isTempAbnormal || isBpSysAbnormal || isBpDiaAbnormal || isSpo2Abnormal;
+  const hasAnyVital = Object.values(vitals).some(
+    (v) => v !== undefined && v !== null && String(v) !== '',
+  );
+  const openSectionCount = Object.values(openSections).filter(Boolean).length;
 
   const vitalInputClass = (abnormal: boolean) =>
     `mt-1 w-full rounded-lg border px-2.5 py-1.5 text-sm font-semibold tabular-nums transition ${
@@ -429,6 +500,9 @@ export default function DoctorConsultationPage() {
           </span>
           <span className="inline-flex items-center gap-1.5">
             <KbdKey>Ctrl + S</KbdKey> {t.doctor.shortcutSave}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <KbdKey>F4</KbdKey> Kê đơn thuốc nhanh
           </span>
         </div>
         <button
@@ -617,458 +691,678 @@ export default function DoctorConsultationPage() {
                     </div>
                   </div>
                 </div>
-              </div>
-
-              {/* OPHTHALMOLOGY: Đo Thị Lực / Đo Khúc Xạ 5 khối (OP002_BYT) + Nhãn áp + Sinh hiển vi */}
-              <EyeRefractionExamPanel
-                value={eyeExam}
-                onChange={setEyeExam}
-                onOpenHistory={() => setHistoryModalOpen(true)}
-                onOpenOpticalRxModal={async () => {
-                  await handleSaveClinical();
-                  setOpticalRxModalOpen(true);
-                }}
-                onOpenPrintRefraction={() =>
-                  setPrintEyeData({
-                    mode: 'refraction',
-                    formCode: visit.eyeExam?.formCode || visit.visitCode,
-                    clinic: visit.clinic,
-                    patient: visit.patient,
-                    icd10Codes: icd10Selected,
-                    diagnosisText: preliminaryDiagnosis || undefined,
-                    doctorName: visit.doctor?.fullName,
-                    createdAt: visit.createdAt,
-                    eyeExam,
-                  })
-                }
-              />
-
-              {/* Danh sách Đơn Kính đã tạo trong lượt khám */}
-              {visit.opticalPrescriptions && visit.opticalPrescriptions.length > 0 && (
-                <div className="space-y-3 rounded-2xl border border-teal-200 bg-teal-50/35 p-4 shadow-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="flex items-center gap-2 text-sm font-bold text-teal-900">
-                      <Glasses className="h-4 w-4 text-teal-600" />
-                      Đơn Kính Mắt đã kê trong lượt khám ({visit.opticalPrescriptions.length})
-                    </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E8F1F6] bg-[#F8FCFD] px-5 py-2 text-[11px] text-slate-600">
+                  <span>
+                    Nhấn vào từng thanh chức năng bên dưới để mở chi tiết khám &amp; chỉ định
+                    {openSectionCount > 0 ? ` (đang mở ${openSectionCount}/5 mục)` : ''}.
+                  </span>
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setOpticalRxModalOpen(true)}
-                      className="rounded-lg bg-teal-600 px-3 py-1 text-xs font-semibold text-white hover:bg-teal-700"
+                      onClick={expandAllSections}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#CBE4EC] bg-white px-2.5 py-1 font-semibold text-[#164E63] transition hover:bg-[#ECFEFF]"
                     >
-                      + Kê thêm đơn kính
+                      <ChevronsUpDown className="h-3 w-3" aria-hidden="true" /> Mở tất cả
+                    </button>
+                    <button
+                      type="button"
+                      onClick={collapseAllSections}
+                      disabled={openSectionCount === 0}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#CBE4EC] bg-white px-2.5 py-1 font-semibold text-slate-600 transition hover:bg-[#ECFEFF] disabled:opacity-40"
+                    >
+                      <ChevronsDownUp className="h-3 w-3" aria-hidden="true" /> Thu gọn tất cả
                     </button>
                   </div>
-                  <div className="space-y-2">
-                    {visit.opticalPrescriptions.map((opt) => (
-                      <div
-                        key={opt.id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-white p-3 text-xs"
+                </div>
+              </div>
+
+              {/* 5 COLLAPSIBLE FUNCTION BARS */}
+              <div className="space-y-3">
+                {/* BAR 1: Đo Thị Lực / Đo Khúc Xạ & Khám Mắt (OP002_BYT) */}
+                <ClinicalSectionBar
+                  icon={Eye}
+                  title="1. Đo Thị Lực / Đo Khúc Xạ & Khám Mắt (OP002_BYT)"
+                  subtitle="Nhãn áp (IOP), 5 khối đo khúc xạ chuẩn OP002_BYT, kết luận & khám sinh hiển vi"
+                  tone={isIopHigh ? 'rose' : 'cyan'}
+                  open={openSections.eye_exam}
+                  onToggle={() => toggleSection('eye_exam')}
+                  summary={
+                    <>
+                      {(iopOdNum !== null || iopOsNum !== null) && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                            isIopHigh
+                              ? 'bg-rose-600 text-white'
+                              : 'bg-[#ECFEFF] text-[#0E7490]'
+                          }`}
+                        >
+                          IOP: {iopOdNum ?? '—'}/{iopOsNum ?? '—'} mmHg
+                        </span>
+                      )}
+                      {eyeExam.conclusion ? (
+                        <span className="max-w-[260px] truncate rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                          {eyeExam.conclusion}
+                        </span>
+                      ) : (
+                        iopOdNum === null &&
+                        iopOsNum === null && (
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                            Chưa nhập khúc xạ
+                          </span>
+                        )
+                      )}
+                    </>
+                  }
+                  headerActions={
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setHistoryModalOpen(true)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#CBE4EC] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#164E63] hover:bg-[#ECFEFF]"
+                        title="Tra cứu bệnh án mắt cũ"
                       >
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono font-bold text-teal-800">{opt.code}</span>
-                            <span className="rounded-full bg-cyan-50 px-2 py-0.5 text-[10px] font-bold text-[#0E7490]">
-                              {opt.status}
-                            </span>
-                            {opt.isPaid && (
-                              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                                Đã thanh toán
+                        <History className="h-3.5 w-3.5" aria-hidden="true" /> Bệnh án cũ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPrintEyeData({
+                            mode: 'refraction',
+                            formCode: visit.eyeExam?.formCode || visit.visitCode,
+                            clinic: visit.clinic,
+                            patient: visit.patient,
+                            icd10Codes: icd10Selected,
+                            diagnosisText: preliminaryDiagnosis || undefined,
+                            doctorName: visit.doctor?.fullName,
+                            createdAt: visit.createdAt,
+                            eyeExam,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#0E7490] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#0E7490] hover:bg-[#ECFEFF]"
+                      >
+                        <Printer className="h-3.5 w-3.5" aria-hidden="true" /> In OP002
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await handleSaveClinical();
+                          setOpticalRxModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-teal-700"
+                      >
+                        <Glasses className="h-3.5 w-3.5" aria-hidden="true" /> Tạo Đơn Kính
+                      </button>
+                    </>
+                  }
+                >
+                  <EyeRefractionExamPanel
+                    embedded
+                    value={eyeExam}
+                    onChange={setEyeExam}
+                    onOpenHistory={() => setHistoryModalOpen(true)}
+                    onOpenOpticalRxModal={async () => {
+                      await handleSaveClinical();
+                      setOpticalRxModalOpen(true);
+                    }}
+                    onOpenPrintRefraction={() =>
+                      setPrintEyeData({
+                        mode: 'refraction',
+                        formCode: visit.eyeExam?.formCode || visit.visitCode,
+                        clinic: visit.clinic,
+                        patient: visit.patient,
+                        icd10Codes: icd10Selected,
+                        diagnosisText: preliminaryDiagnosis || undefined,
+                        doctorName: visit.doctor?.fullName,
+                        createdAt: visit.createdAt,
+                        eyeExam,
+                      })
+                    }
+                  />
+                </ClinicalSectionBar>
+
+                {/* BAR 2: Đơn Kính Mắt đã kê trong lượt khám */}
+                <ClinicalSectionBar
+                  icon={Glasses}
+                  title="2. Đơn Kính Mắt"
+                  subtitle="Danh sách đơn kính mắt đã kê trong lượt khám & in mẫu OP002_BYT"
+                  tone="teal"
+                  open={openSections.optical_rx}
+                  onToggle={() => toggleSection('optical_rx')}
+                  summary={
+                    opticalRxList.length > 0 ? (
+                      <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800 tabular-nums">
+                        {opticalRxList.length} đơn đã kê
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                        Chưa có đơn kính
+                      </span>
+                    )
+                  }
+                  headerActions={
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await handleSaveClinical();
+                        setOpticalRxModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-teal-700"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Kê đơn kính
+                    </button>
+                  }
+                >
+                  {opticalRxList.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-teal-200 bg-teal-50/30 p-5 text-center text-xs text-slate-600">
+                      Chưa có đơn kính mắt nào được tạo cho lượt khám này. Nhấn{' '}
+                      <strong className="text-teal-800">+ Kê đơn kính</strong> để lập đơn kính từ số
+                      đo khúc xạ.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {opticalRxList.map((opt) => (
+                        <div
+                          key={opt.id}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-[#FBFDFE] p-3 text-xs"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono font-bold text-teal-800">{opt.code}</span>
+                              <span className="rounded-full bg-cyan-50 px-2 py-0.5 text-[10px] font-bold text-[#0E7490]">
+                                {opt.status}
                               </span>
+                              {opt.isPaid && (
+                                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                                  Đã thanh toán
+                                </span>
+                              )}
+                            </div>
+                            <div className="font-mono text-[11px] text-slate-700">
+                              <strong>MP:</strong> {opt.odSph || '—'} {opt.odCyl || ''} ×{' '}
+                              {opt.odAxis ?? '—'} {opt.odAdd ? `ADD ${opt.odAdd}` : ''} &nbsp;|&nbsp;{' '}
+                              <strong>MT:</strong> {opt.osSph || '—'} {opt.osCyl || ''} ×{' '}
+                              {opt.osAxis ?? '—'} {opt.osAdd ? `ADD ${opt.osAdd}` : ''} &nbsp;|&nbsp;{' '}
+                              <strong>KCĐT:</strong> {opt.pdFar || '—'}/{opt.pdNear || '—'} mm
+                            </div>
+                            {(opt.lensProductName || opt.frameProductName) && (
+                              <div className="text-[11px] text-slate-600">
+                                {opt.lensProductName && <span>Tròng: {opt.lensProductName} • </span>}
+                                {opt.frameProductName && <span>Gọng: {opt.frameProductName} • </span>}
+                                <strong className="text-[#0E7490] tabular-nums">
+                                  {Number(opt.totalAmount).toLocaleString('vi-VN')} đ
+                                </strong>
+                              </div>
                             )}
                           </div>
-                          <div className="font-mono text-[11px] text-slate-700">
-                            <strong>MP:</strong> {opt.odSph || '—'} {opt.odCyl || ''} ×{' '}
-                            {opt.odAxis ?? '—'} {opt.odAdd ? `ADD ${opt.odAdd}` : ''} &nbsp;|&nbsp;{' '}
-                            <strong>MT:</strong> {opt.osSph || '—'} {opt.osCyl || ''} ×{' '}
-                            {opt.osAxis ?? '—'} {opt.osAdd ? `ADD ${opt.osAdd}` : ''} &nbsp;|&nbsp;{' '}
-                            <strong>KCĐT:</strong> {opt.pdFar || '—'}/{opt.pdNear || '—'} mm
-                          </div>
-                          {(opt.lensProductName || opt.frameProductName) && (
-                            <div className="text-[11px] text-slate-600">
-                              {opt.lensProductName && <span>Tròng: {opt.lensProductName} • </span>}
-                              {opt.frameProductName && <span>Gọng: {opt.frameProductName} • </span>}
-                              <strong className="text-[#0E7490]">
-                                {Number(opt.totalAmount).toLocaleString('vi-VN')} đ
-                              </strong>
-                            </div>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPrintEyeData({
+                                mode: 'prescription',
+                                formCode: opt.code,
+                                clinic: visit.clinic,
+                                patient: visit.patient,
+                                icd10Codes: icd10Selected,
+                                diagnosisText: preliminaryDiagnosis || undefined,
+                                doctorName: opt.doctor?.fullName || visit.doctor?.fullName,
+                                createdAt: opt.createdAt,
+                                eyeExam,
+                                opticalPrescription: opt,
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0E7490] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#155E75]"
+                          >
+                            <Printer className="h-3.5 w-3.5" aria-hidden="true" /> In Đơn Kính (OP002_BYT)
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPrintEyeData({
-                              mode: 'prescription',
-                              formCode: opt.code,
-                              clinic: visit.clinic,
-                              patient: visit.patient,
-                              icd10Codes: icd10Selected,
-                              diagnosisText: preliminaryDiagnosis || undefined,
-                              doctorName: opt.doctor?.fullName || visit.doctor?.fullName,
-                              createdAt: opt.createdAt,
-                              eyeExam,
-                              opticalPrescription: opt,
+                      ))}
+                    </div>
+                  )}
+                </ClinicalSectionBar>
+
+                {/* BAR 3: Sinh hiệu, Khám Lâm Sàng & Chẩn đoán ICD-10 */}
+                <ClinicalSectionBar
+                  icon={Activity}
+                  title={`3. ${t.doctor.section1Title.replace(/^\d+\.\s*/, '')}`}
+                  subtitle={t.doctor.vitalsHint}
+                  tone={hasAbnormalVital ? 'rose' : 'cyan'}
+                  open={openSections.clinical_icd}
+                  onToggle={() => toggleSection('clinical_icd')}
+                  summary={
+                    <>
+                      {hasAbnormalVital ? (
+                        <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                          Sinh hiệu bất thường
+                        </span>
+                      ) : hasAnyVital ? (
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                          Đã đo sinh hiệu
+                        </span>
+                      ) : null}
+                      {icd10Selected.length > 0 ? (
+                        <span className="rounded-full bg-[#ECFEFF] px-2 py-0.5 text-[11px] font-semibold text-[#0E7490]">
+                          ICD-10: {icd10Selected[0].code}
+                          {icd10Selected.length > 1 ? ` (+${icd10Selected.length - 1})` : ''}
+                        </span>
+                      ) : preliminaryDiagnosis ? (
+                        <span className="max-w-[240px] truncate rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                          {preliminaryDiagnosis}
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                          Chưa chẩn đoán ICD-10
+                        </span>
+                      )}
+                    </>
+                  }
+                >
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#E2EEF2] bg-[#F7FBFD] p-3.5 md:grid-cols-4 lg:grid-cols-7">
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-600">
+                          {t.doctor.pulse}
+                        </label>
+                        <input
+                          type="number"
+                          value={vitals.pulse ?? ''}
+                          onChange={(e) =>
+                            setVitals({
+                              ...vitals,
+                              pulse: e.target.value ? Number(e.target.value) : undefined,
                             })
                           }
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0E7490] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#155E75]"
-                        >
-                          <Printer className="h-3.5 w-3.5" /> In Đơn Kính (OP002_BYT)
-                        </button>
+                          className={vitalInputClass(isPulseAbnormal)}
+                        />
                       </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-600">
+                          Nhiệt độ (°C)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          value={vitals.temperature ?? ''}
+                          onChange={(e) =>
+                            setVitals({
+                              ...vitals,
+                              temperature: e.target.value ? Number(e.target.value) : undefined,
+                            })
+                          }
+                          className={vitalInputClass(isTempAbnormal)}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-600">HA Tâm thu</label>
+                        <input
+                          type="number"
+                          value={vitals.bp_systolic ?? ''}
+                          onChange={(e) =>
+                            setVitals({
+                              ...vitals,
+                              bp_systolic: e.target.value ? Number(e.target.value) : undefined,
+                            })
+                          }
+                          className={vitalInputClass(isBpSysAbnormal)}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-600">
+                          HA Tâm trương
+                        </label>
+                        <input
+                          type="number"
+                          value={vitals.bp_diastolic ?? ''}
+                          onChange={(e) =>
+                            setVitals({
+                              ...vitals,
+                              bp_diastolic: e.target.value ? Number(e.target.value) : undefined,
+                            })
+                          }
+                          className={vitalInputClass(isBpDiaAbnormal)}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-600">SpO2 (%)</label>
+                        <input
+                          type="number"
+                          value={vitals.spo2 ?? ''}
+                          onChange={(e) =>
+                            setVitals({
+                              ...vitals,
+                              spo2: e.target.value ? Number(e.target.value) : undefined,
+                            })
+                          }
+                          className={vitalInputClass(isSpo2Abnormal)}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-600">
+                          Cân nặng (kg)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          value={vitals.weight ?? ''}
+                          onChange={(e) =>
+                            setVitals({
+                              ...vitals,
+                              weight: e.target.value ? Number(e.target.value) : undefined,
+                            })
+                          }
+                          className={vitalInputClass(false)}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-600">
+                          Chiều cao (cm)
+                        </label>
+                        <input
+                          type="number"
+                          value={vitals.height ?? ''}
+                          onChange={(e) =>
+                            setVitals({
+                              ...vitals,
+                              height: e.target.value ? Number(e.target.value) : undefined,
+                            })
+                          }
+                          className={vitalInputClass(false)}
+                        />
+                      </div>
+                    </div>
 
-              {/* Vital Signs & Clinical Notes */}
-              <div className="space-y-4 rounded-2xl border border-[#DCEBF0] bg-white p-5 shadow-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8F1F6] pb-3">
-                  <h3 className="flex items-center gap-2 text-sm font-bold text-[#164E63]">
-                    <Activity className="h-4 w-4 text-[#0891B2]" aria-hidden="true" />
-                    {t.doctor.section1Title}
-                  </h3>
-                  <span className="text-[11px] text-slate-500">{t.doctor.vitalsHint}</span>
-                </div>
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-[#164E63]">
+                          Lý do khám
+                        </label>
+                        <input
+                          value={chiefComplaint}
+                          onChange={(e) => setChiefComplaint(e.target.value)}
+                          className="w-full rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] px-3 py-2 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-[#164E63]">
+                          Chẩn đoán sơ bộ
+                        </label>
+                        <input
+                          value={preliminaryDiagnosis}
+                          onChange={(e) => setPreliminaryDiagnosis(e.target.value)}
+                          className="w-full rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] px-3 py-2 text-sm"
+                        />
+                      </div>
+                      <div className="md:col-span-2">
+                        <label className="mb-1 block text-xs font-semibold text-[#164E63]">
+                          Bệnh sử &amp; Khám lâm sàng
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={clinicalNotes}
+                          onChange={(e) => setClinicalNotes(e.target.value)}
+                          className="w-full rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] px-3 py-2 text-sm"
+                          placeholder="Nhập diễn biến bệnh, khám chuyên khoa..."
+                        />
+                      </div>
+                    </div>
 
-                <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#E2EEF2] bg-[#F7FBFD] p-3.5 md:grid-cols-4 lg:grid-cols-7">
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-600">
-                      {t.doctor.pulse}
-                    </label>
-                    <input
-                      type="number"
-                      value={vitals.pulse ?? ''}
-                      onChange={(e) =>
-                        setVitals({
-                          ...vitals,
-                          pulse: e.target.value ? Number(e.target.value) : undefined,
-                        })
-                      }
-                      className={vitalInputClass(isPulseAbnormal)}
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-600">Nhiệt độ (°C)</label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      value={vitals.temperature ?? ''}
-                      onChange={(e) =>
-                        setVitals({
-                          ...vitals,
-                          temperature: e.target.value ? Number(e.target.value) : undefined,
-                        })
-                      }
-                      className={vitalInputClass(isTempAbnormal)}
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-600">HA Tâm thu</label>
-                    <input
-                      type="number"
-                      value={vitals.bp_systolic ?? ''}
-                      onChange={(e) =>
-                        setVitals({
-                          ...vitals,
-                          bp_systolic: e.target.value ? Number(e.target.value) : undefined,
-                        })
-                      }
-                      className={vitalInputClass(isBpSysAbnormal)}
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-600">HA Tâm trương</label>
-                    <input
-                      type="number"
-                      value={vitals.bp_diastolic ?? ''}
-                      onChange={(e) =>
-                        setVitals({
-                          ...vitals,
-                          bp_diastolic: e.target.value ? Number(e.target.value) : undefined,
-                        })
-                      }
-                      className={vitalInputClass(isBpDiaAbnormal)}
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-600">SpO2 (%)</label>
-                    <input
-                      type="number"
-                      value={vitals.spo2 ?? ''}
-                      onChange={(e) =>
-                        setVitals({
-                          ...vitals,
-                          spo2: e.target.value ? Number(e.target.value) : undefined,
-                        })
-                      }
-                      className={vitalInputClass(isSpo2Abnormal)}
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-600">Cân nặng (kg)</label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      value={vitals.weight ?? ''}
-                      onChange={(e) =>
-                        setVitals({
-                          ...vitals,
-                          weight: e.target.value ? Number(e.target.value) : undefined,
-                        })
-                      }
-                      className={vitalInputClass(false)}
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-600">Chiều cao (cm)</label>
-                    <input
-                      type="number"
-                      value={vitals.height ?? ''}
-                      onChange={(e) =>
-                        setVitals({
-                          ...vitals,
-                          height: e.target.value ? Number(e.target.value) : undefined,
-                        })
-                      }
-                      className={vitalInputClass(false)}
-                    />
-                  </div>
-                </div>
+                    {/* ICD-10 Autocomplete Selector */}
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#164E63]">
+                        Chẩn đoán chuẩn ICD-10 (Bệnh chính &amp; Bệnh kèm)
+                      </label>
+                      <div className="relative">
+                        <Search
+                          className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
+                          aria-hidden="true"
+                        />
+                        <input
+                          value={icdQuery}
+                          onChange={(e) => setIcdQuery(e.target.value)}
+                          placeholder="Gõ mã ICD-10 (VD: H52.1, H10.9) hoặc tên bệnh..."
+                          className="w-full rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] py-2 pr-3 pl-9 text-sm"
+                        />
+                        {icdSuggestions.length > 0 && (
+                          <div className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-xl border border-[#CBE4EC] bg-white shadow-lg">
+                            {icdSuggestions.map((s) => (
+                              <button
+                                key={s.code}
+                                type="button"
+                                onClick={() => addIcd10(s)}
+                                className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs transition hover:bg-[#ECFEFF]"
+                              >
+                                <span className="font-mono font-bold text-[#0E7490]">{s.code}</span>
+                                <span className="text-slate-800">{s.nameVi}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
 
-                <div className="grid gap-3 md:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#164E63]">
-                      Lý do khám
-                    </label>
-                    <input
-                      value={chiefComplaint}
-                      onChange={(e) => setChiefComplaint(e.target.value)}
-                      className="w-full rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#164E63]">
-                      Chẩn đoán sơ bộ
-                    </label>
-                    <input
-                      value={preliminaryDiagnosis}
-                      onChange={(e) => setPreliminaryDiagnosis(e.target.value)}
-                      className="w-full rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div className="md:col-span-2">
-                    <label className="mb-1 block text-xs font-semibold text-[#164E63]">
-                      Bệnh sử &amp; Khám lâm sàng
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={clinicalNotes}
-                      onChange={(e) => setClinicalNotes(e.target.value)}
-                      className="w-full rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] px-3 py-2 text-sm"
-                      placeholder="Nhập diễn biến bệnh, khám tim phổi, họng, bụng..."
-                    />
-                  </div>
-                </div>
-
-                {/* ICD-10 Autocomplete Selector */}
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#164E63]">
-                    Chẩn đoán chuẩn ICD-10 (Bệnh chính &amp; Bệnh kèm)
-                  </label>
-                  <div className="relative">
-                    <Search
-                      className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
-                      aria-hidden="true"
-                    />
-                    <input
-                      value={icdQuery}
-                      onChange={(e) => setIcdQuery(e.target.value)}
-                      placeholder="Gõ mã ICD-10 (VD: J06, I10) hoặc tên bệnh..."
-                      className="w-full rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] py-2 pr-3 pl-9 text-sm"
-                    />
-                    {icdSuggestions.length > 0 && (
-                      <div className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-xl border border-[#CBE4EC] bg-white shadow-lg">
-                        {icdSuggestions.map((s) => (
-                          <button
-                            key={s.code}
-                            type="button"
-                            onClick={() => addIcd10(s)}
-                            className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs transition hover:bg-[#ECFEFF]"
+                      <div className="mt-2.5 flex flex-wrap gap-2">
+                        {icd10Selected.map((entry) => (
+                          <span
+                            key={entry.code}
+                            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
+                              entry.is_primary
+                                ? 'bg-[#0E7490] text-white'
+                                : 'border border-[#CBE4EC] bg-[#F7FBFD] text-[#164E63]'
+                            }`}
                           >
-                            <span className="font-mono font-bold text-[#0E7490]">{s.code}</span>
-                            <span className="text-slate-800">{s.nameVi}</span>
-                          </button>
+                            <span className="font-mono">{entry.code}</span> — {entry.name}
+                            {entry.is_primary && (
+                              <span className="rounded bg-white/20 px-1.5 py-0.5 text-[10px]">
+                                Chính
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => removeIcd10(entry.code)}
+                              aria-label={`Xóa mã ${entry.code}`}
+                              className="rounded-full p-0.5 transition hover:bg-black/15"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </ClinicalSectionBar>
+
+                {/* BAR 4: Chỉ định Cận Lâm Sàng (CLS) & Kết quả */}
+                <ClinicalSectionBar
+                  icon={FlaskConical}
+                  title={`4. ${t.doctor.section2Title.replace(/^\d+\.\s*/, '')}`}
+                  subtitle="Chỉ định OCT, chụp đáy mắt, siêu âm mắt A/B, thị trường, thủ thuật & xem kết quả trả về"
+                  tone={hasAbnormalCls ? 'rose' : 'cyan'}
+                  open={openSections.cls_orders}
+                  onToggle={() => toggleSection('cls_orders')}
+                  summary={
+                    clsOrders.length === 0 ? (
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                        Chưa có chỉ định
+                      </span>
+                    ) : (
+                      <>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                            clsCompletedCount === clsOrders.length
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-amber-50 text-amber-800'
+                          }`}
+                        >
+                          {clsCompletedCount}/{clsOrders.length} hoàn tất
+                        </span>
+                        {clsUnpaidCount > 0 && (
+                          <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 tabular-nums">
+                            {clsUnpaidCount} chưa thu phí
+                          </span>
+                        )}
+                        {hasAbnormalCls && (
+                          <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                            Có KQ bất thường
+                          </span>
+                        )}
+                      </>
+                    )
+                  }
+                >
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap gap-2">
+                      <select
+                        value={selectedClsServiceId}
+                        onChange={(e) => setSelectedClsServiceId(e.target.value)}
+                        className="min-w-[220px] flex-1 rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] px-3 py-2 text-sm"
+                      >
+                        {clsCatalog.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            [{s.category}] {s.name} — {Number(s.unitPrice).toLocaleString('vi-VN')}đ
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        value={clsIndication}
+                        onChange={(e) => setClsIndication(e.target.value)}
+                        placeholder="Ghi chú chỉ định..."
+                        className="w-full rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] px-3 py-2 text-sm sm:w-60"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleAddClsOrder()}
+                        className="flex items-center gap-1.5 rounded-xl bg-[#0E7490] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#155E75]"
+                      >
+                        <Plus className="h-4 w-4" aria-hidden="true" /> Chỉ định CLS
+                      </button>
+                    </div>
+
+                    {clsOrders.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-[#CBE4EC] bg-[#F7FBFD] p-4 text-center text-xs text-slate-500">
+                        Chưa có chỉ định cận lâm sàng nào cho lượt khám này.
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {clsOrders.map((order) => (
+                          <div
+                            key={order.id}
+                            className="rounded-xl border border-[#DCEBF0] bg-[#F8FCFD] p-3.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <span className="font-mono text-xs font-semibold text-[#0E7490]">
+                                  {order.orderCode}
+                                </span>{' '}
+                                <span className="text-sm font-bold text-[#0F172A]">
+                                  {order.service.name}
+                                </span>
+                                {order.assignedRoom && (
+                                  <span className="ml-2 text-xs text-slate-500">
+                                    ({order.assignedRoom.name})
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                                    order.isPaid
+                                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                      : 'border-rose-200 bg-rose-50 text-rose-800'
+                                  }`}
+                                >
+                                  {order.isPaid ? 'Đã thu phí' : 'Chưa thanh toán'}
+                                </span>
+                                <ServiceOrderStatusBadge status={order.status} />
+                                {!order.isPaid && order.status === 'ORDERED' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleCancelOrder(order.id)}
+                                    className="rounded-lg p-1 text-rose-600 transition hover:bg-rose-100"
+                                    title="Hủy chỉ định"
+                                    aria-label="Hủy chỉ định"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {order.result && (
+                              <div
+                                className={`mt-2.5 rounded-xl border p-3 text-xs ${
+                                  order.result.isAbnormal
+                                    ? 'border-rose-300 bg-rose-50 text-rose-900'
+                                    : 'border-emerald-200 bg-white text-slate-800'
+                                }`}
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-1 font-bold">
+                                  <span>
+                                    Kết luận CLS{' '}
+                                    {order.result.isAbnormal ? '(CẢNH BÁO BẤT THƯỜNG)' : ''}:
+                                  </span>
+                                  <span className="font-normal text-slate-500">
+                                    Thực hiện bởi: {order.result.performedBy?.fullName || 'CLS'}
+                                  </span>
+                                </div>
+                                <p className="mt-1 whitespace-pre-wrap">
+                                  {order.result.resultSummary}
+                                </p>
+                                {order.result.resultData &&
+                                  Object.keys(order.result.resultData).length > 0 && (
+                                    <div className="mt-2 flex flex-wrap gap-2">
+                                      {Object.entries(order.result.resultData).map(([k, v]) => (
+                                        <span
+                                          key={k}
+                                          className="rounded-md border border-[#DCEBF0] bg-[#F7FBFD] px-2 py-0.5 font-mono text-[11px] tabular-nums"
+                                        >
+                                          <strong>{k}:</strong> {String(v)}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                              </div>
+                            )}
+                          </div>
                         ))}
                       </div>
                     )}
                   </div>
+                </ClinicalSectionBar>
 
-                  <div className="mt-2.5 flex flex-wrap gap-2">
-                    {icd10Selected.map((entry) => (
-                      <span
-                        key={entry.code}
-                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
-                          entry.is_primary
-                            ? 'bg-[#0E7490] text-white'
-                            : 'border border-[#CBE4EC] bg-[#F7FBFD] text-[#164E63]'
-                        }`}
-                      >
-                        <span className="font-mono">{entry.code}</span> — {entry.name}
-                        {entry.is_primary && (
-                          <span className="rounded bg-white/20 px-1.5 py-0.5 text-[10px]">
-                            Chính
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => removeIcd10(entry.code)}
-                          aria-label={`Xóa mã ${entry.code}`}
-                          className="rounded-full p-0.5 transition hover:bg-black/15"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
+                {/* BAR 5: Kê đơn Thuốc & Liên thông Cổng Đơn thuốc Quốc gia */}
+                <ClinicalSectionBar
+                  icon={Pill}
+                  title="5. Kê đơn Thuốc & Liên thông Cổng Đơn thuốc Quốc gia"
+                  subtitle="Kê thuốc nhỏ mắt/uống chuẩn mã BYT, in đơn QR & đẩy đơn lên donthuocquocgia.vn (Phím tắt F4)"
+                  tone="teal"
+                  open={openSections.prescriptions}
+                  onToggle={() => toggleSection('prescriptions')}
+                  summary={
+                    drugRxList.length > 0 ? (
+                      <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800 tabular-nums">
+                        {drugRxList.length} đơn thuốc
                       </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* CLS Service Orders & Results */}
-              <div className="space-y-4 rounded-2xl border border-[#DCEBF0] bg-white p-5 shadow-xs">
-                <h3 className="flex items-center gap-2 border-b border-[#E8F1F6] pb-3 text-sm font-bold text-[#164E63]">
-                  <FlaskConical className="h-4 w-4 text-[#0891B2]" aria-hidden="true" />
-                  {t.doctor.section2Title}
-                </h3>
-
-                <div className="flex flex-wrap gap-2">
-                  <select
-                    value={selectedClsServiceId}
-                    onChange={(e) => setSelectedClsServiceId(e.target.value)}
-                    className="min-w-[220px] flex-1 rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] px-3 py-2 text-sm"
-                  >
-                    {clsCatalog.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        [{s.category}] {s.name} — {Number(s.unitPrice).toLocaleString('vi-VN')}đ
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    value={clsIndication}
-                    onChange={(e) => setClsIndication(e.target.value)}
-                    placeholder="Ghi chú chỉ định..."
-                    className="w-full rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] px-3 py-2 text-sm sm:w-60"
+                    ) : (
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                        Chưa kê đơn
+                      </span>
+                    )
+                  }
+                >
+                  <PrescriptionPanel
+                    embedded
+                    autoFocusTrigger={rxFocusTrigger}
+                    visitId={visit.id}
+                    patient={visit.patient}
+                    icd10Codes={icd10Selected}
+                    vitalWeight={vitals.weight}
+                    existingPrescriptions={drugRxList}
+                    onCompleted={() => {
+                      void handleOpenVisit(visit.id, false);
+                      void loadQueue();
+                    }}
+                    onNotify={notify}
                   />
-                  <button
-                    type="button"
-                    onClick={() => void handleAddClsOrder()}
-                    className="flex items-center gap-1.5 rounded-xl bg-[#0E7490] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#155E75]"
-                  >
-                    <Plus className="h-4 w-4" aria-hidden="true" /> Chỉ định CLS
-                  </button>
-                </div>
-
-                {clsOrders.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-[#CBE4EC] bg-[#F7FBFD] p-4 text-center text-xs text-slate-500">
-                    Chưa có chỉ định cận lâm sàng nào cho lượt khám này.
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    {clsOrders.map((order) => (
-                      <div
-                        key={order.id}
-                        className="rounded-xl border border-[#DCEBF0] bg-[#F8FCFD] p-3.5"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <span className="font-mono text-xs font-semibold text-[#0E7490]">
-                              {order.orderCode}
-                            </span>{' '}
-                            <span className="text-sm font-bold text-[#0F172A]">
-                              {order.service.name}
-                            </span>
-                            {order.assignedRoom && (
-                              <span className="ml-2 text-xs text-slate-500">
-                                ({order.assignedRoom.name})
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                                order.isPaid
-                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                  : 'border-rose-200 bg-rose-50 text-rose-800'
-                              }`}
-                            >
-                              {order.isPaid ? 'Đã thu phí' : 'Chưa thanh toán'}
-                            </span>
-                            <ServiceOrderStatusBadge status={order.status} />
-                            {!order.isPaid && order.status === 'ORDERED' && (
-                              <button
-                                type="button"
-                                onClick={() => void handleCancelOrder(order.id)}
-                                className="rounded-lg p-1 text-rose-600 transition hover:bg-rose-100"
-                                title="Hủy chỉ định"
-                                aria-label="Hủy chỉ định"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {order.result && (
-                          <div
-                            className={`mt-2.5 rounded-xl border p-3 text-xs ${
-                              order.result.isAbnormal
-                                ? 'border-rose-300 bg-rose-50 text-rose-900'
-                                : 'border-emerald-200 bg-white text-slate-800'
-                            }`}
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-1 font-bold">
-                              <span>
-                                Kết luận CLS{' '}
-                                {order.result.isAbnormal ? '(CẢNH BÁO BẤT THƯỜNG)' : ''}:
-                              </span>
-                              <span className="font-normal text-slate-500">
-                                Thực hiện bởi: {order.result.performedBy?.fullName || 'CLS'}
-                              </span>
-                            </div>
-                            <p className="mt-1 whitespace-pre-wrap">{order.result.resultSummary}</p>
-                            {order.result.resultData &&
-                              Object.keys(order.result.resultData).length > 0 && (
-                                <div className="mt-2 flex flex-wrap gap-2">
-                                  {Object.entries(order.result.resultData).map(([k, v]) => (
-                                    <span
-                                      key={k}
-                                      className="rounded-md border border-[#DCEBF0] bg-[#F7FBFD] px-2 py-0.5 font-mono text-[11px] tabular-nums"
-                                    >
-                                      <strong>{k}:</strong> {String(v)}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
+                </ClinicalSectionBar>
               </div>
-
-              {/* Section 3: Prescribing & National Prescription Gateway (Step 5) */}
-              <PrescriptionPanel
-                visitId={visit.id}
-                patient={visit.patient}
-                icd10Codes={icd10Selected}
-                vitalWeight={vitals.weight}
-                existingPrescriptions={visit.prescriptions || []}
-                onCompleted={() => {
-                  void handleOpenVisit(visit.id, false);
-                  void loadQueue();
-                }}
-                onNotify={notify}
-              />
             </>
           )}
         </div>
@@ -1083,6 +1377,7 @@ export default function DoctorConsultationPage() {
           onNotify={notify}
           onCreated={(created, warnings) => {
             setOpticalRxModalOpen(false);
+            setOpenSections((prev) => ({ ...prev, optical_rx: true }));
             notify(
               'ok',
               `Đã tạo Đơn kính ${created.code}${warnings?.length ? ` (Lưu ý: ${warnings[0]})` : ''}`,

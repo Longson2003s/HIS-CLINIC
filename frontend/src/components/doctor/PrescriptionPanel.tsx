@@ -175,6 +175,8 @@ interface PrescriptionPanelProps {
   existingPrescriptions: ExistingPrescription[];
   onCompleted: () => void;
   onNotify: (type: 'ok' | 'err', text: string) => void;
+  embedded?: boolean;
+  autoFocusTrigger?: number;
 }
 
 export function PrescriptionPanel({
@@ -185,6 +187,8 @@ export function PrescriptionPanel({
   existingPrescriptions,
   onCompleted,
   onNotify,
+  embedded = false,
+  autoFocusTrigger,
 }: PrescriptionPanelProps) {
   const medSearchRef = useRef<HTMLInputElement>(null);
 
@@ -225,6 +229,13 @@ export function PrescriptionPanel({
     setRecreateTarget(null);
     setCancelReason('');
   }, [visitId, patient, vitalWeight]);
+
+  // Focus medicine search when triggered externally (e.g. F4 expands section)
+  useEffect(() => {
+    if (autoFocusTrigger && autoFocusTrigger > 0) {
+      medSearchRef.current?.focus();
+    }
+  }, [autoFocusTrigger]);
 
   // Keyboard shortcut F4 -> focus medicine search
   useEffect(() => {
@@ -492,17 +503,25 @@ export function PrescriptionPanel({
   }
 
   return (
-    <div className="space-y-4 rounded-xl border border-teal-200 bg-white p-5 shadow-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-          <Pill className="h-4 w-4 text-teal-600" />
-          3. Kê đơn Thuốc & Liên thông Cổng Đơn thuốc Quốc gia (donthuocquocgia.vn)
-        </h3>
-        <span className="text-[11px] text-slate-500">
-          Phím tắt <kbd className="rounded bg-slate-200 px-1.5 py-0.5 font-mono">F4</kbd> tìm thuốc
-          nhanh
-        </span>
-      </div>
+    <div
+      className={
+        embedded
+          ? 'space-y-4'
+          : 'space-y-4 rounded-xl border border-teal-200 bg-white p-5 shadow-xs'
+      }
+    >
+      {!embedded && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+            <Pill className="h-4 w-4 text-teal-600" />
+            3. Kê đơn Thuốc & Liên thông Cổng Đơn thuốc Quốc gia (donthuocquocgia.vn)
+          </h3>
+          <span className="text-[11px] text-slate-500">
+            Phím tắt <kbd className="rounded bg-slate-200 px-1.5 py-0.5 font-mono">F4</kbd> tìm thuốc
+            nhanh
+          </span>
+        </div>
+      )}
 
       {/* Cancel & Recreate Banner */}
       {recreateTarget && (
