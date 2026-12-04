@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Check, Printer, X } from 'lucide-react';
+import { PrintModalPortal } from '@/components/ui/PrintModalPortal';
 import {
   EyeExamRecord,
   EyeRefractionBlock,
@@ -78,47 +79,47 @@ function PrintRefractionTable({
   const od = block?.od;
   const os = block?.os;
   return (
-    <div className="mb-2.5">
+    <div className="his-print-avoid-break mb-2.5 print:mb-1.5">
       <div className="mb-0.5 text-[12px] font-semibold text-black">{title}</div>
       <table className="w-full border-collapse border border-black text-[11px] text-black">
         <thead>
           <tr>
-            <th className="w-10 border border-black px-1.5 py-1 text-left font-normal" />
-            <th className="w-24 border border-black px-1.5 py-1 text-left font-normal">Không Kính</th>
-            <th className="w-16 border border-black px-1.5 py-1 text-left font-normal">Cầu</th>
-            <th className="w-16 border border-black px-1.5 py-1 text-left font-normal">Trụ</th>
-            <th className="w-16 border border-black px-1.5 py-1 text-left font-normal">Trục</th>
-            <th className="w-20 border border-black px-1.5 py-1 text-left font-normal">Có Kính</th>
+            <th className="w-10 border border-black px-1.5 py-1 text-left font-normal print:py-0.5" />
+            <th className="w-24 border border-black px-1.5 py-1 text-left font-normal print:py-0.5">Không Kính</th>
+            <th className="w-16 border border-black px-1.5 py-1 text-left font-normal print:py-0.5">Cầu</th>
+            <th className="w-16 border border-black px-1.5 py-1 text-left font-normal print:py-0.5">Trụ</th>
+            <th className="w-16 border border-black px-1.5 py-1 text-left font-normal print:py-0.5">Trục</th>
+            <th className="w-20 border border-black px-1.5 py-1 text-left font-normal print:py-0.5">Có Kính</th>
             {includeAdd && (
-              <th className="w-20 border border-black px-1.5 py-1 text-left font-normal">ADD</th>
+              <th className="w-20 border border-black px-1.5 py-1 text-left font-normal print:py-0.5">ADD</th>
             )}
-            <th className="w-28 border border-black px-1.5 py-1 text-left font-normal">KCĐT</th>
+            <th className="w-28 border border-black px-1.5 py-1 text-left font-normal print:py-0.5">KCĐT</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td className="border border-black px-1.5 py-1 font-bold">MP</td>
-            <td className="border border-black px-1.5 py-1 font-bold">{od?.vaUncorrected || ''}</td>
-            <td className="border border-black px-1.5 py-1 font-bold">{od?.sph || ''}</td>
-            <td className="border border-black px-1.5 py-1 font-bold">{od?.cyl || ''}</td>
-            <td className="border border-black px-1.5 py-1 font-bold">{od?.axis || ''}</td>
-            <td className="border border-black px-1.5 py-1 font-bold">{od?.vaCorrected || ''}</td>
+            <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">MP</td>
+            <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">{od?.vaUncorrected || ''}</td>
+            <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">{od?.sph || ''}</td>
+            <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">{od?.cyl || ''}</td>
+            <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">{od?.axis || ''}</td>
+            <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">{od?.vaCorrected || ''}</td>
             {includeAdd && (
-              <td className="border border-black px-1.5 py-1 font-bold">{od?.add || ''}</td>
+              <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">{od?.add || ''}</td>
             )}
-            <td rowSpan={2} className="border border-black px-1.5 py-1 text-center font-bold">
+            <td rowSpan={2} className="border border-black px-1.5 py-1 text-center font-bold print:py-0.5">
               {formatPdPair(block)}
             </td>
           </tr>
           <tr>
-            <td className="border border-black px-1.5 py-1 font-bold">MT</td>
-            <td className="border border-black px-1.5 py-1 font-bold">{os?.vaUncorrected || ''}</td>
-            <td className="border border-black px-1.5 py-1 font-bold">{os?.sph || ''}</td>
-            <td className="border border-black px-1.5 py-1 font-bold">{os?.cyl || ''}</td>
-            <td className="border border-black px-1.5 py-1 font-bold">{os?.axis || ''}</td>
-            <td className="border border-black px-1.5 py-1 font-bold">{os?.vaCorrected || ''}</td>
+            <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">MT</td>
+            <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">{os?.vaUncorrected || ''}</td>
+            <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">{os?.sph || ''}</td>
+            <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">{os?.cyl || ''}</td>
+            <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">{os?.axis || ''}</td>
+            <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">{os?.vaCorrected || ''}</td>
             {includeAdd && (
-              <td className="border border-black px-1.5 py-1 font-bold">{os?.add || ''}</td>
+              <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">{os?.add || ''}</td>
             )}
           </tr>
         </tbody>
@@ -160,8 +161,8 @@ export function OphthalmologyPrintModal({
     Math.max(0, new Date().getFullYear() - new Date(data.patient.dob).getFullYear());
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-      <div className="his-print-paper max-h-[94vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white p-6 text-black shadow-2xl">
+    <PrintModalPortal className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 p-4">
+      <div className="his-print-paper max-h-[94vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white p-6 text-black shadow-2xl print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:p-0 print:shadow-none">
         {/* Toolbar (hidden on print) */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 print:hidden">
           <div className="flex items-center gap-2">
@@ -214,9 +215,9 @@ export function OphthalmologyPrintModal({
         </div>
 
         {/* Printable Document Body (Matches OP002_BYT PDFs) */}
-        <div className="font-serif text-[12px] leading-snug text-black">
+        <div className="his-print-doc text-[13px] leading-snug text-black">
           {/* Header Row */}
-          <div className="mb-3 flex items-start justify-between gap-4">
+          <div className="mb-3 flex items-start justify-between gap-4 print:mb-2">
             <div className="flex items-start gap-3">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border-2 border-emerald-700 bg-emerald-50 text-center text-[10px] font-bold text-emerald-800">
                 EYE
@@ -245,7 +246,7 @@ export function OphthalmologyPrintModal({
               <img
                 src={qrUrl}
                 alt={formCode}
-                className="mx-auto my-0.5 h-14 w-14 border border-slate-300"
+                className="mx-auto my-0.5 h-14 w-14 border border-slate-300 print:h-12 print:w-12"
               />
               <div className="font-mono font-bold">{data.patient.patientCode}</div>
               <div>Mã phiếu: {formCode}</div>
@@ -253,12 +254,12 @@ export function OphthalmologyPrintModal({
           </div>
 
           {/* Document Title */}
-          <h1 className="mb-3 text-center text-[17px] font-bold tracking-wide uppercase">
+          <h1 className="mb-3 text-center text-[17px] font-bold tracking-wide uppercase print:mb-2">
             PHIẾU KẾT QUẢ ĐO THỊ LỰC/ĐO KHÚC XẠ MÁY
           </h1>
 
           {/* Administrative Info */}
-          <div className="mb-3 space-y-1 text-[12px]">
+          <div className="mb-3 space-y-1 text-[12px] print:mb-2 print:space-y-0.5">
             <div className="flex flex-wrap gap-x-6">
               <div>
                 <span className="font-bold">Họ tên BN:</span>{' '}
@@ -316,18 +317,18 @@ export function OphthalmologyPrintModal({
           />
 
           {/* Skiascopy */}
-          <div className="mb-3">
-            <div className="mb-1 text-[12px] font-semibold">Skiascopy:</div>
+          <div className="his-print-avoid-break mb-3 print:mb-2">
+            <div className="mb-1 text-[12px] font-semibold print:mb-0.5">Skiascopy:</div>
             <div className="grid grid-cols-2 gap-6 pl-4">
               <div className="flex items-center gap-2">
                 <span className="font-semibold">MP</span>
-                <div className="min-h-[24px] flex-1 border border-black px-2 py-0.5 font-bold">
+                <div className="min-h-[24px] flex-1 border border-black px-2 py-0.5 font-bold print:min-h-[20px]">
                   {ex?.skiascopyOd || ''}
                 </div>
               </div>
               <div className="flex items-center gap-2">
                 <span className="font-semibold">MT</span>
-                <div className="min-h-[24px] flex-1 border border-black px-2 py-0.5 font-bold">
+                <div className="min-h-[24px] flex-1 border border-black px-2 py-0.5 font-bold print:min-h-[20px]">
                   {ex?.skiascopyOs || ''}
                 </div>
               </div>
@@ -342,44 +343,44 @@ export function OphthalmologyPrintModal({
               includeAdd={false}
             />
           ) : (
-            <div className="mb-3">
-              <h2 className="mb-2 text-center text-[15px] font-bold uppercase">ĐƠN KÍNH</h2>
+            <div className="his-print-avoid-break mb-3 print:mb-2">
+              <h2 className="mb-2 text-center text-[15px] font-bold uppercase print:mb-1">ĐƠN KÍNH</h2>
 
-              <div className="mb-2.5 grid grid-cols-12 items-start gap-4">
+              <div className="mb-2.5 grid grid-cols-12 items-start gap-4 print:mb-1.5">
                 {/* Left: OD / OS / KCĐT table */}
                 <div className="col-span-8">
                   <table className="w-full border-collapse border border-black text-[11px]">
                     <thead>
                       <tr>
-                        <th className="w-10 border border-black px-1.5 py-1 text-left font-normal" />
-                        <th className="border border-black px-1.5 py-1 text-left font-normal">Cầu</th>
-                        <th className="border border-black px-1.5 py-1 text-left font-normal">Trụ</th>
-                        <th className="border border-black px-1.5 py-1 text-left font-normal">Trục</th>
-                        <th className="border border-black px-1.5 py-1 text-left font-normal">ADD</th>
-                        <th className="w-24 border border-black px-1.5 py-1 text-left font-normal">KCĐT</th>
+                        <th className="w-10 border border-black px-1.5 py-1 text-left font-normal print:py-0.5" />
+                        <th className="border border-black px-1.5 py-1 text-left font-normal print:py-0.5">Cầu</th>
+                        <th className="border border-black px-1.5 py-1 text-left font-normal print:py-0.5">Trụ</th>
+                        <th className="border border-black px-1.5 py-1 text-left font-normal print:py-0.5">Trục</th>
+                        <th className="border border-black px-1.5 py-1 text-left font-normal print:py-0.5">ADD</th>
+                        <th className="w-24 border border-black px-1.5 py-1 text-left font-normal print:py-0.5">KCĐT</th>
                       </tr>
                     </thead>
                     <tbody>
                       <tr>
-                        <td className="border border-black px-1.5 py-1 font-bold">MP</td>
-                        <td className="border border-black px-1.5 py-1 font-bold">{rx.odSph || ''}</td>
-                        <td className="border border-black px-1.5 py-1 font-bold">{rx.odCyl || ''}</td>
-                        <td className="border border-black px-1.5 py-1 font-bold">
+                        <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">MP</td>
+                        <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">{rx.odSph || ''}</td>
+                        <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">{rx.odCyl || ''}</td>
+                        <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">
                           {rx.odAxis != null ? rx.odAxis : ''}
                         </td>
-                        <td className="border border-black px-1.5 py-1 font-bold">{rx.odAdd || ''}</td>
-                        <td rowSpan={2} className="border border-black px-1.5 py-1 text-center font-bold">
+                        <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">{rx.odAdd || ''}</td>
+                        <td rowSpan={2} className="border border-black px-1.5 py-1 text-center font-bold print:py-0.5">
                           {rx.pdFar || rx.pdNear ? `${rx.pdFar || ''}/${rx.pdNear || ''} mm` : '/ mm'}
                         </td>
                       </tr>
                       <tr>
-                        <td className="border border-black px-1.5 py-1 font-bold">MT</td>
-                        <td className="border border-black px-1.5 py-1 font-bold">{rx.osSph || ''}</td>
-                        <td className="border border-black px-1.5 py-1 font-bold">{rx.osCyl || ''}</td>
-                        <td className="border border-black px-1.5 py-1 font-bold">
+                        <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">MT</td>
+                        <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">{rx.osSph || ''}</td>
+                        <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">{rx.osCyl || ''}</td>
+                        <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">
                           {rx.osAxis != null ? rx.osAxis : ''}
                         </td>
-                        <td className="border border-black px-1.5 py-1 font-bold">{rx.osAdd || ''}</td>
+                        <td className="border border-black px-1.5 py-1 font-bold print:py-0.5">{rx.osAdd || ''}</td>
                       </tr>
                     </tbody>
                   </table>
@@ -387,8 +388,8 @@ export function OphthalmologyPrintModal({
 
                 {/* Right: Đề nghị cấp mới / thay mới tròng kính */}
                 <div className="col-span-4 text-[11px]">
-                  <div className="mb-1.5 font-semibold">Đề nghị cấp mới / thay mới tròng kính:</div>
-                  <div className="grid grid-cols-2 gap-1.5">
+                  <div className="mb-1.5 font-semibold print:mb-1">Đề nghị cấp mới / thay mới tròng kính:</div>
+                  <div className="grid grid-cols-2 gap-1.5 print:gap-1">
                     {RENEWAL_TARGET_OPTIONS.map((opt) => {
                       const checked = (rx.renewalTargets || []).includes(opt.code);
                       return (
@@ -412,8 +413,8 @@ export function OphthalmologyPrintModal({
 
               {/* 10 Loại tròng đề nghị (4-column grid matching đo thị lực đơn kính.pdf) */}
               <div className="text-[11px]">
-                <div className="mb-1 font-semibold">Loại tròng đề nghị:</div>
-                <div className="grid grid-cols-3 gap-x-3 gap-y-1">
+                <div className="mb-1 font-semibold print:mb-0.5">Loại tròng đề nghị:</div>
+                <div className="grid grid-cols-3 gap-x-3 gap-y-1 print:gap-y-0.5">
                   {RECOMMENDED_LENS_OPTIONS.map((opt) => {
                     const checked = (rx.recommendedLensTypes || []).includes(opt.code);
                     return (
@@ -435,7 +436,7 @@ export function OphthalmologyPrintModal({
               </div>
 
               {(rx.lensProductName || rx.frameProductName) && (
-                <div className="mt-2 rounded border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-[11px]">
+                <div className="mt-2 rounded border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-[11px] print:mt-1 print:py-1">
                   {rx.lensProductName && (
                     <div>
                       <strong>Tròng chọn:</strong> {rx.lensProductName}
@@ -452,8 +453,8 @@ export function OphthalmologyPrintModal({
           )}
 
           {/* Lời dặn */}
-          <div className="mb-4">
-            <div className="mb-1 text-[12px] underline italic">Lời dặn:</div>
+          <div className="his-print-avoid-break mb-4 print:mb-2">
+            <div className="mb-1 text-[12px] underline italic print:mb-0.5">Lời dặn:</div>
             {ex?.conclusion && printMode === 'refraction' && (
               <div className="mb-1 text-[13px] font-bold italic">{ex.conclusion}</div>
             )}
@@ -467,16 +468,16 @@ export function OphthalmologyPrintModal({
           </div>
 
           {/* Date & Signature */}
-          <div className="mt-6 flex justify-end">
+          <div className="his-print-avoid-break mt-6 flex justify-end print:mt-3">
             <div className="w-60 text-center text-[12px]">
               <div>{formatDateVi(rx?.createdAt || ex?.createdAt || data.createdAt)}</div>
-              <div className="mt-12 font-bold">
+              <div className="mt-12 font-bold print:mt-9">
                 {data.doctorName || rx?.doctor?.fullName || 'Bác sĩ khám bệnh'}
               </div>
             </div>
           </div>
         </div>
       </div>
-    </div>
+    </PrintModalPortal>
   );
 }

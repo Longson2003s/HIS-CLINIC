@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Printer, X } from 'lucide-react';
+import { PrintModalPortal } from '@/components/ui/PrintModalPortal';
 import { apiClient } from '@/lib/api';
 import { InvoiceStatus, InvoiceType, PaymentMethod } from '@/types/his.types';
 
@@ -146,8 +147,8 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
   const customerPhone = data?.patient?.phone || data?.customerPhone || '—';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 print:static print:bg-white print:p-0">
-      <div className="his-print-paper max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white text-slate-900 shadow-2xl print:max-h-none print:rounded-none print:shadow-none">
+    <PrintModalPortal className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 p-4">
+      <div className="his-print-paper max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white text-slate-900 shadow-2xl print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:p-0 print:shadow-none">
         {/* Toolbar (hidden on print) */}
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3 print:hidden">
           <div className="text-sm font-bold text-slate-900">
@@ -177,7 +178,7 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
         ) : !data ? (
           <div className="p-10 text-center text-sm text-rose-600">Không tải được dữ liệu phiếu thu</div>
         ) : (
-          <div className="p-6 text-slate-900 print:p-4">
+          <div className="his-print-doc p-6 text-[13.5px] leading-snug text-black print:p-0">
             {/* Clinic Header */}
             <div className="flex items-start justify-between border-b-2 border-slate-800 pb-3">
               <div>
@@ -191,7 +192,9 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
                 </div>
               </div>
               <div className="text-right text-xs">
-                <div className="font-mono font-bold text-slate-900">Số: {data.invoiceCode}</div>
+                <div className="font-bold text-slate-900">
+                  Số: <span className="font-mono">{data.invoiceCode}</span>
+                </div>
                 <div className="text-slate-600">
                   {new Date(data.paidAt || data.createdAt).toLocaleString('vi-VN')}
                 </div>
@@ -230,7 +233,7 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
             </div>
 
             {/* Customer / Patient Info */}
-            <div className="mb-4 grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs">
+            <div className="his-print-avoid-break mb-4 grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs">
               <div>
                 <span className="text-slate-500">
                   {data.isRetailPharmacy ? 'Khách hàng:' : 'Bệnh nhân:'}
@@ -283,8 +286,8 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
                     <td className="px-2 py-2">
                       <div className="font-semibold text-slate-900">{item.description}</div>
                       {item.medicine?.nationalDrugCode && (
-                        <div className="font-mono text-[10px] text-slate-500">
-                          SĐK: {item.medicine.nationalDrugCode}
+                        <div className="text-[10px] text-slate-500">
+                          SĐK: <span className="font-mono">{item.medicine.nationalDrugCode}</span>
                         </div>
                       )}
                       {item.usageInstruction && (
@@ -306,24 +309,24 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
             </table>
 
             {/* Totals */}
-            <div className="mt-4 space-y-1.5 border-t border-slate-800 pt-3 text-xs">
+            <div className="his-print-avoid-break mt-4 space-y-1.5 border-t border-slate-800 pt-3 text-xs">
               <div className="flex justify-between">
                 <span className="text-slate-600">Tạm tính:</span>
-                <span className="font-mono font-semibold">
+                <span className="tabular-nums font-semibold">
                   {Number(data.subtotalAmount).toLocaleString('vi-VN')} đ
                 </span>
               </div>
               {Number(data.discountAmount) > 0 && (
                 <div className="flex justify-between text-rose-700">
                   <span>Giảm giá / Miễn giảm:</span>
-                  <span className="font-mono font-semibold">
+                  <span className="tabular-nums font-semibold">
                     - {Number(data.discountAmount).toLocaleString('vi-VN')} đ
                   </span>
                 </div>
               )}
               <div className="flex justify-between text-base font-extrabold text-slate-900">
                 <span>TỔNG CỘNG THANH TOÁN:</span>
-                <span className="font-mono text-teal-800">
+                <span className="tabular-nums text-teal-800">
                   {Number(data.totalAmount).toLocaleString('vi-VN')} đ
                 </span>
               </div>
@@ -336,7 +339,7 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
             </div>
 
             {/* Signatures */}
-            <div className="mt-8 grid grid-cols-2 gap-6 text-center text-xs">
+            <div className="his-print-avoid-break mt-8 grid grid-cols-2 gap-6 text-center text-xs">
               <div>
                 <div className="font-bold uppercase">Người nộp tiền</div>
                 <div className="text-[11px] italic text-slate-500">(Ký, ghi rõ họ tên)</div>
@@ -353,6 +356,6 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
           </div>
         )}
       </div>
-    </div>
+    </PrintModalPortal>
   );
 }

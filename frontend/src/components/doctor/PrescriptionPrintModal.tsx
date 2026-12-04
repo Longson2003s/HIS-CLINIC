@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Printer, QrCode, X } from 'lucide-react';
+import { PrintModalPortal } from '@/components/ui/PrintModalPortal';
 import { apiClient } from '@/lib/api';
 import { GuardianInfo, Icd10Entry, NationalSyncStatus } from '@/types/his.types';
 
@@ -75,8 +76,8 @@ export function PrescriptionPrintModal({
   }, [prescriptionId]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="his-print-paper max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 text-slate-900 shadow-2xl">
+    <PrintModalPortal className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4">
+      <div className="his-print-paper max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 text-slate-900 shadow-2xl print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:p-0 print:shadow-none">
         <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3 print:hidden">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <QrCode className="h-4 w-4 text-teal-600" />
@@ -86,7 +87,8 @@ export function PrescriptionPrintModal({
             <button
               type="button"
               onClick={() => window.print()}
-              className="flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700"
+              disabled={loading || !data}
+              className="flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700 disabled:opacity-50"
             >
               <Printer className="h-3.5 w-3.5" /> In đơn thuốc
             </button>
@@ -103,7 +105,7 @@ export function PrescriptionPrintModal({
         {loading || !data ? (
           <div className="py-12 text-center text-xs text-slate-500">Đang tải thông tin đơn thuốc...</div>
         ) : (
-          <div className="space-y-4 text-sm text-slate-900">
+          <div className="his-print-doc space-y-4 text-[14px] leading-snug text-black">
             {/* Header + National QR */}
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
               <div>
@@ -111,8 +113,9 @@ export function PrescriptionPrintModal({
                   {data.clinic?.clinicName || 'PHÒNG KHÁM ĐA KHOA HIS'}
                 </div>
                 <div className="text-xs text-slate-600">{data.clinic?.address}</div>
-                <div className="mt-1 font-mono text-xs text-slate-600">
-                  Mã CSKCB: <strong>{data.clinic?.maCskcb}</strong> • ĐT: {data.clinic?.phone}
+                <div className="mt-1 text-xs text-slate-600">
+                  Mã CSKCB: <strong className="font-mono">{data.clinic?.maCskcb}</strong> • ĐT:{' '}
+                  <span className="tabular-nums">{data.clinic?.phone}</span>
                 </div>
               </div>
               <div className="text-center">
@@ -141,7 +144,7 @@ export function PrescriptionPrintModal({
             </div>
 
             {/* Patient Info */}
-            <div className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3 text-xs">
+            <div className="his-print-avoid-break grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3 text-xs">
               <div>
                 Họ tên BN: <strong>{data.patient.fullName}</strong> ({data.patient.patientCode})
               </div>
@@ -173,7 +176,7 @@ export function PrescriptionPrintModal({
             {/* Medicine Items */}
             <div className="divide-y divide-slate-200 rounded-lg border border-slate-200">
               {data.items.map((item, idx) => (
-                <div key={item.id} className="p-3">
+                <div key={item.id} className="his-print-avoid-break p-3">
                   <div className="flex items-baseline justify-between gap-2">
                     <div className="font-bold">
                       {idx + 1}. {item.medicineName}{' '}
@@ -193,7 +196,7 @@ export function PrescriptionPrintModal({
             </div>
 
             {/* Advice & Doctor Signature */}
-            <div className="flex items-end justify-between pt-2 text-xs">
+            <div className="his-print-avoid-break flex items-end justify-between pt-2 text-xs">
               <div className="max-w-sm space-y-1">
                 {data.advice && (
                   <div>
@@ -216,14 +219,14 @@ export function PrescriptionPrintModal({
                 </div>
                 <div className="font-bold">Bác sĩ khám bệnh</div>
                 <div className="mt-8 font-bold">{data.doctor.fullName}</div>
-                <div className="font-mono text-[10px] text-slate-500">
-                  Mã LT: {data.doctor.maLienThongBacSi}
+                <div className="text-[10px] text-slate-500">
+                  Mã LT: <span className="font-mono">{data.doctor.maLienThongBacSi}</span>
                 </div>
               </div>
             </div>
           </div>
         )}
       </div>
-    </div>
+    </PrintModalPortal>
   );
 }

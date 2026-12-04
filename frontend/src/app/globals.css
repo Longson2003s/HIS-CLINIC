@@ -1,6 +1,11 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --font-sans: "Noto Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-serif: "Times New Roman", "Noto Serif", Times, serif;
+}
+
 :root {
   /* HIS Clinical Design Tokens — Light Mode (Calm Cyan + Health Green) */
   --color-primary: #0891B2;
@@ -163,6 +168,111 @@ html.dark {
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+
+  /* Standard Times New Roman for all printable medical forms, prescriptions & invoices */
+  .his-print-paper {
+    font-family: "Noto Sans", "Segoe UI", Arial, sans-serif;
+    font-feature-settings: normal;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .his-print-doc,
+  .his-print-doc *,
+  .his-print-serif,
+  .his-print-serif * {
+    font-family: "Times New Roman", "Noto Serif", Times, serif !important;
+    letter-spacing: normal;
+  }
+
+  .his-print-doc h1,
+  .his-print-doc h2,
+  .his-print-doc h3,
+  .his-print-doc h4,
+  .his-print-doc h5,
+  .his-print-doc h6 {
+    font-family: "Times New Roman", "Noto Serif", Times, serif !important;
+    letter-spacing: normal;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
+  html,
+  body {
+    height: auto !important;
+    min-height: 0 !important;
+    width: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Complete DOM isolation for active print modal: remove all siblings from layout */
+  body.his-printing > :not(.his-print-portal) {
+    display: none !important;
+  }
+
+  body:has(> .his-print-portal) > :not(.his-print-portal) {
+    display: none !important;
+  }
+
+  .his-print-portal {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+
+  .his-print-portal .his-print-paper {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+
+  .his-print-doc {
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    color: #000000 !important;
+  }
+
+  .his-print-doc thead {
+    display: table-header-group;
+  }
+
+  .his-print-doc tr,
+  .his-print-doc .his-print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }
 

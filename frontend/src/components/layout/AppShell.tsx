@@ -165,7 +165,7 @@ export function AppShell({ title, allowedRoles, children }: AppShellProps) {
 
   if (!hydrated || !user) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#F3FAFC] text-sm text-[#164E63]">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#F3FAFC] text-sm text-[#164E63] print:min-h-0 print:bg-white">
         <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#0E7490] text-white shadow-sm">
           <Eye className="h-5 w-5 animate-pulse" aria-hidden="true" />
         </div>
@@ -290,11 +290,11 @@ export function AppShell({ title, allowedRoles, children }: AppShellProps) {
   );
 
   return (
-    <div className="flex min-h-screen bg-[#F3FAFC]">
+    <div className="flex min-h-screen bg-[#F3FAFC] print:block print:min-h-0 print:bg-white">
       {/* Mobile Sidebar Backdrop */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-[1px] lg:hidden"
+          className="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-[1px] lg:hidden print:hidden"
           onClick={() => setMobileMenuOpen(false)}
           aria-hidden="true"
         />
@@ -302,7 +302,7 @@ export function AppShell({ title, allowedRoles, children }: AppShellProps) {
 
       {/* Responsive Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 shrink-0 border-r border-[#DCEBF0] bg-white transition-transform duration-200 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 w-64 shrink-0 border-r border-[#DCEBF0] bg-white transition-transform duration-200 lg:static lg:translate-x-0 print:hidden ${
           mobileMenuOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full'
         }`}
       >
@@ -310,8 +310,8 @@ export function AppShell({ title, allowedRoles, children }: AppShellProps) {
       </aside>
 
       {/* Main Clinical Workspace */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[#DCEBF0] bg-white/95 px-4 backdrop-blur-xs lg:px-6">
+      <div className="flex min-w-0 flex-1 flex-col print:block">
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[#DCEBF0] bg-white/95 px-4 backdrop-blur-xs lg:px-6 print:hidden">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -341,7 +341,7 @@ export function AppShell({ title, allowedRoles, children }: AppShellProps) {
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6">
+        <main className="flex-1 p-4 sm:p-6 print:p-0">
           {isAuthorized ? (
             children
           ) : (
