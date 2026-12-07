@@ -3,12 +3,13 @@ import {
   UserRole,
   RoomType,
   ServiceCategory,
-  DrugType,
   OpticalBrandScope,
   OpticalProductCategory,
 } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { encryptSecret } from '../src/common/utils/crypto.util';
+import { officialMedicines } from './data/official-medicines';
+import { officialLensBrands, officialLensProducts } from './data/official-optical-lenses';
 
 const prisma = new PrismaClient();
 
@@ -275,6 +276,7 @@ async function main() {
     { code: '15.0005', name: 'Đo nhãn áp (nhãn áp hơi / Goldmann / iCare)', specialtyGroup: 'Mắt - Thăm dò chức năng', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 35000 },
     { code: '15.0010', name: 'Chụp cắt lớp võng mạc (OCT) hoàng điểm / gai thị RNFL', specialtyGroup: 'Mắt - Chẩn đoán hình ảnh', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 280000 },
     { code: '15.0012', name: 'Chụp ảnh màu đáy mắt không giãn đồng tử (Fundus)', specialtyGroup: 'Mắt - Chẩn đoán hình ảnh', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 150000 },
+    { code: '15.0013', name: 'Soi đáy mắt chuyên sâu (có giãn đồng tử)', specialtyGroup: 'Mắt - Thăm dò chức năng', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 120000 },
     { code: '15.0015', name: 'Siêu âm mắt A / B đánh giá bán phần sau', specialtyGroup: 'Mắt - Chẩn đoán hình ảnh', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 120000 },
     { code: '15.0018', name: 'Đo công suất thể thủy tinh nhân tạo (Biometry / IOL Master)', specialtyGroup: 'Mắt - Chẩn đoán hình ảnh', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 220000 },
     { code: '15.0020', name: 'Đo thị trường tự động (Humphrey Visual Field)', specialtyGroup: 'Mắt - Thăm dò chức năng', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 240000 },
@@ -283,6 +285,9 @@ async function main() {
     { code: '15.0105', name: 'Bơm rửa lệ đạo thông tắc lệ đạo', specialtyGroup: 'Mắt - Thủ thuật', category: ServiceCategory.PROCEDURE, surgicalClass: 'L3', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 95000 },
     { code: '15.0110', name: 'Chích chắp / nặn lẹo mí mắt', specialtyGroup: 'Mắt - Thủ thuật', category: ServiceCategory.PROCEDURE, surgicalClass: 'L3', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 185000 },
     { code: '15.0115', name: 'Rửa cùng đồ mắt, lấy sạn vôi kết mạc', specialtyGroup: 'Mắt - Thủ thuật', category: ServiceCategory.PROCEDURE, surgicalClass: 'L3', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 85000 },
+    { code: '15.0120', name: 'Nhổ lông xiêu', specialtyGroup: 'Mắt - Thủ thuật', category: ServiceCategory.PROCEDURE, surgicalClass: 'L3', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 60000 },
+    { code: '15.0125', name: 'Cắt chỉ khâu da mi / quanh mắt', specialtyGroup: 'Mắt - Thủ thuật', category: ServiceCategory.PROCEDURE, surgicalClass: 'L3', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 100000 },
+    { code: '15.0130', name: 'Nặn tuyến bờ mi (tuyến Meibomius)', specialtyGroup: 'Mắt - Thủ thuật', category: ServiceCategory.PROCEDURE, surgicalClass: 'L3', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 150000 },
   ];
 
   for (const tech of standardTechnicals) {
@@ -293,208 +298,95 @@ async function main() {
     });
   }
 
-  // 7. Services (Dịch vụ Khám Mắt, CĐHA Mắt, Thủ thuật Mắt)
+  // 7. Services (Bảng giá dịch vụ chính thức — Phòng khám Mắt Bác sĩ Thoại)
   const services = [
-    { code: 'DV-KHAM-MAT', nationalServiceCode: '01.0007', standardTechnicalCode: '01.0007', name: 'Khám chuyên khoa Mắt & Đo khúc xạ', category: ServiceCategory.EXAMINATION, unitPrice: 150000, defaultRoomId: roomMat1.id },
-    { code: 'DV-KHAM-MAT-CS', nationalServiceCode: '01.0007', standardTechnicalCode: '01.0007', name: 'Khám Mắt chuyên sâu (Đáy mắt - Glôcôm)', category: ServiceCategory.EXAMINATION, unitPrice: 250000, defaultRoomId: roomMat2.id },
-    { code: 'CLS-OCT', nationalServiceCode: '15.0010', standardTechnicalCode: '15.0010', name: 'Chụp cắt lớp võng mạc OCT (2 mắt)', category: ServiceCategory.IMAGING, unitPrice: 450000, defaultRoomId: roomClsMat.id },
-    { code: 'CLS-FUNDUS', nationalServiceCode: '15.0012', standardTechnicalCode: '15.0012', name: 'Chụp ảnh màu đáy mắt (Fundus 2 mắt)', category: ServiceCategory.IMAGING, unitPrice: 250000, defaultRoomId: roomClsMat.id },
-    { code: 'CLS-SAMAT', nationalServiceCode: '15.0015', standardTechnicalCode: '15.0015', name: 'Siêu âm mắt A/B (2 mắt)', category: ServiceCategory.IMAGING, unitPrice: 200000, defaultRoomId: roomClsMat.id },
-    { code: 'CLS-IOL', nationalServiceCode: '15.0018', standardTechnicalCode: '15.0018', name: 'Đo công suất thủy tinh thể nhân tạo (IOL Master)', category: ServiceCategory.IMAGING, unitPrice: 350000, defaultRoomId: roomClsMat.id },
-    { code: 'CLS-VF', nationalServiceCode: '15.0020', standardTechnicalCode: '15.0020', name: 'Đo thị trường tự động (Humphrey 2 mắt)', category: ServiceCategory.IMAGING, unitPrice: 350000, defaultRoomId: roomClsMat.id },
-    { code: 'CLS-TOPO', nationalServiceCode: '15.0025', standardTechnicalCode: '15.0025', name: 'Chụp bản đồ giác mạc (Pentacam)', category: ServiceCategory.IMAGING, unitPrice: 500000, defaultRoomId: roomClsMat.id },
-    { code: 'TT-DVGM', nationalServiceCode: '15.0101', standardTechnicalCode: '15.0101', name: 'Lấy dị vật giác mạc / kết mạc', category: ServiceCategory.PROCEDURE, unitPrice: 250000, defaultRoomId: roomThuThuatMat.id },
-    { code: 'TT-BRLD', nationalServiceCode: '15.0105', standardTechnicalCode: '15.0105', name: 'Bơm rửa lệ đạo (2 mắt)', category: ServiceCategory.PROCEDURE, unitPrice: 180000, defaultRoomId: roomThuThuatMat.id },
-    { code: 'TT-CHICH-CHAP', nationalServiceCode: '15.0110', standardTechnicalCode: '15.0110', name: 'Chích chắp / nặn lẹo mí mắt', category: ServiceCategory.PROCEDURE, unitPrice: 350000, defaultRoomId: roomThuThuatMat.id },
-    { code: 'TT-SANVOI', nationalServiceCode: '15.0115', standardTechnicalCode: '15.0115', name: 'Lấy sạn vôi kết mạc & rửa cùng đồ', category: ServiceCategory.PROCEDURE, unitPrice: 150000, defaultRoomId: roomThuThuatMat.id },
+    { code: 'DV-KHAM-MAT', nationalServiceCode: '01.0007', standardTechnicalCode: '01.0007', name: 'Khám mắt tổng quát', category: ServiceCategory.EXAMINATION, unit: 'Lần', unitPrice: 300000, defaultRoomId: roomMat1.id },
+    { code: 'DV-KHAM-KX', nationalServiceCode: '01.0007', standardTechnicalCode: '01.0007', name: 'Khám, tư vấn khúc xạ', category: ServiceCategory.EXAMINATION, unit: 'Lần', unitPrice: 300000, defaultRoomId: roomMat1.id },
+    { code: 'CLS-NHAN-AP', nationalServiceCode: '15.0005', standardTechnicalCode: '15.0005', name: 'Đo nhãn áp', category: ServiceCategory.IMAGING, unit: 'Lần', unitPrice: 100000, defaultRoomId: roomClsMat.id },
+    { code: 'CLS-SOI-DAY-MAT', nationalServiceCode: '15.0013', standardTechnicalCode: '15.0013', name: 'Soi đáy mắt chuyên sâu (Dãn đồng tử)', category: ServiceCategory.IMAGING, unit: 'Lần', unitPrice: 200000, defaultRoomId: roomClsMat.id },
+    { code: 'TT-DVKM', nationalServiceCode: '15.0101', standardTechnicalCode: '15.0101', name: 'Lấy dị vật kết mạc', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 100000, defaultRoomId: roomThuThuatMat.id },
+    { code: 'TT-DVGM-NONG', nationalServiceCode: '15.0101', standardTechnicalCode: '15.0101', name: 'Lấy dị vật giác mạc nông', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 100000, defaultRoomId: roomThuThuatMat.id },
+    { code: 'TT-DVGM-SAU', nationalServiceCode: '15.0101', standardTechnicalCode: '15.0101', name: 'Lấy dị vật giác mạc sâu', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 200000, defaultRoomId: roomThuThuatMat.id },
+    { code: 'TT-NHO-LONG-XIEU', nationalServiceCode: '15.0120', standardTechnicalCode: '15.0120', name: 'Nhổ lông xiêu', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 100000, defaultRoomId: roomThuThuatMat.id },
+    { code: 'TT-RUA-CUNG-DO', nationalServiceCode: '15.0115', standardTechnicalCode: '15.0115', name: 'Rửa cùng đồ', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 100000, defaultRoomId: roomThuThuatMat.id },
+    { code: 'TT-SOI-GIAC-MAC', nationalServiceCode: '15.0101', standardTechnicalCode: '15.0101', name: 'Lấy sợi giác mạc', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 200000, defaultRoomId: roomThuThuatMat.id },
+    { code: 'TT-SANVOI', nationalServiceCode: '15.0115', standardTechnicalCode: '15.0115', name: 'Lấy sạn vôi', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 200000, defaultRoomId: roomThuThuatMat.id },
+    { code: 'TT-CAT-CHI', nationalServiceCode: '15.0125', standardTechnicalCode: '15.0125', name: 'Cắt chỉ khâu da', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 200000, defaultRoomId: roomThuThuatMat.id },
+    { code: 'TT-THONG-LE-DAO', nationalServiceCode: '15.0105', standardTechnicalCode: '15.0105', name: 'Thông lệ đạo 1 mắt', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 300000, defaultRoomId: roomThuThuatMat.id },
+    { code: 'TT-NAN-TUYEN-BO-MI', nationalServiceCode: '15.0130', standardTechnicalCode: '15.0130', name: 'Nặn tuyến bờ mi', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 300000, defaultRoomId: roomThuThuatMat.id },
+    { code: 'TT-CHICH-CHAP', nationalServiceCode: '15.0110', standardTechnicalCode: '15.0110', name: 'Chích chắp', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 300000, defaultRoomId: roomThuThuatMat.id },
   ];
 
   for (const svc of services) {
     await prisma.service.upsert({
       where: { code: svc.code },
       update: {
+        name: svc.name,
+        category: svc.category,
+        unit: svc.unit,
+        unitPrice: svc.unitPrice,
         nationalServiceCode: svc.nationalServiceCode,
         standardTechnicalCode: svc.standardTechnicalCode,
         defaultRoomId: svc.defaultRoomId,
+        isActive: true,
       },
       create: svc,
     });
   }
 
-  // 8. Thuốc Chuyên khoa Mắt chuẩn ĐKLH / Mã dược quốc gia BYT
-  const eyeMedicines = [
-    {
-      internalCode: 'EYE-MED-001',
-      nationalDrugCode: 'VN-20856-17',
-      name: 'Sanlein 0.1% (Nước mắt nhân tạo 5ml)',
-      activeIngredient: 'Natri hyaluronat',
-      concentration: '0.1% (5ml)',
-      dosageForm: 'Dung dịch nhỏ mắt',
-      route: 'Nhỏ mắt',
-      unit: 'Lọ',
-      drugType: DrugType.NORMAL,
-      unitPrice: 78000,
-      stockQuantity: 200,
-    },
-    {
-      internalCode: 'EYE-MED-002',
-      nationalDrugCode: 'VN-22411-19',
-      name: 'Systane Ultra 10ml (Nhỏ mắt khô mắt)',
-      activeIngredient: 'Polyethylene glycol 400 + Propylene glycol',
-      concentration: '0.4% / 0.3% (10ml)',
-      dosageForm: 'Dung dịch nhỏ mắt',
-      route: 'Nhỏ mắt',
-      unit: 'Lọ',
-      drugType: DrugType.NORMAL,
-      unitPrice: 115000,
-      stockQuantity: 180,
-    },
-    {
-      internalCode: 'EYE-MED-003',
-      nationalDrugCode: 'VN-21678-19',
-      name: 'Cravit 0.5% (Kháng sinh nhỏ mắt 5ml)',
-      activeIngredient: 'Levofloxacin',
-      concentration: '0.5% (5ml)',
-      dosageForm: 'Dung dịch nhỏ mắt',
-      route: 'Nhỏ mắt',
-      unit: 'Lọ',
-      drugType: DrugType.ANTIBIOTIC,
-      unitPrice: 105000,
-      stockQuantity: 150,
-    },
-    {
-      internalCode: 'EYE-MED-004',
-      nationalDrugCode: 'VN-19442-15',
-      name: 'Vigamox 0.5% (Kháng sinh nhỏ mắt 5ml)',
-      activeIngredient: 'Moxifloxacin',
-      concentration: '0.5% (5ml)',
-      dosageForm: 'Dung dịch nhỏ mắt',
-      route: 'Nhỏ mắt',
-      unit: 'Lọ',
-      drugType: DrugType.ANTIBIOTIC,
-      unitPrice: 145000,
-      stockQuantity: 120,
-    },
-    {
-      internalCode: 'EYE-MED-005',
-      nationalDrugCode: 'VN-18655-15',
-      name: 'Tobrex 0.3% (Dung dịch nhỏ mắt 5ml)',
-      activeIngredient: 'Tobramycin',
-      concentration: '0.3% (5ml)',
-      dosageForm: 'Dung dịch nhỏ mắt',
-      route: 'Nhỏ mắt',
-      unit: 'Lọ',
-      drugType: DrugType.ANTIBIOTIC,
-      unitPrice: 58000,
-      stockQuantity: 220,
-    },
-    {
-      internalCode: 'EYE-MED-006',
-      nationalDrugCode: 'VN-19801-16',
-      name: 'Tobradex 5ml (Kháng sinh + Kháng viêm mắt)',
-      activeIngredient: 'Tobramycin + Dexamethason',
-      concentration: '0.3% / 0.1% (5ml)',
-      dosageForm: 'Hỗn dịch nhỏ mắt',
-      route: 'Nhỏ mắt',
-      unit: 'Lọ',
-      drugType: DrugType.ANTIBIOTIC,
-      unitPrice: 92000,
-      stockQuantity: 140,
-    },
-    {
-      internalCode: 'EYE-MED-007',
-      nationalDrugCode: 'VN-20112-16',
-      name: 'FML 0.1% (Kháng viêm nhỏ mắt 5ml)',
-      activeIngredient: 'Fluorometholon',
-      concentration: '0.1% (5ml)',
-      dosageForm: 'Hỗn dịch nhỏ mắt',
-      route: 'Nhỏ mắt',
-      unit: 'Lọ',
-      drugType: DrugType.NORMAL,
-      unitPrice: 85000,
-      stockQuantity: 100,
-    },
-    {
-      internalCode: 'EYE-MED-008',
-      nationalDrugCode: 'VN-21234-18',
-      name: 'Pataday 0.2% (Nhỏ mắt dị ứng 2.5ml)',
-      activeIngredient: 'Olopatadin',
-      concentration: '0.2% (2.5ml)',
-      dosageForm: 'Dung dịch nhỏ mắt',
-      route: 'Nhỏ mắt',
-      unit: 'Lọ',
-      drugType: DrugType.NORMAL,
-      unitPrice: 175000,
-      stockQuantity: 90,
-    },
-    {
-      internalCode: 'EYE-MED-009',
-      nationalDrugCode: 'VD-29450-18',
-      name: 'Timolol 0.5% (Hạ nhãn áp 5ml)',
-      activeIngredient: 'Timolol maleat',
-      concentration: '0.5% (5ml)',
-      dosageForm: 'Dung dịch nhỏ mắt',
-      route: 'Nhỏ mắt',
-      unit: 'Lọ',
-      drugType: DrugType.NORMAL,
-      unitPrice: 42000,
-      stockQuantity: 130,
-    },
-    {
-      internalCode: 'EYE-MED-010',
-      nationalDrugCode: 'VN-22098-19',
-      name: 'Xalatan 0.005% (Hạ nhãn áp Glôcôm 2.5ml)',
-      activeIngredient: 'Latanoprost',
-      concentration: '50mcg/ml (2.5ml)',
-      dosageForm: 'Dung dịch nhỏ mắt',
-      route: 'Nhỏ mắt',
-      unit: 'Lọ',
-      drugType: DrugType.NORMAL,
-      unitPrice: 285000,
-      stockQuantity: 80,
-    },
-    {
-      internalCode: 'EYE-MED-011',
-      nationalDrugCode: 'VN-19220-15',
-      name: 'Tobrex Ointment 3.5g (Mỡ tra mắt)',
-      activeIngredient: 'Tobramycin',
-      concentration: '0.3% (3.5g)',
-      dosageForm: 'Thuốc mỡ tra mắt',
-      route: 'Tra mắt',
-      unit: 'Tuýp',
-      drugType: DrugType.ANTIBIOTIC,
-      unitPrice: 74000,
-      stockQuantity: 110,
-    },
-    {
-      internalCode: 'EYE-MED-012',
-      nationalDrugCode: 'VD-31554-19',
-      name: 'Ocuvite Lutein (Viên uống bổ mắt)',
-      activeIngredient: 'Lutein + Zeaxanthin + Vitamin C, E, Kẽm',
-      concentration: 'Lutein 6mg',
-      dosageForm: 'Viên nang mềm',
-      route: 'Uống',
-      unit: 'Viên',
-      drugType: DrugType.NORMAL,
-      unitPrice: 9500,
-      stockQuantity: 600,
-    },
-  ];
+  const officialServiceCodes = new Set(services.map((s) => s.code));
+  const existingServices = await prisma.service.findMany({
+    include: { _count: { select: { serviceOrders: true } } },
+  });
+  for (const oldSvc of existingServices) {
+    if (!officialServiceCodes.has(oldSvc.code)) {
+      if (oldSvc._count.serviceOrders === 0) {
+        await prisma.service.delete({ where: { id: oldSvc.id } });
+      } else {
+        await prisma.service.update({ where: { id: oldSvc.id }, data: { isActive: false } });
+      }
+    }
+  }
 
-  for (const med of eyeMedicines) {
+  // 8. Thuốc & Bảng giá chính thức (106 thuốc từ danh mục chính thức)
+  for (const med of officialMedicines) {
     await prisma.medicine.upsert({
       where: { internalCode: med.internalCode },
-      update: {},
+      update: {
+        nationalDrugCode: med.nationalDrugCode,
+        name: med.name,
+        activeIngredient: med.activeIngredient,
+        concentration: med.concentration,
+        dosageForm: med.dosageForm,
+        route: med.route,
+        unit: med.unit,
+        drugType: med.drugType,
+        unitPrice: med.unitPrice,
+        isActive: true,
+      },
       create: med,
     });
   }
 
+  const officialMedCodes = new Set(officialMedicines.map((m) => m.internalCode));
+  const existingMeds = await prisma.medicine.findMany({
+    include: { _count: { select: { prescriptionItems: true, invoiceItems: true } } },
+  });
+  for (const oldMed of existingMeds) {
+    if (!officialMedCodes.has(oldMed.internalCode)) {
+      if (oldMed._count.prescriptionItems + oldMed._count.invoiceItems === 0) {
+        await prisma.medicine.delete({ where: { id: oldMed.id } });
+      } else {
+        await prisma.medicine.update({ where: { id: oldMed.id }, data: { isActive: false } });
+      }
+    }
+  }
+
   // 9. Master Data Kính thuốc: Hãng kính (OpticalBrand)
   const brandsData = [
-    { code: 'ESSILOR', name: 'Essilor', country: 'Pháp', scope: OpticalBrandScope.LENS, defaultMarginPct: 35, contactNote: 'Tròng kính cao cấp: Crizal, Stellest, Varilux, Transitions' },
-    { code: 'ZEISS', name: 'Zeiss', country: 'Đức', scope: OpticalBrandScope.LENS, defaultMarginPct: 35, contactNote: 'Tròng kính Đức: DuraVision, MyoCare, SmartLife' },
-    { code: 'HOYA', name: 'Hoya', country: 'Nhật Bản', scope: OpticalBrandScope.LENS, defaultMarginPct: 32, contactNote: 'Tròng kính Nhật Bản: Stellify, MiYOSMART, Sensity' },
-    { code: 'CHEMI', name: 'Chemi', country: 'Hàn Quốc', scope: OpticalBrandScope.LENS, defaultMarginPct: 40, contactNote: 'Tròng kính phổ thông U2, U6 chống ánh sáng xanh' },
+    ...officialLensBrands,
+    { code: 'ZEISS', name: 'Zeiss', country: 'Đức', scope: OpticalBrandScope.LENS, defaultMarginPct: 35, contactNote: 'Tròng kính Đức & phụ kiện chăm sóc kính' },
+    { code: 'HOYA', name: 'Hoya', country: 'Nhật Bản', scope: OpticalBrandScope.LENS, defaultMarginPct: 32, contactNote: 'Tròng kính Nhật Bản' },
     { code: 'RAYBAN', name: 'Ray-Ban', country: 'Ý', scope: OpticalBrandScope.FRAME, defaultMarginPct: 38, contactNote: 'Gọng kính chính hãng Luxottica' },
     { code: 'BOLON', name: 'Bolon', country: 'Pháp / EssilorLuxottica', scope: OpticalBrandScope.FRAME, defaultMarginPct: 40, contactNote: 'Gọng kính Titanium & Acetate thời trang' },
     { code: 'CHARMANT', name: 'Charmant', country: 'Nhật Bản', scope: OpticalBrandScope.FRAME, defaultMarginPct: 35, contactNote: 'Gọng Titanium siêu nhẹ Line Art / Z-Titanium' },
@@ -504,235 +396,74 @@ async function main() {
   for (const b of brandsData) {
     const saved = await prisma.opticalBrand.upsert({
       where: { code: b.code },
-      update: { name: b.name, country: b.country, scope: b.scope, defaultMarginPct: b.defaultMarginPct },
+      update: {
+        name: b.name,
+        country: b.country,
+        scope: b.scope,
+        defaultMarginPct: b.defaultMarginPct,
+        contactNote: b.contactNote,
+        isActive: true,
+      },
       create: b,
     });
     brandMap.set(b.code, saved.id);
   }
 
-  // 10. Master Data Tròng kính & Gọng kính (OpticalProduct)
-  const productsData = [
-    // --- TRÒNG KÍNH (LENS) ---
-    {
-      sku: 'ESS-CRZ-156',
-      brandCode: 'ESSILOR',
-      category: OpticalProductCategory.LENS,
-      name: 'Essilor Crizal Easy Pro 1.56 (Đơn tròng chống chói UV)',
-      unit: 'Cặp',
-      refractiveIndex: '1.56',
-      lensDesign: 'SINGLE_VISION',
-      coatings: ['ANTI_GLARE', 'UV400', 'WATER_REPELLENT'],
-      sphMin: -6.0,
-      sphMax: 4.0,
-      cylMin: -2.0,
-      cylMax: 0,
-      manufacturerPrice: 1180000,
-      costPrice: 710000,
-      sellPrice: 1080000,
-      stockQuantity: 35,
+  // 10. Master Data Tròng kính (từ bảng giá chính thức các hãng) & Gọng kính / Phụ kiện
+  for (const lens of officialLensProducts) {
+    const brandId = brandMap.get(lens.brandCode)!;
+    const { brandCode: _bc, ...rest } = lens;
+    await prisma.opticalProduct.upsert({
+      where: { sku: lens.sku },
+      update: {
+        brandId,
+        category: rest.category,
+        name: rest.name,
+        unit: rest.unit,
+        refractiveIndex: rest.refractiveIndex ?? null,
+        lensDesign: rest.lensDesign ?? null,
+        coatings: rest.coatings ?? [],
+        sphMin: rest.sphMin ?? null,
+        sphMax: rest.sphMax ?? null,
+        cylMin: rest.cylMin ?? null,
+        cylMax: rest.cylMax ?? null,
+        isRxOrder: rest.isRxOrder ?? false,
+        manufacturerPrice: rest.manufacturerPrice,
+        sellPrice: rest.sellPrice,
+        notes: rest.notes ?? null,
+        isActive: true,
+        lastPriceUpdatedAt: new Date(),
+      },
+      create: {
+        ...rest,
+        brandId,
+        lastPriceUpdatedAt: new Date(),
+      },
+    });
+  }
+
+  const officialLensSkus = new Set(officialLensProducts.map((l) => l.sku));
+  const existingLenses = await prisma.opticalProduct.findMany({
+    where: { category: OpticalProductCategory.LENS },
+    include: {
+      _count: { select: { invoiceItems: true, lensPrescriptions: true, framePrescriptions: true } },
     },
-    {
-      sku: 'ESS-CRZ-160',
-      brandCode: 'ESSILOR',
-      category: OpticalProductCategory.LENS,
-      name: 'Essilor Crizal Rock 1.60 AS (Siêu chống trầy, lọc ánh sáng xanh)',
-      unit: 'Cặp',
-      refractiveIndex: '1.60',
-      lensDesign: 'SINGLE_VISION',
-      coatings: ['ANTI_GLARE', 'BLUE_CUT', 'UV400', 'SCRATCH_RESISTANT'],
-      sphMin: -10.0,
-      sphMax: 6.0,
-      cylMin: -4.0,
-      cylMax: 0,
-      manufacturerPrice: 2280000,
-      costPrice: 1380000,
-      sellPrice: 2050000,
-      stockQuantity: 28,
-    },
-    {
-      sku: 'ESS-STELLEST-159',
-      brandCode: 'ESSILOR',
-      category: OpticalProductCategory.LENS,
-      name: 'Essilor Stellest 1.59 Polycarbonate (Kiểm soát cận thị trẻ em)',
-      unit: 'Cặp',
-      refractiveIndex: '1.59',
-      lensDesign: 'MYOPIA_CONTROL',
-      coatings: ['HALT_TECH', 'UV400', 'ANTI_GLARE'],
-      sphMin: -10.0,
-      sphMax: 0,
-      cylMin: -4.0,
-      cylMax: 0,
-      isRxOrder: true,
-      manufacturerPrice: 8280000,
-      costPrice: 5400000,
-      sellPrice: 7850000,
-      stockQuantity: 12,
-    },
-    {
-      sku: 'ESS-VARILUX-160',
-      brandCode: 'ESSILOR',
-      category: OpticalProductCategory.LENS,
-      name: 'Essilor Varilux Comfort Max 1.60 (Đa tròng lão thị)',
-      unit: 'Cặp',
-      refractiveIndex: '1.60',
-      lensDesign: 'PROGRESSIVE',
-      coatings: ['ANTI_GLARE', 'BLUE_CUT', 'UV400'],
-      sphMin: -10.0,
-      sphMax: 6.0,
-      cylMin: -4.0,
-      cylMax: 0,
-      isRxOrder: true,
-      manufacturerPrice: 6880000,
-      costPrice: 4400000,
-      sellPrice: 6500000,
-      stockQuantity: 10,
-    },
-    {
-      sku: 'ESS-TRANS-160',
-      brandCode: 'ESSILOR',
-      category: OpticalProductCategory.LENS,
-      name: 'Essilor Transitions Gen S 1.60 (Tròng đổi màu chống chói)',
-      unit: 'Cặp',
-      refractiveIndex: '1.60',
-      lensDesign: 'SINGLE_VISION',
-      coatings: ['PHOTOCHROMIC', 'BLUE_CUT', 'UV400'],
-      sphMin: -8.0,
-      sphMax: 6.0,
-      cylMin: -2.0,
-      cylMax: 0,
-      manufacturerPrice: 4580000,
-      costPrice: 2950000,
-      sellPrice: 4250000,
-      stockQuantity: 16,
-    },
-    {
-      sku: 'ZEISS-DVBP-160',
-      brandCode: 'ZEISS',
-      category: OpticalProductCategory.LENS,
-      name: 'Zeiss ClearView 1.60 DuraVision BlueProtect (Mỏng phẳng)',
-      unit: 'Cặp',
-      refractiveIndex: '1.60',
-      lensDesign: 'SINGLE_VISION',
-      coatings: ['BLUE_CUT', 'ANTI_GLARE', 'UV400'],
-      sphMin: -10.0,
-      sphMax: 6.0,
-      cylMin: -4.0,
-      cylMax: 0,
-      manufacturerPrice: 2980000,
-      costPrice: 1850000,
-      sellPrice: 2750000,
-      stockQuantity: 22,
-    },
-    {
-      sku: 'ZEISS-DV-167',
-      brandCode: 'ZEISS',
-      category: OpticalProductCategory.LENS,
-      name: 'Zeiss ClearView 1.67 DuraVision Platinum (Chiết suất cao)',
-      unit: 'Cặp',
-      refractiveIndex: '1.67',
-      lensDesign: 'SINGLE_VISION',
-      coatings: ['ANTI_GLARE', 'UV400', 'SCRATCH_RESISTANT'],
-      sphMin: -12.0,
-      sphMax: 6.0,
-      cylMin: -4.0,
-      cylMax: 0,
-      manufacturerPrice: 4680000,
-      costPrice: 2980000,
-      sellPrice: 4350000,
-      stockQuantity: 15,
-    },
-    {
-      sku: 'ZEISS-MYOCARE-159',
-      brandCode: 'ZEISS',
-      category: OpticalProductCategory.LENS,
-      name: 'Zeiss MyoCare 1.59 (Kiểm soát tiến triển cận thị)',
-      unit: 'Cặp',
-      refractiveIndex: '1.59',
-      lensDesign: 'MYOPIA_CONTROL',
-      coatings: ['CARE_TECH', 'UV400', 'ANTI_GLARE'],
-      sphMin: -9.0,
-      sphMax: 0,
-      cylMin: -4.0,
-      cylMax: 0,
-      isRxOrder: true,
-      manufacturerPrice: 6900000,
-      costPrice: 4500000,
-      sellPrice: 6500000,
-      stockQuantity: 10,
-    },
-    {
-      sku: 'HOYA-MIYOSMART-159',
-      brandCode: 'HOYA',
-      category: OpticalProductCategory.LENS,
-      name: 'Hoya MiYOSMART 1.59 D.I.M.S (Kiểm soát cận thị Nhật Bản)',
-      unit: 'Cặp',
-      refractiveIndex: '1.59',
-      lensDesign: 'MYOPIA_CONTROL',
-      coatings: ['DIMS_TECH', 'UV400', 'WATER_REPELLENT'],
-      sphMin: -10.0,
-      sphMax: 0,
-      cylMin: -4.0,
-      cylMax: 0,
-      isRxOrder: true,
-      manufacturerPrice: 8600000,
-      costPrice: 5600000,
-      sellPrice: 8200000,
-      stockQuantity: 10,
-    },
-    {
-      sku: 'HOYA-STEL-167',
-      brandCode: 'HOYA',
-      category: OpticalProductCategory.LENS,
-      name: 'Hoya Stellify 1.67 BlueControl (Siêu mỏng lọc ánh sáng xanh)',
-      unit: 'Cặp',
-      refractiveIndex: '1.67',
-      lensDesign: 'SINGLE_VISION',
-      coatings: ['BLUE_CUT', 'ANTI_GLARE', 'UV400'],
-      sphMin: -12.0,
-      sphMax: 6.0,
-      cylMin: -4.0,
-      cylMax: 0,
-      manufacturerPrice: 2650000,
-      costPrice: 1650000,
-      sellPrice: 2450000,
-      stockQuantity: 20,
-    },
-    {
-      sku: 'CHEMI-U6-160',
-      brandCode: 'CHEMI',
-      category: OpticalProductCategory.LENS,
-      name: 'Chemi U6 1.60 Perfect UV420 (Chống ánh sáng xanh Hàn Quốc)',
-      unit: 'Cặp',
-      refractiveIndex: '1.60',
-      lensDesign: 'SINGLE_VISION',
-      coatings: ['BLUE_CUT', 'UV420', 'HMC'],
-      sphMin: -10.0,
-      sphMax: 6.0,
-      cylMin: -2.0,
-      cylMax: 0,
-      manufacturerPrice: 920000,
-      costPrice: 520000,
-      sellPrice: 850000,
-      stockQuantity: 50,
-    },
-    {
-      sku: 'CHEMI-U2-174',
-      brandCode: 'CHEMI',
-      category: OpticalProductCategory.LENS,
-      name: 'Chemi U2 1.74 AS (Siêu mỏng cho độ cận cao)',
-      unit: 'Cặp',
-      refractiveIndex: '1.74',
-      lensDesign: 'SINGLE_VISION',
-      coatings: ['HMC', 'UV400'],
-      sphMin: -15.0,
-      sphMax: 6.0,
-      cylMin: -4.0,
-      cylMax: 0,
-      manufacturerPrice: 2680000,
-      costPrice: 1650000,
-      sellPrice: 2450000,
-      stockQuantity: 14,
-    },
+  });
+  for (const oldLens of existingLenses) {
+    if (!officialLensSkus.has(oldLens.sku)) {
+      const refs =
+        oldLens._count.invoiceItems +
+        oldLens._count.lensPrescriptions +
+        oldLens._count.framePrescriptions;
+      if (refs === 0) {
+        await prisma.opticalProduct.delete({ where: { id: oldLens.id } });
+      } else {
+        await prisma.opticalProduct.update({ where: { id: oldLens.id }, data: { isActive: false } });
+      }
+    }
+  }
+
+  const frameAndAccessoryProducts = [
     // --- GỌNG KÍNH (FRAME) ---
     {
       sku: 'RB-5154-2000',
@@ -859,7 +590,7 @@ async function main() {
     },
   ];
 
-  for (const prod of productsData) {
+  for (const prod of frameAndAccessoryProducts) {
     const brandId = brandMap.get(prod.brandCode)!;
     const { brandCode: _bc, ...rest } = prod;
     await prisma.opticalProduct.upsert({
