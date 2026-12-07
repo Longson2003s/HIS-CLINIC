@@ -3,16 +3,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Baby,
+  Calendar,
   CheckCircle2,
-  Pill,
+  Clock,
+  Edit3,
+  History,
+  Info,
+  Maximize2,
+  Minimize2,
+  Minus,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  PlusCircle,
   Printer,
   RefreshCw,
   RotateCcw,
   Search,
-  Send,
+  Sparkles,
+  Star,
   Trash2,
+  X,
   XCircle,
+  Zap,
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
 import {
@@ -23,6 +38,34 @@ import {
   NationalSyncStatus,
   PatientItem,
 } from '@/types/his.types';
+import {
+  addDaysIso,
+  calculateSuggestedQuantity,
+  classifyPeriodFromTime,
+  createCourse,
+  deriveBytFields,
+  DosePeriod,
+  formatCourseDateRange,
+  formatDoseNumber,
+  formatIsoToVi,
+  generateScheduleSlots,
+  inferDefaultRouteOption,
+  inferDoseUnit,
+  isOintment,
+  isOphthalmicTopical,
+  loadSavedTemplates,
+  nextUid,
+  parseQuickPrescriptionSyntax,
+  REGIMEN_MODE_LABELS,
+  RegimenCourse,
+  RegimenMode,
+  RichDraftRxItem,
+  ROUTE_OPTIONS,
+  SavedRxTemplate,
+  saveTemplatesToStorage,
+  summarizeCourseSlots,
+  todayIsoDate,
+} from '@/lib/prescription-builder';
 import { PrescriptionPrintModal } from './PrescriptionPrintModal';
 
 export interface ExistingPrescription {
@@ -62,22 +105,23 @@ export interface ExistingPrescription {
   }[];
 }
 
-interface DraftRxItem {
-  medicineId: string;
-  medicineName: string;
-  nationalDrugCode: string;
-  unit: string;
-  route?: string | null;
-  dosageForm?: string | null;
-  eyeSide: EyeSide;
-  unitPrice: number;
-  dosageMorning: string;
-  dosageNoon: string;
-  dosageAfternoon: string;
-  dosageEvening: string;
-  days: number;
-  quantity: number;
-  usageInstruction: string;
+interface PatientHistoryVisit {
+  id: string;
+  visitCode: string;
+  createdAt: string;
+  doctor?: { id: string; fullName: string } | null;
+  prescriptions?: {
+    id: string;
+    nationalPrescriptionCode: string;
+    status: string;
+    createdAt: string;
+    items: {
+      medicineName: string;
+      quantity: number | string;
+      unit: string;
+      eyeSide?: string | null;
+    }[];
+  }[];
 }
 
 const SYNC_BADGE: Record<NationalSyncStatus, string> = {
@@ -87,14 +131,6 @@ const SYNC_BADGE: Record<NationalSyncStatus, string> = {
   CANCELLED: 'bg-slate-200 text-slate-600',
 };
 
-const EYE_SIDE_LABEL: Record<EyeSide, string> = {
-  OU: '2 mắt (MP & MT)',
-  OD: 'Mắt phải (MP)',
-  OS: 'Mắt trái (MT)',
-  ORAL: 'Uống',
-  OTHER: 'Dùng ngoài',
-};
-
 const EYE_RX_ADVICE_CHIPS = [
   'Nhỏ cách nhau 5–10 phút giữa các loại thuốc nhỏ mắt',
   'Không để đầu lọ thuốc chạm vào mắt, đậy kín nắp sau khi nhỏ',
@@ -102,102 +138,124 @@ const EYE_RX_ADVICE_CHIPS = [
   'Tái khám ngay nếu mắt đỏ tăng, đau nhức hoặc nhìn mờ đột ngột',
 ];
 
-function isOphthalmicTopical(unit?: string | null, route?: string | null, dosageForm?: string | null): boolean {
-  const combined = `${unit || ''} ${route || ''} ${dosageForm || ''}`.toLowerCase();
-  return (
-    combined.includes('nhỏ mắt') ||
-    combined.includes('tra mắt') ||
-    combined.includes('lọ') ||
-    combined.includes('tuýp') ||
-    combined.includes('ống')
-  );
-}
+const QUICK_ITEM_NOTES = [
+  'Nhỏ cách thuốc khác 5–10 phút',
+  'Lắc đều lọ trước khi nhỏ',
+  'Bảo quản ngăn mát tủ lạnh sau mở nắp',
+  'Tra trước khi đi ngủ',
+  'Uống sau ăn no',
+];
 
-function isOintment(unit?: string | null, route?: string | null, dosageForm?: string | null): boolean {
-  const combined = `${unit || ''} ${route || ''} ${dosageForm || ''}`.toLowerCase();
-  return combined.includes('mỡ') || combined.includes('tra mắt') || combined.includes('tuýp');
-}
+const CATEGORY_FILTERS = [
+  { key: 'ALL', label: 'Tất cả' },
+  { key: 'OPHTHALMIC', label: 'Nhỏ / Tra mắt' },
+  { key: 'ORAL', label: 'Thuốc uống' },
+  { key: 'ANTIBIOTIC', label: 'Kháng sinh' },
+] as const;
 
-function buildUsageText(
-  m: string,
-  n: string,
-  a: string,
-  e: string,
-  unit: string,
-  days: number,
-  eyeSide: EyeSide = 'ORAL',
-  route?: string | null,
-  dosageForm?: string | null,
-): string {
-  const parts: string[] = [];
-  if (Number(m) > 0) parts.push(`Sáng ${m}`);
-  if (Number(n) > 0) parts.push(`Trưa ${n}`);
-  if (Number(a) > 0) parts.push(`Chiều ${a}`);
-  if (Number(e) > 0) parts.push(`Tối ${e}`);
-
-  if (eyeSide === 'OD' || eyeSide === 'OS' || eyeSide === 'OU') {
-    const target = EYE_SIDE_LABEL[eyeSide];
-    const timesPerDay = [m, n, a, e].filter((x) => Number(x) > 0).length;
-    if (isOintment(unit, route, dosageForm)) {
-      if (parts.length === 0) return `Tra mỡ ${target} theo chỉ dẫn bác sĩ (${days} ngày)`;
-      return `Tra mỡ ${target}: ${parts.join(', ')} lần (${days} ngày)`;
-    }
-    if (parts.length === 0) return `Nhỏ ${target} theo chỉ dẫn bác sĩ (${days} ngày)`;
-    return `Nhỏ ${target}: ${parts.join(', ')} giọt (ngày ${timesPerDay} lần, ${days} ngày)`;
-  }
-
-  if (parts.length === 0) return `Dùng theo chỉ dẫn bác sĩ (${days} ngày)`;
-  return `Uống sau ăn: ${parts.join(', ')} ${unit} (${days} ngày)`;
-}
-
-function calcQty(
-  m: string,
-  n: string,
-  a: string,
-  e: string,
-  days: number,
-  unit?: string | null,
-  route?: string | null,
-  dosageForm?: string | null,
-): number {
-  if (isOphthalmicTopical(unit, route, dosageForm)) {
-    return 1;
-  }
-  const daily = (Number(m) || 0) + (Number(n) || 0) + (Number(a) || 0) + (Number(e) || 0);
-  return Math.max(1, Math.ceil(daily * Math.max(1, days)));
-}
+type CategoryFilterKey = (typeof CATEGORY_FILTERS)[number]['key'];
+type LeftTabKey = 'prescribe' | 'templates' | 'history';
 
 interface PrescriptionPanelProps {
   visitId: string;
+  visitCode?: string;
+  roomName?: string;
   patient: PatientItem;
   icd10Codes: Icd10Entry[];
   vitalWeight?: number;
   existingPrescriptions: ExistingPrescription[];
   onCompleted: () => void;
   onNotify: (type: 'ok' | 'err', text: string) => void;
+  onEditDiagnosis?: () => void;
   embedded?: boolean;
   autoFocusTrigger?: number;
 }
 
+function isHighAlertMedicine(drugType?: string | null, activeIngredient?: string | null): boolean {
+  if (drugType === 'NARCOTIC' || drugType === 'PSYCHOTROPIC' || drugType === 'ANTIBIOTIC') {
+    return true;
+  }
+  const ing = (activeIngredient || '').toLowerCase();
+  return (
+    ing.includes('levofloxacin') ||
+    ing.includes('moxifloxacin') ||
+    ing.includes('tobramycin') ||
+    ing.includes('dexamethasone') ||
+    ing.includes('prednisolone') ||
+    ing.includes('fluorometholone') ||
+    ing.includes('atropine')
+  );
+}
+
+function isLasaMedicine(drugType?: string | null, unit?: string | null, name?: string | null): boolean {
+  const txt = `${unit || ''} ${name || ''}`.toLowerCase();
+  return (
+    drugType === 'ANTIBIOTIC' ||
+    txt.includes('%') ||
+    txt.includes('lọ') ||
+    txt.includes('tuýp')
+  );
+}
+
+function formatGenderDob(patient: PatientItem): string {
+  const genderLabel =
+    patient.gender === 'MALE' ? 'Nam' : patient.gender === 'FEMALE' ? 'Nữ' : 'Khác';
+  const dobText = patient.dob ? formatIsoToVi(patient.dob.slice(0, 10)) : '';
+  return dobText ? `${genderLabel} - ${dobText}` : genderLabel;
+}
+
 export function PrescriptionPanel({
   visitId,
+  roomName,
   patient,
   icd10Codes,
   vitalWeight,
   existingPrescriptions,
   onCompleted,
   onNotify,
+  onEditDiagnosis,
   embedded = false,
   autoFocusTrigger,
 }: PrescriptionPanelProps) {
   const medSearchRef = useRef<HTMLInputElement>(null);
 
+  // Workbench UI state
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [leftTab, setLeftTab] = useState<LeftTabKey>('prescribe');
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilterKey>('ALL');
   const [medQuery, setMedQuery] = useState('');
   const [medResults, setMedResults] = useState<MedicineItem[]>([]);
-  const [draftItems, setDraftItems] = useState<DraftRxItem[]>([]);
-  const [treatmentDays, setTreatmentDays] = useState(5);
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [searchingMeds, setSearchingMeds] = useState(false);
+
+  // Active item editor (left panel)
+  const [activeEditor, setActiveEditor] = useState<RichDraftRxItem | null>(null);
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
+  const [showQuickNoteMenu, setShowQuickNoteMenu] = useState(false);
+
+  // Right panel: new prescription draft
+  const [draftItems, setDraftItems] = useState<RichDraftRxItem[]>([]);
+  const [showDetail, setShowDetail] = useState(true);
   const [advice, setAdvice] = useState('');
-  const [followUpDate, setFollowUpDate] = useState('');
+  const [editingAdvice, setEditingAdvice] = useState(false);
+  const [openMenuItemId, setOpenMenuItemId] = useState<string | null>(null);
+
+  // Templates state
+  const [templates, setTemplates] = useState<SavedRxTemplate[]>([]);
+  const [creatingTemplate, setCreatingTemplate] = useState(false);
+  const [newTemplateName, setNewTemplateName] = useState('');
+  const [applyingTemplateId, setApplyingTemplateId] = useState<string | null>(null);
+
+  // History state
+  const [historyVisits, setHistoryVisits] = useState<PatientHistoryVisit[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+
+  // Bottom bar controls
+  const [printAfterSave, setPrintAfterSave] = useState(true);
+  const [enableFollowUp, setEnableFollowUp] = useState(false);
+  const [followUpDays, setFollowUpDays] = useState(7);
+
+  // BYT mandatory fields (<72m) & recreate mode
   const [patientWeightKg, setPatientWeightKg] = useState<string>(
     vitalWeight ? String(vitalWeight) : patient.weightKg ? String(patient.weightKg) : '',
   );
@@ -207,14 +265,17 @@ export function PrescriptionPanel({
     phone: patient.defaultGuardianInfo?.phone || '',
     relationship: patient.defaultGuardianInfo?.relationship || 'Cha/Mẹ',
   });
-
-  // Cancel & Recreate mode (for modifying a synced prescription without overwriting!)
   const [recreateTarget, setRecreateTarget] = useState<ExistingPrescription | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [printRxId, setPrintRxId] = useState<string | null>(null);
 
-  // Sync patient weight & guardian when switching visits
+  // Load saved templates on mount
+  useEffect(() => {
+    setTemplates(loadSavedTemplates());
+  }, []);
+
+  // Reset state when switching visits
   useEffect(() => {
     setPatientWeightKg(
       vitalWeight ? String(vitalWeight) : patient.weightKg ? String(patient.weightKg) : '',
@@ -226,143 +287,445 @@ export function PrescriptionPanel({
       relationship: patient.defaultGuardianInfo?.relationship || 'Cha/Mẹ',
     });
     setDraftItems([]);
+    setActiveEditor(null);
+    setEditingDraftId(null);
     setRecreateTarget(null);
     setCancelReason('');
+    setMedQuery('');
+    setMedResults([]);
+    setAdvice('');
+    setEditingAdvice(false);
+    setEnableFollowUp(false);
+    setFollowUpDays(7);
   }, [visitId, patient, vitalWeight]);
 
-  // Focus medicine search when triggered externally (e.g. F4 expands section)
+  // Focus medicine search when triggered externally (F4)
   useEffect(() => {
     if (autoFocusTrigger && autoFocusTrigger > 0) {
-      medSearchRef.current?.focus();
+      setLeftTab('prescribe');
+      setTimeout(() => medSearchRef.current?.focus(), 40);
     }
   }, [autoFocusTrigger]);
 
-  // Keyboard shortcut F4 -> focus medicine search
+  // Keyboard shortcut F4 -> focus search; Escape -> exit fullscreen
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'F4') {
         e.preventDefault();
+        setLeftTab('prescribe');
         medSearchRef.current?.focus();
+      } else if (e.key === 'Escape' && isFullscreen && !printRxId) {
+        setIsFullscreen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [isFullscreen, printRxId]);
 
-  // Fast medicine autocomplete
+  // Close item dropdown menu on outside click
   useEffect(() => {
-    if (!medQuery.trim()) {
+    if (!openMenuItemId) return;
+    const onClick = () => setOpenMenuItemId(null);
+    window.addEventListener('click', onClick);
+    return () => window.removeEventListener('click', onClick);
+  }, [openMenuItemId]);
+
+  // Load patient history when opening "Lịch sử" tab
+  useEffect(() => {
+    if (leftTab !== 'history' || !patient?.id) return;
+    let active = true;
+    setLoadingHistory(true);
+    apiClient
+      .get<{ visits: PatientHistoryVisit[] }>(`/consultation/patients/${patient.id}/eye-history`)
+      .then(({ data }) => {
+        if (active) setHistoryVisits(data.visits || []);
+      })
+      .catch(() => {
+        if (active) setHistoryVisits([]);
+      })
+      .finally(() => {
+        if (active) setLoadingHistory(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [leftTab, patient?.id]);
+
+  // Parsed quick syntax from medQuery
+  const parsedSyntax = useMemo(() => parseQuickPrescriptionSyntax(medQuery), [medQuery]);
+
+  // Fast medicine autocomplete (uses parsedSyntax.searchTerm)
+  useEffect(() => {
+    const keyword = parsedSyntax.searchTerm;
+    if (!keyword) {
       setMedResults([]);
       return;
     }
     const timer = setTimeout(async () => {
+      setSearchingMeds(true);
       try {
         const { data } = await apiClient.get<MedicineItem[]>('/catalogs/medicines', {
-          params: { search: medQuery.trim(), isActive: true, limit: 12 },
+          params: { search: keyword, isActive: true, limit: 15 },
         });
         setMedResults(data);
       } catch {
-        // ignore
+        setMedResults([]);
+      } finally {
+        setSearchingMeds(false);
       }
     }, 150);
     return () => clearTimeout(timer);
-  }, [medQuery]);
+  }, [parsedSyntax.searchTerm]);
 
-  function addMedicineToDraft(med: MedicineItem) {
-    if (draftItems.some((d) => d.medicineId === med.id)) return;
+  const filteredMedResults = useMemo(() => {
+    if (categoryFilter === 'ALL') return medResults;
+    return medResults.filter((m) => {
+      if (categoryFilter === 'OPHTHALMIC') {
+        return isOphthalmicTopical(m.unit, m.route, m.dosageForm);
+      }
+      if (categoryFilter === 'ORAL') {
+        return !isOphthalmicTopical(m.unit, m.route, m.dosageForm);
+      }
+      if (categoryFilter === 'ANTIBIOTIC') {
+        return m.drugType === 'ANTIBIOTIC';
+      }
+      return true;
+    });
+  }, [medResults, categoryFilter]);
+
+  function buildRichItemFromMedicine(
+    med: MedicineItem,
+    overrides?: {
+      timesPerDay?: number;
+      dosePerTime?: number;
+      days?: number;
+      quantity?: number;
+      routeCode?: string;
+      note?: string;
+    },
+  ): RichDraftRxItem {
+    const defaultRoute =
+      (overrides?.routeCode
+        ? ROUTE_OPTIONS.find((r) => r.code === overrides.routeCode)
+        : undefined) || inferDefaultRouteOption(med.unit, med.route, med.dosageForm);
+    const doseUnit = inferDoseUnit(defaultRoute, med.unit, med.dosageForm);
     const topical = isOphthalmicTopical(med.unit, med.route, med.dosageForm);
     const ointment = isOintment(med.unit, med.route, med.dosageForm);
-    const eyeSide: EyeSide = topical ? 'OU' : 'ORAL';
-    const m = ointment ? '0' : '1';
-    const n = topical && !ointment ? '1' : '0';
-    const a = ointment ? '0' : '1';
-    const e = topical ? '1' : '0';
-    const defaultDays = topical ? 7 : treatmentDays;
-    const qty = calcQty(m, n, a, e, defaultDays, med.unit, med.route, med.dosageForm);
-    setDraftItems((prev) => [
-      ...prev,
-      {
-        medicineId: med.id,
-        medicineName: med.name,
-        nationalDrugCode: med.nationalDrugCode,
-        unit: med.unit,
-        route: med.route,
-        dosageForm: med.dosageForm,
-        eyeSide,
-        unitPrice: Number(med.unitPrice),
-        dosageMorning: m,
-        dosageNoon: n,
-        dosageAfternoon: a,
-        dosageEvening: e,
-        days: defaultDays,
-        quantity: qty,
-        usageInstruction: buildUsageText(
-          m,
-          n,
-          a,
-          e,
-          med.unit,
-          defaultDays,
-          eyeSide,
-          med.route,
-          med.dosageForm,
-        ),
-      },
-    ]);
+
+    const timesPerDay = overrides?.timesPerDay ?? (ointment ? 1 : topical ? 4 : 2);
+    const dosePerTime = overrides?.dosePerTime ?? 1;
+    const days = overrides?.days ?? (topical ? 7 : 5);
+
+    const course = createCourse({
+      mode: 'CONTINUOUS',
+      dosePerTime,
+      timesPerDay,
+      days,
+      startDate: todayIsoDate(),
+      preferNightForSingle: ointment,
+    });
+    const courses = [course];
+    const quantity =
+      overrides?.quantity ??
+      calculateSuggestedQuantity(courses, med.unit, med.route, med.dosageForm);
+    const note = overrides?.note || '';
+    const derived = deriveBytFields(courses, defaultRoute.label, doseUnit, note);
+
+    return {
+      id: nextUid('draft'),
+      medicineId: med.id,
+      medicineName: med.name,
+      activeIngredient: med.activeIngredient,
+      concentration: med.concentration,
+      nationalDrugCode: med.nationalDrugCode,
+      drugType: med.drugType,
+      unit: med.unit,
+      route: med.route,
+      dosageForm: med.dosageForm,
+      unitPrice: Number(med.unitPrice) || 0,
+      stockQuantity: med.stockQuantity,
+      quantity,
+      routeCode: defaultRoute.code,
+      routeLabel: defaultRoute.label,
+      eyeSide: defaultRoute.eyeSide,
+      doseUnit,
+      courses,
+      note,
+      ...derived,
+    };
+  }
+
+  function handleSelectMedicineFromSearch(med: MedicineItem) {
+    const overrides: Parameters<typeof buildRichItemFromMedicine>[1] = {};
+    if (parsedSyntax.mode === 'xyz') {
+      overrides.timesPerDay = parsedSyntax.timesPerDay;
+      overrides.dosePerTime = parsedSyntax.dosePerTime;
+      overrides.days = parsedSyntax.days;
+    } else if (parsedSyntax.mode === 'qty') {
+      overrides.quantity = parsedSyntax.quantity;
+    }
+
+    const rich = buildRichItemFromMedicine(med, overrides);
+    setActiveEditor(rich);
+    setEditingDraftId(null);
+    setShowQuickNoteMenu(false);
     setMedQuery('');
     setMedResults([]);
+    setSearchFocused(false);
   }
 
-  function updateDraftItem(idx: number, patch: Partial<DraftRxItem>) {
-    setDraftItems((prev) =>
-      prev.map((item, i) => {
-        if (i !== idx) return item;
-        const next = { ...item, ...patch };
-        if (
-          patch.dosageMorning !== undefined ||
-          patch.dosageNoon !== undefined ||
-          patch.dosageAfternoon !== undefined ||
-          patch.dosageEvening !== undefined ||
-          patch.days !== undefined ||
-          patch.eyeSide !== undefined
-        ) {
-          if (patch.quantity === undefined && !isOphthalmicTopical(next.unit, next.route, next.dosageForm)) {
-            next.quantity = calcQty(
-              next.dosageMorning,
-              next.dosageNoon,
-              next.dosageAfternoon,
-              next.dosageEvening,
-              next.days,
-              next.unit,
-              next.route,
-              next.dosageForm,
-            );
-          }
-          next.usageInstruction = buildUsageText(
-            next.dosageMorning,
-            next.dosageNoon,
-            next.dosageAfternoon,
-            next.dosageEvening,
-            next.unit,
-            next.days,
-            next.eyeSide,
-            next.route,
-            next.dosageForm,
+  function updateEditor(updater: (prev: RichDraftRxItem) => RichDraftRxItem) {
+    setActiveEditor((prev) => {
+      if (!prev) return null;
+      const updated = updater(prev);
+      const derived = deriveBytFields(
+        updated.courses,
+        updated.routeLabel,
+        updated.doseUnit,
+        updated.note,
+      );
+      return { ...updated, ...derived };
+    });
+  }
+
+  function handleEditorRouteChange(routeCode: string) {
+    const opt = ROUTE_OPTIONS.find((r) => r.code === routeCode);
+    if (!opt) return;
+    updateEditor((prev) => ({
+      ...prev,
+      routeCode: opt.code,
+      routeLabel: opt.label,
+      eyeSide: opt.eyeSide,
+      doseUnit: inferDoseUnit(opt, prev.unit, prev.dosageForm),
+    }));
+  }
+
+  function updateCourse(courseId: string, updater: (c: RegimenCourse) => RegimenCourse) {
+    updateEditor((prev) => {
+      const nextCourses = prev.courses.map((c) => (c.id === courseId ? updater(c) : c));
+      const recalcQty = isOphthalmicTopical(prev.unit, prev.route, prev.dosageForm)
+        ? prev.quantity
+        : calculateSuggestedQuantity(nextCourses, prev.unit, prev.route, prev.dosageForm);
+      return { ...prev, courses: nextCourses, quantity: recalcQty };
+    });
+  }
+
+  function handleAddCourse() {
+    updateEditor((prev) => {
+      const last = prev.courses[prev.courses.length - 1];
+      const nextStart = last ? addDaysIso(last.startDate, Math.max(1, last.days)) : todayIsoDate();
+      const nextTimes = last ? Math.max(1, last.timesPerDay - 1) : 2;
+      const newCourse = createCourse({
+        mode: 'CONTINUOUS',
+        dosePerTime: last?.dosePerTime || 1,
+        timesPerDay: nextTimes,
+        days: last?.days || 7,
+        startDate: nextStart,
+      });
+      const nextCourses = [...prev.courses, newCourse];
+      const recalcQty = isOphthalmicTopical(prev.unit, prev.route, prev.dosageForm)
+        ? prev.quantity
+        : calculateSuggestedQuantity(nextCourses, prev.unit, prev.route, prev.dosageForm);
+      return { ...prev, courses: nextCourses, quantity: recalcQty };
+    });
+  }
+
+  function handleCommitEditorToDraft() {
+    if (!activeEditor) return;
+    const finalized: RichDraftRxItem = {
+      ...activeEditor,
+      ...deriveBytFields(
+        activeEditor.courses,
+        activeEditor.routeLabel,
+        activeEditor.doseUnit,
+        activeEditor.note,
+      ),
+    };
+
+    if (editingDraftId) {
+      setDraftItems((prev) => prev.map((item) => (item.id === editingDraftId ? finalized : item)));
+    } else {
+      const existingIdx = draftItems.findIndex((i) => i.medicineId === finalized.medicineId);
+      if (existingIdx >= 0) {
+        setDraftItems((prev) => prev.map((item, i) => (i === existingIdx ? finalized : item)));
+        onNotify('ok', `Đã cập nhật thuốc "${finalized.medicineName}" trong đơn thuốc mới`);
+      } else {
+        setDraftItems((prev) => [...prev, finalized]);
+      }
+    }
+
+    setActiveEditor(null);
+    setEditingDraftId(null);
+    setShowQuickNoteMenu(false);
+    setTimeout(() => medSearchRef.current?.focus(), 40);
+  }
+
+  function handleEditDraftItem(item: RichDraftRxItem) {
+    setLeftTab('prescribe');
+    setActiveEditor({
+      ...item,
+      courses: item.courses.map((c) => ({
+        ...c,
+        slots: c.slots.map((s) => ({ ...s })),
+      })),
+    });
+    setEditingDraftId(item.id);
+    setOpenMenuItemId(null);
+  }
+
+  function handleRemoveDraftItem(id: string) {
+    setDraftItems((prev) => prev.filter((item) => item.id !== id));
+    if (editingDraftId === id) {
+      setActiveEditor(null);
+      setEditingDraftId(null);
+    }
+    setOpenMenuItemId(null);
+  }
+
+  function handleSaveCurrentAsTemplate() {
+    const trimmed = newTemplateName.trim();
+    if (!trimmed) {
+      onNotify('err', 'Vui lòng nhập tên toa mẫu');
+      return;
+    }
+    if (draftItems.length === 0) {
+      onNotify('err', 'Vui lòng thêm ít nhất 1 thuốc vào đơn trước khi tạo toa mẫu');
+      return;
+    }
+
+    const newTpl: SavedRxTemplate = {
+      id: nextUid('tpl'),
+      name: trimmed,
+      description: `${draftItems.length} thuốc • ${draftItems.map((i) => i.medicineName).join(', ')}`,
+      advice: advice.trim() || undefined,
+      createdAt: new Date().toISOString(),
+      items: draftItems.map((item) => ({
+        medicineId: item.medicineId,
+        medicineName: item.medicineName,
+        searchKeyword: item.medicineName,
+        quantity: item.quantity,
+        routeCode: item.routeCode,
+        dosePerTime: item.courses[0]?.dosePerTime || 1,
+        timesPerDay: item.courses[0]?.timesPerDay || 2,
+        days: item.days,
+        note: item.note || undefined,
+      })),
+    };
+
+    const next = [newTpl, ...templates];
+    setTemplates(next);
+    saveTemplatesToStorage(next);
+    setCreatingTemplate(false);
+    setNewTemplateName('');
+    onNotify('ok', `Đã lưu toa mẫu "${trimmed}"`);
+  }
+
+  async function handleApplyTemplate(tpl: SavedRxTemplate) {
+    setApplyingTemplateId(tpl.id);
+    try {
+      const resolvedItems: RichDraftRxItem[] = [];
+      const missingNames: string[] = [];
+
+      for (const item of tpl.items) {
+        const keyword = item.searchKeyword || item.medicineName;
+        const { data } = await apiClient.get<MedicineItem[]>('/catalogs/medicines', {
+          params: { search: keyword, isActive: true, limit: 5 },
+        });
+        const matched =
+          (item.medicineId ? data.find((m) => m.id === item.medicineId) : undefined) || data[0];
+        if (matched) {
+          resolvedItems.push(
+            buildRichItemFromMedicine(matched, {
+              timesPerDay: item.timesPerDay,
+              dosePerTime: item.dosePerTime,
+              days: item.days,
+              quantity: item.quantity,
+              routeCode: item.routeCode,
+              note: item.note,
+            }),
           );
+        } else {
+          missingNames.push(item.medicineName);
         }
-        return next;
-      }),
-    );
+      }
+
+      if (resolvedItems.length > 0) {
+        setDraftItems((prev) => {
+          const existingIds = new Set(prev.map((p) => p.medicineId));
+          const unique = resolvedItems.filter((r) => !existingIds.has(r.medicineId));
+          return [...prev, ...unique];
+        });
+        if (tpl.advice && !advice.trim()) {
+          setAdvice(tpl.advice);
+        }
+        onNotify(
+          'ok',
+          missingNames.length > 0
+            ? `Đã áp dụng ${resolvedItems.length} thuốc từ toa mẫu (không tìm thấy trong kho: ${missingNames.join(', ')})`
+            : `Đã áp dụng toa mẫu "${tpl.name}" (${resolvedItems.length} thuốc)`,
+        );
+        setLeftTab('prescribe');
+      } else {
+        onNotify(
+          'err',
+          `Không tìm thấy thuốc phù hợp trong danh mục kho cho toa mẫu "${tpl.name}". Hãy kiểm tra danh mục thuốc.`,
+        );
+      }
+    } catch {
+      onNotify('err', 'Không thể tải danh mục thuốc để áp dụng toa mẫu');
+    } finally {
+      setApplyingTemplateId(null);
+    }
   }
 
-  // STRICT UI PRE-VALIDATION
+  function handleDeleteTemplate(id: string) {
+    const next = templates.filter((t) => t.id !== id);
+    setTemplates(next);
+    saveTemplatesToStorage(next);
+  }
+
+  // Overall draft summaries
+  const draftTotalAmount = useMemo(
+    () => draftItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
+    [draftItems],
+  );
+
+  const overallDateRange = useMemo(() => {
+    if (draftItems.length === 0) return '';
+    let minStart = draftItems[0].courses[0]?.startDate || todayIsoDate();
+    let maxEnd = addDaysIso(minStart, Math.max(1, draftItems[0].days) - 1);
+    for (const item of draftItems) {
+      const start = item.courses[0]?.startDate || todayIsoDate();
+      const end = addDaysIso(start, Math.max(1, item.days) - 1);
+      if (start < minStart) minStart = start;
+      if (end > maxEnd) maxEnd = end;
+    }
+    return `${formatIsoToVi(minStart)} - ${formatIsoToVi(maxEnd)}`;
+  }, [draftItems]);
+
+  const maxTreatmentDays = useMemo(() => {
+    if (draftItems.length === 0) return 7;
+    return Math.max(...draftItems.map((i) => Math.max(1, i.days)));
+  }, [draftItems]);
+
+  const activeExistingPrescriptions = useMemo(
+    () => existingPrescriptions.filter((rx) => rx.status === 'ACTIVE'),
+    [existingPrescriptions],
+  );
+
+  const activeUsingMedicineCount = useMemo(
+    () => activeExistingPrescriptions.reduce((sum, rx) => sum + rx.items.length, 0),
+    [activeExistingPrescriptions],
+  );
+
+  // STRICT BYT PRE-VALIDATION
   const validationErrors = useMemo(() => {
     const errors: string[] = [];
     if (icd10Codes.length === 0) {
-      errors.push('Thiếu mã chẩn đoán ICD-10 (vui lòng chọn ở mục 1 phía trên)');
+      errors.push('Thiếu mã chẩn đoán ICD-10 (nhấn "Sửa chẩn đoán" để chọn)');
     }
     if (draftItems.length === 0) {
-      errors.push('Chưa chọn thuốc nào trong đơn');
+      errors.push('Chưa có thuốc nào trong Đơn thuốc mới');
     }
     const missingDrugCode = draftItems.find((i) => !i.nationalDrugCode?.trim());
     if (missingDrugCode) {
@@ -400,6 +763,9 @@ export function PrescriptionPanel({
     try {
       const hasGuardian =
         guardian.full_name.trim() && guardian.cccd.trim() && guardian.phone.trim();
+      const computedFollowUpDate = enableFollowUp
+        ? addDaysIso(todayIsoDate(), Math.max(1, followUpDays))
+        : undefined;
 
       const commonPayload = {
         icd10Codes,
@@ -416,10 +782,12 @@ export function PrescriptionPanel({
         })),
         guardianInfo: hasGuardian ? guardian : undefined,
         patientWeightKg: patientWeightKg ? Number(patientWeightKg) : undefined,
-        treatmentDays,
+        treatmentDays: maxTreatmentDays,
         advice: advice.trim() || undefined,
-        followUpDate: followUpDate || undefined,
+        followUpDate: computedFollowUpDate,
       };
+
+      let createdPrescriptionId: string | null = null;
 
       if (recreateTarget) {
         const { data } = await apiClient.post(
@@ -429,6 +797,7 @@ export function PrescriptionPanel({
             ...commonPayload,
           },
         );
+        createdPrescriptionId = data.newPrescription?.id || null;
         onNotify(
           'ok',
           `Đã hủy đơn cũ ${data.cancelledCode} trên cổng BYT & sinh đơn mới ${data.newPrescription.nationalPrescriptionCode}!`,
@@ -440,14 +809,21 @@ export function PrescriptionPanel({
           visitId,
           ...commonPayload,
         });
+        createdPrescriptionId = data.id || null;
         onNotify(
           'ok',
-          `Hoàn tất & Kê đơn thành công! Mã đơn quốc gia: ${data.nationalPrescriptionCode} (đang đẩy ngầm lên donthuocquocgia.vn)`,
+          `Cho thuốc thành công! Mã đơn quốc gia: ${data.nationalPrescriptionCode} (đang đẩy ngầm lên donthuocquocgia.vn)`,
         );
       }
 
       setDraftItems([]);
+      setActiveEditor(null);
+      setEditingDraftId(null);
       onCompleted();
+
+      if (printAfterSave && createdPrescriptionId) {
+        setPrintRxId(createdPrescriptionId);
+      }
     } catch (err) {
       onNotify('err', extractErr(err));
     } finally {
@@ -484,51 +860,174 @@ export function PrescriptionPanel({
     setCancelReason('');
     setAdvice(rx.advice || '');
     setDraftItems(
-      rx.items.map((item) => ({
-        medicineId: item.medicineId,
-        medicineName: item.medicineName,
-        nationalDrugCode: item.nationalDrugCode,
-        unit: item.unit,
-        eyeSide: (item.eyeSide as EyeSide) || (isOphthalmicTopical(item.unit) ? 'OU' : 'ORAL'),
-        unitPrice: 0,
-        dosageMorning: item.dosageMorning || '1',
-        dosageNoon: item.dosageNoon || '0',
-        dosageAfternoon: item.dosageAfternoon || '1',
-        dosageEvening: item.dosageEvening || '0',
-        days: item.days || 5,
-        quantity: Number(item.quantity),
-        usageInstruction: item.usageInstruction,
-      })),
+      rx.items.map((item) => {
+        const routeOpt =
+          ROUTE_OPTIONS.find((r) => r.eyeSide === (item.eyeSide as EyeSide)) ||
+          inferDefaultRouteOption(item.unit);
+        const doseUnit = inferDoseUnit(routeOpt, item.unit);
+        const m = Number(item.dosageMorning) || 0;
+        const n = Number(item.dosageNoon) || 0;
+        const a = Number(item.dosageAfternoon) || 0;
+        const e = Number(item.dosageEvening) || 0;
+        const times = [m, n, a, e].filter((x) => x > 0).length || 2;
+        const dosePerTime = [m, n, a, e].find((x) => x > 0) || 1;
+        const days = item.days || 7;
+        const course = createCourse({
+          mode: 'CONTINUOUS',
+          dosePerTime,
+          timesPerDay: times,
+          days,
+          startDate: todayIsoDate(),
+        });
+        return {
+          id: nextUid('draft'),
+          medicineId: item.medicineId,
+          medicineName: item.medicineName,
+          nationalDrugCode: item.nationalDrugCode,
+          unit: item.unit,
+          unitPrice: 0,
+          quantity: Number(item.quantity),
+          routeCode: routeOpt.code,
+          routeLabel: routeOpt.label,
+          eyeSide: routeOpt.eyeSide,
+          doseUnit,
+          courses: [course],
+          note: '',
+          dosageMorning: item.dosageMorning || '0',
+          dosageNoon: item.dosageNoon || '0',
+          dosageAfternoon: item.dosageAfternoon || '0',
+          dosageEvening: item.dosageEvening || '0',
+          days,
+          usageInstruction: item.usageInstruction,
+        };
+      }),
     );
+    setLeftTab('prescribe');
   }
 
+  const wrapperClass = isFullscreen
+    ? 'fixed inset-0 z-50 flex flex-col bg-[#F4F7F9] overflow-hidden'
+    : embedded
+      ? 'flex flex-col overflow-hidden rounded-xl border border-[#DCEBF0] bg-[#F4F7F9]'
+      : 'flex flex-col overflow-hidden rounded-2xl border border-[#DCEBF0] bg-[#F4F7F9] shadow-xs';
+
   return (
-    <div
-      className={
-        embedded
-          ? 'space-y-4'
-          : 'space-y-4 rounded-xl border border-teal-200 bg-white p-5 shadow-xs'
-      }
-    >
-      {!embedded && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-            <Pill className="h-4 w-4 text-teal-600" />
-            3. Kê đơn Thuốc & Liên thông Cổng Đơn thuốc Quốc gia (donthuocquocgia.vn)
-          </h3>
-          <span className="text-[11px] text-slate-500">
-            Phím tắt <kbd className="rounded bg-slate-200 px-1.5 py-0.5 font-mono">F4</kbd> tìm thuốc
-            nhanh
+    <div className={wrapperClass}>
+      {/* ===================================================================== */}
+      {/* TOP BAR (Kê đơn + Chi phí chỉ định + Thông tin BN + Toàn màn hình)     */}
+      {/* ===================================================================== */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#0D9488] bg-white px-4 py-2.5">
+        <div className="flex items-center gap-2.5">
+          <h3 className="text-base font-bold text-slate-900">Kê đơn</h3>
+          <span className="hidden rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-700 sm:inline-block">
+            Phím tắt <kbd className="font-mono font-bold">F4</kbd>
           </span>
         </div>
-      )}
 
-      {/* Cancel & Recreate Banner */}
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <div className="flex items-center gap-3 border-r border-slate-200 pr-3">
+            <div className="text-right leading-tight">
+              <div className="text-[10px] font-medium text-slate-400 uppercase">Chỉ định lần này</div>
+              <div className="font-bold text-slate-800 tabular-nums">
+                Bệnh nhân{' '}
+                <span className={draftTotalAmount > 0 ? 'text-teal-700' : 'text-slate-700'}>
+                  {draftTotalAmount > 0 ? `+ ${draftTotalAmount.toLocaleString('vi-VN')}đ` : '0đ'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {roomName && (
+            <span className="hidden rounded-full border border-teal-500 bg-teal-50/50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-800 md:inline-block">
+              {roomName}
+            </span>
+          )}
+
+          <div className="hidden text-right leading-tight sm:block">
+            <div className="text-xs font-bold text-slate-900">{patient.fullName}</div>
+            <div className="text-[11px] text-slate-500">
+              <span className="font-semibold text-teal-700">{patient.patientCode}</span> •{' '}
+              {formatGenderDob(patient)}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsFullscreen((prev) => !prev)}
+            title={isFullscreen ? 'Thu gọn khung kê đơn (Esc)' : 'Mở rộng toàn màn hình'}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-medium text-slate-600 transition hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700"
+          >
+            {isFullscreen ? (
+              <>
+                <Minimize2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Thu gọn</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Toàn màn hình</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* ===================================================================== */}
+      {/* DIAGNOSIS STRIP (Chẩn đoán của tôi + Sửa chẩn đoán)                   */}
+      {/* ===================================================================== */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="text-[11px] font-semibold text-slate-500">Chẩn đoán của tôi</div>
+          {icd10Codes.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              {icd10Codes.map((entry) => (
+                <div
+                  key={entry.code}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-800"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 fill-emerald-500 text-white" />
+                  <span>
+                    {entry.code} - {entry.name}
+                  </span>
+                  {entry.is_primary && (
+                    <span className="rounded bg-amber-100 px-1 py-0.5 text-[10px] font-bold text-amber-800">
+                      Chính
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              Chưa chọn mã chẩn đoán ICD-10 (bắt buộc trước khi cho thuốc theo chuẩn BYT)
+            </div>
+          )}
+        </div>
+
+        {onEditDiagnosis && (
+          <button
+            type="button"
+            onClick={() => {
+              if (isFullscreen) setIsFullscreen(false);
+              onEditDiagnosis();
+            }}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-teal-600 bg-white px-3 py-1.5 text-xs font-semibold text-teal-700 transition hover:bg-teal-50"
+          >
+            <Edit3 className="h-3.5 w-3.5" />
+            Sửa chẩn đoán
+          </button>
+        )}
+      </div>
+
+      {/* ===================================================================== */}
+      {/* CANCEL & RECREATE BANNER / PEDIATRIC GUARDIAN BANNER                  */}
+      {/* ===================================================================== */}
       {recreateTarget && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs">
+        <div className="mx-3 mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs">
           <div className="flex items-center justify-between font-bold text-amber-900">
             <span>
-              Chế độ HỦY & KÊ LẠI ĐƠN MỚI (Thay thế đơn {recreateTarget.nationalPrescriptionCode})
+              Chế độ HỦY &amp; KÊ LẠI ĐƠN MỚI (Thay thế đơn {recreateTarget.nationalPrescriptionCode})
             </span>
             <button
               type="button"
@@ -542,8 +1041,7 @@ export function PrescriptionPanel({
             </button>
           </div>
           <p className="mt-1 text-amber-800">
-            Hệ thống sẽ gọi API hủy đơn cũ trên cổng BYT, cập nhật log <code>CANCELLED</code>, sau
-            đó sinh mã 14 ký tự mới và đẩy đơn mới (không sửa đè đơn đã liên thông).
+            Hệ thống sẽ gọi API hủy đơn cũ trên cổng BYT, sau đó sinh mã 14 ký tự mới và đẩy đơn mới.
           </p>
           <input
             value={cancelReason}
@@ -554,15 +1052,13 @@ export function PrescriptionPanel({
         </div>
       )}
 
-      {/* Mandatory Guardian Block for Children < 72 months */}
       {patient.isUnder72Months && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50/80 p-3.5">
+        <div className="mx-3 mt-3 rounded-lg border border-amber-300 bg-amber-50/90 p-3">
           <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-amber-900">
             <Baby className="h-4 w-4" />
-            Bắt buộc theo BYT (Bệnh nhi {patient.ageMonths} tháng &lt; 72 tháng): Thông tin Người
-            giám hộ & Cân nặng
+            Bắt buộc theo BYT (Bệnh nhi {patient.ageMonths} tháng &lt; 72 tháng): Thông tin Người giám hộ &amp; Cân nặng
           </div>
-          <div className="grid gap-2 md:grid-cols-4">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             <input
               placeholder="Họ tên người giám hộ *"
               value={guardian.full_name}
@@ -593,289 +1089,1459 @@ export function PrescriptionPanel({
         </div>
       )}
 
-      {/* Fast Medicine Search (< 30s UX) */}
-      <div className="relative">
-        <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
-        <input
-          ref={medSearchRef}
-          value={medQuery}
-          onChange={(e) => setMedQuery(e.target.value)}
-          placeholder="Gõ tên thuốc, hoạt chất hoặc số ĐKLH để thêm nhanh vào đơn (F4)..."
-          className="w-full rounded-lg border border-slate-300 py-2 pr-3 pl-9 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
-        />
-        {medResults.length > 0 && (
-          <div className="absolute z-20 mt-1 max-h-60 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg">
-            {medResults.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => addMedicineToDraft(m)}
-                className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-teal-50"
-              >
-                <div>
-                  <span className="font-bold text-slate-900">{m.name}</span>{' '}
-                  <span className="text-slate-500">({m.activeIngredient})</span>
-                  <div className="font-mono text-[10px] text-teal-700">
-                    Mã dược QG: {m.nationalDrugCode} • Loại: {m.drugType}
-                  </div>
-                </div>
-                <div className="text-right font-semibold text-slate-700">
-                  {Number(m.unitPrice).toLocaleString('vi-VN')}đ/{m.unit}
-                  <div className="text-[10px] font-normal text-slate-500">Tồn: {m.stockQuantity}</div>
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Draft Items Table */}
-      {draftItems.length > 0 && (
-        <div className="overflow-x-auto rounded-lg border border-slate-200">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] text-slate-600 uppercase">
-              <tr>
-                <th className="px-3 py-2">Thuốc / Mã dược QG</th>
-                <th className="w-28 px-2 py-2 text-center">Vị trí mắt</th>
-                <th className="w-12 px-1 py-2 text-center">Sáng</th>
-                <th className="w-12 px-1 py-2 text-center">Trưa</th>
-                <th className="w-12 px-1 py-2 text-center">Chiều</th>
-                <th className="w-12 px-1 py-2 text-center">Tối</th>
-                <th className="w-14 px-1 py-2 text-center">Ngày</th>
-                <th className="w-16 px-1 py-2 text-center">Tổng SL</th>
-                <th className="px-3 py-2">Cách dùng (gửi BYT)</th>
-                <th className="w-9 px-1 py-2" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {draftItems.map((item, idx) => (
-                <tr key={item.medicineId}>
-                  <td className="px-3 py-2">
-                    <div className="font-bold text-slate-900">{item.medicineName}</div>
-                    <div className="font-mono text-[10px] text-teal-700">
-                      {item.nationalDrugCode} • {item.unit}
-                    </div>
-                  </td>
-                  <td className="px-1 py-2">
-                    <select
-                      value={item.eyeSide}
-                      onChange={(e) =>
-                        updateDraftItem(idx, { eyeSide: e.target.value as EyeSide })
-                      }
-                      className="w-full rounded border border-cyan-300 bg-[#F7FBFD] px-1.5 py-1 text-[11px] font-semibold text-[#164E63]"
-                    >
-                      <option value="OU">2 mắt (OU)</option>
-                      <option value="OD">MP (OD)</option>
-                      <option value="OS">MT (OS)</option>
-                      <option value="ORAL">Uống</option>
-                      <option value="OTHER">Khác</option>
-                    </select>
-                  </td>
-                  {(['dosageMorning', 'dosageNoon', 'dosageAfternoon', 'dosageEvening'] as const).map(
-                    (field) => (
-                      <td key={field} className="px-1 py-2">
-                        <input
-                          value={item[field]}
-                          onChange={(e) => updateDraftItem(idx, { [field]: e.target.value })}
-                          className="w-full rounded border border-slate-300 px-1.5 py-1 text-center"
-                        />
-                      </td>
-                    ),
-                  )}
-                  <td className="px-1 py-2">
-                    <input
-                      type="number"
-                      min={1}
-                      value={item.days}
-                      onChange={(e) => updateDraftItem(idx, { days: Number(e.target.value) })}
-                      className="w-full rounded border border-slate-300 px-1.5 py-1 text-center"
-                    />
-                  </td>
-                  <td className="px-1 py-2">
-                    <input
-                      type="number"
-                      min={1}
-                      value={item.quantity}
-                      onChange={(e) => updateDraftItem(idx, { quantity: Number(e.target.value) })}
-                      className="w-full rounded border border-teal-400 bg-teal-50/40 px-1.5 py-1 text-center font-bold"
-                    />
-                  </td>
-                  <td className="px-2 py-2">
-                    <input
-                      value={item.usageInstruction}
-                      onChange={(e) =>
-                        updateDraftItem(idx, { usageInstruction: e.target.value })
-                      }
-                      className="w-full rounded border border-slate-300 px-2 py-1"
-                    />
-                  </td>
-                  <td className="px-2 py-2 text-center">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDraftItems((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                      className="text-rose-600 hover:text-rose-800"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Advice & Follow-up */}
-      <div className="space-y-2">
-        <div className="grid gap-3 md:grid-cols-3">
-          <input
-            value={advice}
-            onChange={(e) => setAdvice(e.target.value)}
-            placeholder="Lời dặn bác sĩ mắt (VD: Nhỏ cách nhau 5–10 phút giữa các lọ, không dụi mắt...)"
-            className="rounded-lg border border-slate-300 px-3 py-2 text-xs md:col-span-2"
-          />
-          <input
-            type="date"
-            value={followUpDate}
-            onChange={(e) => setFollowUpDate(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
-          />
-        </div>
-        <div className="flex flex-wrap gap-1">
-          {EYE_RX_ADVICE_CHIPS.map((chip) => (
+      {/* ===================================================================== */}
+      {/* 2-COLUMN CLINICAL PRESCRIBING WORKBENCH                               */}
+      {/* ===================================================================== */}
+      <div
+        className={`grid flex-1 grid-cols-1 gap-3 p-3 xl:grid-cols-12 ${
+          isFullscreen ? 'min-h-0 overflow-y-auto' : ''
+        }`}
+      >
+        {/* ----------------------------------------------------------------- */}
+        {/* LEFT COLUMN (xl:col-span-5): Cho thuốc | Toa mẫu | Lịch sử         */}
+        {/* ----------------------------------------------------------------- */}
+        <div className="flex flex-col rounded-xl border border-slate-200/90 bg-white shadow-2xs xl:col-span-5">
+          {/* Tabs Header */}
+          <div className="flex items-center justify-between border-b border-slate-200 px-3 pt-1">
+            <div className="flex items-center gap-4">
+              {(
+                [
+                  { key: 'prescribe', label: 'Cho thuốc' },
+                  { key: 'templates', label: 'Toa mẫu' },
+                  { key: 'history', label: 'Lịch sử' },
+                ] as { key: LeftTabKey; label: string }[]
+              ).map((tab) => {
+                const active = leftTab === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setLeftTab(tab.key)}
+                    className={`border-b-2 py-2.5 text-xs font-bold transition ${
+                      active
+                        ? 'border-[#0D9488] text-[#0D9488]'
+                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
             <button
-              key={chip}
               type="button"
-              onClick={() =>
-                setAdvice((prev) =>
-                  prev.includes(chip) ? prev : prev.trim() ? `${prev.trim()}; ${chip}` : chip,
-                )
-              }
-              className="rounded-full border border-[#CBE4EC] bg-[#F4FAFC] px-2.5 py-0.5 text-[10px] font-medium text-[#164E63] hover:bg-[#ECFEFF]"
+              title="Hỗ trợ cú pháp nhanh: Tên thuốc /XYZ (X lần/ngày, Y đơn vị/lần, Z ngày)"
+              onClick={() => {
+                setLeftTab('prescribe');
+                setActiveEditor(null);
+                setEditingDraftId(null);
+                medSearchRef.current?.focus();
+              }}
+              className="rounded p-1 text-teal-600 transition hover:bg-teal-50"
             >
-              + {chip}
+              <Zap className="h-3.5 w-3.5" />
             </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Pre-Validation Checklist */}
-      {validationErrors.length > 0 ? (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
-          <div className="flex items-center gap-1.5 font-bold">
-            <AlertCircle className="h-3.5 w-3.5" /> Kiểm tra Pre-Validation trước khi lưu đơn:
           </div>
-          <ul className="mt-1 list-disc pl-5">
-            {validationErrors.map((err) => (
-              <li key={err}>{err}</li>
-            ))}
-          </ul>
-        </div>
-      ) : (
-        <div className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800">
-          <CheckCircle2 className="h-4 w-4" /> Đạt 100% tiêu chuẩn Pre-Validation BYT — Sẵn sàng
-          sinh mã 14 ký tự & đẩy cổng donthuocquocgia.vn!
-        </div>
-      )}
 
-      <div className="flex justify-end">
-        <button
-          type="button"
-          disabled={submitting || validationErrors.length > 0}
-          onClick={() => void handleSubmitPrescription()}
-          className="flex items-center gap-2 rounded-lg bg-teal-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-700 disabled:opacity-50"
-        >
-          <Send className="h-4 w-4" />
-          {submitting
-            ? 'Đang xử lý...'
-            : recreateTarget
-              ? 'Hủy đơn cũ trên BYT & Kê đơn mới'
-              : 'Hoàn tất & Kê đơn (Đẩy ngầm BYT)'}
-        </button>
-      </div>
-
-      {/* Existing Prescriptions List */}
-      {existingPrescriptions.length > 0 && (
-        <div className="border-t border-slate-200 pt-4">
-          <div className="mb-2 text-xs font-bold text-slate-700">
-            Đơn thuốc đã kê trong lượt khám ({existingPrescriptions.length})
-          </div>
-          <div className="space-y-2.5">
-            {existingPrescriptions.map((rx) => (
-              <div
-                key={rx.id}
-                className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-sm font-bold text-teal-800">
-                      {rx.nationalPrescriptionCode}
-                    </span>
-                    <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold uppercase">
-                      Loại {rx.prescriptionType}
-                    </span>
-                    <span className="rounded bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700">
-                      {rx.status}
-                    </span>
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${SYNC_BADGE[rx.syncStatus]}`}
-                    >
-                      BYT: {rx.syncStatus}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
+          {/* TAB 1: CHO THUỐC */}
+          {leftTab === 'prescribe' && (
+            <div className="flex flex-1 flex-col p-3">
+              {/* Filter + Search Input */}
+              <div className="relative">
+                <div className="flex items-center overflow-hidden rounded-lg border border-slate-300 bg-white focus-within:border-[#0D9488] focus-within:ring-2 focus-within:ring-teal-100">
+                  <select
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value as CategoryFilterKey)}
+                    className="border-r border-slate-200 bg-slate-50/70 px-2.5 py-2 text-xs font-medium text-slate-700 outline-none"
+                  >
+                    {CATEGORY_FILTERS.map((f) => (
+                      <option key={f.key} value={f.key}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    ref={medSearchRef}
+                    value={medQuery}
+                    onFocus={() => setSearchFocused(true)}
+                    onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
+                    onChange={(e) => setMedQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && filteredMedResults.length > 0) {
+                        e.preventDefault();
+                        handleSelectMedicineFromSearch(filteredMedResults[0]);
+                      }
+                    }}
+                    placeholder="Nhập tên biệt dược, hoạt chất hoặc cú pháp /XYZ..."
+                    className="w-full px-2.5 py-2 text-xs text-slate-900 outline-none placeholder:text-slate-400"
+                  />
+                  {medQuery && (
                     <button
                       type="button"
-                      onClick={() => setPrintRxId(rx.id)}
-                      className="inline-flex items-center gap-1 rounded border border-teal-600 bg-white px-2.5 py-1 font-semibold text-teal-700 hover:bg-teal-50"
+                      onClick={() => {
+                        setMedQuery('');
+                        setMedResults([]);
+                        medSearchRef.current?.focus();
+                      }}
+                      className="p-1.5 text-slate-400 hover:text-slate-600"
                     >
-                      <Printer className="h-3 w-3" /> In đơn QR
+                      <X className="h-3.5 w-3.5" />
                     </button>
-
-                    {rx.status === 'ACTIVE' && rx.syncStatus === 'FAILED' && (
-                      <button
-                        type="button"
-                        onClick={() => void handleRetrySync(rx.id)}
-                        className="inline-flex items-center gap-1 rounded bg-amber-600 px-2.5 py-1 font-semibold text-white hover:bg-amber-700"
-                      >
-                        <RefreshCw className="h-3 w-3" /> Retry BYT
-                      </button>
-                    )}
-
-                    {rx.status === 'ACTIVE' && !rx.isDispensed && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => startRecreateFlow(rx)}
-                          className="inline-flex items-center gap-1 rounded border border-amber-500 bg-amber-50 px-2.5 py-1 font-semibold text-amber-800 hover:bg-amber-100"
-                        >
-                          <RotateCcw className="h-3 w-3" /> Hủy & Kê lại đơn mới
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleCancelOnly(rx)}
-                          className="inline-flex items-center gap-1 rounded border border-rose-300 bg-white px-2 py-1 font-semibold text-rose-700 hover:bg-rose-50"
-                        >
-                          <XCircle className="h-3 w-3" /> Hủy đơn
-                        </button>
-                      </>
-                    )}
-                  </div>
+                  )}
+                  <Search className="mr-2.5 h-4 w-4 shrink-0 text-[#0D9488]" />
                 </div>
 
-                {rx.cancelReason && (
-                  <div className="mt-1.5 text-[11px] text-rose-700">
-                    Lý do hủy: {rx.cancelReason}
+                {/* Live quick-syntax badge */}
+                {parsedSyntax.mode !== 'none' && parsedSyntax.summary && (
+                  <div className="mt-1.5 flex items-center gap-1.5 rounded-md bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800">
+                    <Sparkles className="h-3 w-3 shrink-0 text-teal-600" />
+                    Cú pháp nhanh: {parsedSyntax.summary} — chọn thuốc bên dưới để áp dụng ngay
+                  </div>
+                )}
+
+                {/* Autocomplete Dropdown */}
+                {searchFocused && parsedSyntax.searchTerm && (
+                  <div className="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-xl">
+                    {searchingMeds ? (
+                      <div className="px-3 py-3 text-center text-xs text-slate-400">
+                        Đang tìm thuốc...
+                      </div>
+                    ) : filteredMedResults.length === 0 ? (
+                      <div className="px-3 py-3 text-center text-xs text-slate-400">
+                        Không tìm thấy thuốc khớp &ldquo;{parsedSyntax.searchTerm}&rdquo;
+                      </div>
+                    ) : (
+                      filteredMedResults.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            handleSelectMedicineFromSearch(m);
+                          }}
+                          className="flex w-full items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 text-left text-xs last:border-b-0 hover:bg-teal-50/70"
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-bold text-slate-900">
+                              {m.name}
+                              {m.concentration ? ` ${m.concentration}` : ''}
+                            </div>
+                            <div className="truncate text-[11px] text-slate-500">
+                              {m.activeIngredient} • {m.unit}
+                            </div>
+                            <div className="font-mono text-[10px] text-teal-700">
+                              Mã BYT: {m.nationalDrugCode}
+                            </div>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <div className="font-bold text-slate-800 tabular-nums">
+                              {Number(m.unitPrice).toLocaleString('vi-VN')}đ
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              Tồn: <strong className="text-slate-700">{m.stockQuantity}</strong>
+                            </div>
+                          </div>
+                        </button>
+                      ))
+                    )}
                   </div>
                 )}
               </div>
-            ))}
+
+              {/* ============================================================= */}
+              {/* STATE A: ACTIVE MEDICINE EDITOR CARD (Matches Image 1!)       */}
+              {/* ============================================================= */}
+              {activeEditor ? (
+                <div className="mt-3 flex flex-1 flex-col space-y-3">
+                  {/* Drug Name + Alert Badges + Quantity Stepper + Route Select */}
+                  <div className="rounded-xl border border-slate-200 bg-white p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-bold text-slate-900">
+                          {activeEditor.medicineName}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          ({activeEditor.activeIngredient || activeEditor.nationalDrugCode}
+                          {activeEditor.concentration ? ` ${activeEditor.concentration}` : ''})
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                          {isHighAlertMedicine(
+                            activeEditor.drugType,
+                            activeEditor.activeIngredient,
+                          ) && (
+                            <span className="inline-flex items-center gap-1 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-rose-200">
+                              <AlertCircle className="h-2.5 w-2.5" />
+                              High Alert:{' '}
+                              {activeEditor.drugType === 'ANTIBIOTIC'
+                                ? 'K'
+                                : activeEditor.drugType === 'NARCOTIC'
+                                  ? 'N'
+                                  : 'H'}
+                            </span>
+                          )}
+                          {isLasaMedicine(
+                            activeEditor.drugType,
+                            activeEditor.unit,
+                            activeEditor.medicineName,
+                          ) && (
+                            <span className="rounded bg-amber-300 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-950">
+                              LASA
+                            </span>
+                          )}
+                          {activeEditor.stockQuantity !== undefined && (
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                              Tồn: {activeEditor.stockQuantity}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Quantity Stepper + Close */}
+                      <div className="shrink-0">
+                        <div className="mb-1 flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-medium text-slate-500">
+                            Nhập số lượng
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveEditor(null);
+                              setEditingDraftId(null);
+                            }}
+                            title="Đóng thuốc đang chọn"
+                            className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50/70">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateEditor((p) => ({
+                                ...p,
+                                quantity: Math.max(1, Number(p.quantity) - 1),
+                              }))
+                            }
+                            className="px-2 py-1.5 text-slate-500 hover:text-teal-700"
+                          >
+                            <Minus className="h-3 w-3" />
+                          </button>
+                          <input
+                            type="number"
+                            min={1}
+                            step="1"
+                            value={activeEditor.quantity}
+                            onChange={(e) =>
+                              updateEditor((p) => ({
+                                ...p,
+                                quantity: Math.max(1, Number(e.target.value) || 1),
+                              }))
+                            }
+                            className="w-10 bg-transparent text-center text-xs font-bold text-slate-900 outline-none tabular-nums"
+                          />
+                          <span className="pr-1 text-[11px] text-slate-500">
+                            {activeEditor.unit}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateEditor((p) => ({
+                                ...p,
+                                quantity: Number(p.quantity) + 1,
+                              }))
+                            }
+                            className="px-2 py-1.5 text-slate-500 hover:text-teal-700"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+
+                        {/* Route / Eye side select */}
+                        <select
+                          value={activeEditor.routeCode}
+                          onChange={(e) => handleEditorRouteChange(e.target.value)}
+                          className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-[#0D9488]"
+                        >
+                          {ROUTE_OPTIONS.map((opt) => (
+                            <option key={opt.code} value={opt.code}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Liệu trình dùng thuốc */}
+                    <div className="mt-3 space-y-2.5">
+                      <div className="text-[11px] font-semibold text-slate-600">
+                        Liệu trình dùng thuốc:
+                      </div>
+
+                      {activeEditor.courses.map((course) => (
+                        <div
+                          key={course.id}
+                          className="overflow-hidden rounded-lg border border-slate-200 bg-white"
+                        >
+                          {/* Course mode header */}
+                          <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50/80 px-2.5 py-1.5">
+                            <select
+                              value={course.mode}
+                              onChange={(e) =>
+                                updateCourse(course.id, (c) => ({
+                                  ...c,
+                                  mode: e.target.value as RegimenMode,
+                                }))
+                              }
+                              className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-800 outline-none focus:border-[#0D9488]"
+                            >
+                              {(Object.keys(REGIMEN_MODE_LABELS) as RegimenMode[]).map((m) => (
+                                <option key={m} value={m}>
+                                  {REGIMEN_MODE_LABELS[m]}
+                                </option>
+                              ))}
+                            </select>
+
+                            {activeEditor.courses.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateEditor((prev) => ({
+                                    ...prev,
+                                    courses: prev.courses.filter((c) => c.id !== course.id),
+                                  }))
+                                }
+                                title="Xóa liệu trình này"
+                                className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+
+                          {/* 4-column stepper controls */}
+                          <div className="grid grid-cols-2 gap-2 border-b border-slate-200 p-2.5 sm:grid-cols-12">
+                            {/* Số giọt/viên / lần */}
+                            <div className="sm:col-span-3">
+                              <div className="mb-1 text-[10px] font-medium text-slate-500">
+                                Số {activeEditor.doseUnit}/lần
+                              </div>
+                              <div className="flex items-center justify-between rounded-md border border-slate-200 bg-white px-1 py-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateCourse(course.id, (c) => {
+                                      const nextDose = Math.max(0.5, Number((c.dosePerTime - (c.dosePerTime <= 1 ? 0.5 : 1)).toFixed(2)));
+                                      return {
+                                        ...c,
+                                        dosePerTime: nextDose,
+                                        slots: c.slots.map((s) => ({ ...s, dose: nextDose })),
+                                      };
+                                    })
+                                  }
+                                  className="px-1 text-slate-500 hover:text-teal-700"
+                                >
+                                  <Minus className="h-3 w-3" />
+                                </button>
+                                <span className="text-xs font-bold text-slate-900 tabular-nums">
+                                  {formatDoseNumber(course.dosePerTime)}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateCourse(course.id, (c) => {
+                                      const nextDose = Math.min(20, Number((c.dosePerTime + 1).toFixed(2)));
+                                      return {
+                                        ...c,
+                                        dosePerTime: nextDose,
+                                        slots: c.slots.map((s) => ({ ...s, dose: nextDose })),
+                                      };
+                                    })
+                                  }
+                                  className="px-1 text-slate-500 hover:text-teal-700"
+                                >
+                                  <Plus className="h-3 w-3" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Số lần/ngày */}
+                            <div className="sm:col-span-3">
+                              <div className="mb-1 text-[10px] font-medium text-slate-500">
+                                Số lần/ngày
+                              </div>
+                              <div className="flex items-center justify-between rounded-md border border-slate-200 bg-white px-1 py-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateCourse(course.id, (c) => {
+                                      const nextTimes = Math.max(1, c.timesPerDay - 1);
+                                      return {
+                                        ...c,
+                                        timesPerDay: nextTimes,
+                                        slots: generateScheduleSlots(nextTimes, c.dosePerTime),
+                                      };
+                                    })
+                                  }
+                                  className="px-1 text-slate-500 hover:text-teal-700"
+                                >
+                                  <Minus className="h-3 w-3" />
+                                </button>
+                                <span className="text-xs font-bold text-slate-900 tabular-nums">
+                                  {course.timesPerDay}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateCourse(course.id, (c) => {
+                                      const nextTimes = Math.min(12, c.timesPerDay + 1);
+                                      return {
+                                        ...c,
+                                        timesPerDay: nextTimes,
+                                        slots: generateScheduleSlots(nextTimes, c.dosePerTime),
+                                      };
+                                    })
+                                  }
+                                  className="px-1 text-slate-500 hover:text-teal-700"
+                                >
+                                  <Plus className="h-3 w-3" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Số ngày */}
+                            <div className="sm:col-span-2">
+                              <div className="mb-1 flex items-center gap-0.5 text-[10px] font-medium text-slate-500">
+                                <span>Số ngày</span>
+                                <Info className="h-2.5 w-2.5 text-slate-400" />
+                              </div>
+                              <div className="flex items-center justify-between rounded-md border border-slate-200 bg-white px-1 py-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateCourse(course.id, (c) => ({
+                                      ...c,
+                                      days: Math.max(1, c.days - 1),
+                                    }))
+                                  }
+                                  className="px-0.5 text-slate-500 hover:text-teal-700"
+                                >
+                                  <Minus className="h-3 w-3" />
+                                </button>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={90}
+                                  value={course.days}
+                                  onChange={(e) =>
+                                    updateCourse(course.id, (c) => ({
+                                      ...c,
+                                      days: Math.max(1, Math.min(90, Number(e.target.value) || 1)),
+                                    }))
+                                  }
+                                  className="w-7 bg-transparent text-center text-xs font-bold text-slate-900 outline-none tabular-nums"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateCourse(course.id, (c) => ({
+                                      ...c,
+                                      days: Math.min(90, c.days + 1),
+                                    }))
+                                  }
+                                  className="px-0.5 text-slate-500 hover:text-teal-700"
+                                >
+                                  <Plus className="h-3 w-3" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Ngày sử dụng */}
+                            <div className="col-span-2 sm:col-span-4">
+                              <div className="mb-1 text-[10px] font-medium text-slate-500">
+                                Ngày sử dụng
+                              </div>
+                              <label className="relative flex cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-teal-400">
+                                <Calendar className="h-3 w-3 shrink-0 text-teal-600" />
+                                <span className="truncate tabular-nums">
+                                  {formatCourseDateRange(course.startDate, course.days)}
+                                </span>
+                                <input
+                                  type="date"
+                                  value={course.startDate}
+                                  onChange={(e) => {
+                                    if (!e.target.value) return;
+                                    updateCourse(course.id, (c) => ({
+                                      ...c,
+                                      startDate: e.target.value,
+                                    }));
+                                  }}
+                                  className="absolute inset-0 cursor-pointer opacity-0"
+                                />
+                              </label>
+                            </div>
+                          </div>
+
+                          {/* CHI TIẾT — Detailed Time-Slot Schedule */}
+                          <div className="flex">
+                            <div className="flex w-12 shrink-0 items-center justify-center border-r border-slate-100 bg-slate-50/50 text-[10px] font-bold tracking-tight text-slate-400 uppercase">
+                              CHI TIẾT
+                            </div>
+                            <div className="min-w-0 flex-1 divide-y divide-slate-100">
+                              {course.slots.map((slot) => (
+                                <div
+                                  key={slot.id}
+                                  className="flex flex-wrap items-center gap-1.5 px-2 py-1.5 text-xs"
+                                >
+                                  {/* Period select */}
+                                  <select
+                                    value={slot.period}
+                                    onChange={(e) =>
+                                      updateCourse(course.id, (c) => ({
+                                        ...c,
+                                        slots: c.slots.map((s) =>
+                                          s.id === slot.id
+                                            ? { ...s, period: e.target.value as DosePeriod }
+                                            : s,
+                                        ),
+                                      }))
+                                    }
+                                    className="w-[68px] rounded border border-slate-200 bg-slate-50 px-1.5 py-1 text-[11px] font-medium text-slate-700 outline-none focus:border-[#0D9488]"
+                                  >
+                                    <option value="Sáng">Sáng</option>
+                                    <option value="Trưa">Trưa</option>
+                                    <option value="Chiều">Chiều</option>
+                                    <option value="Tối">Tối</option>
+                                  </select>
+
+                                  {/* Time picker */}
+                                  <div className="flex items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-0.5">
+                                    <Clock className="h-3 w-3 shrink-0 text-teal-600" />
+                                    <input
+                                      type="time"
+                                      value={slot.time}
+                                      onChange={(e) => {
+                                        const nextTime = e.target.value || slot.time;
+                                        updateCourse(course.id, (c) => ({
+                                          ...c,
+                                          slots: c.slots.map((s) =>
+                                            s.id === slot.id
+                                              ? {
+                                                  ...s,
+                                                  time: nextTime,
+                                                  period: classifyPeriodFromTime(nextTime),
+                                                }
+                                              : s,
+                                          ),
+                                        }));
+                                      }}
+                                      className="w-[64px] bg-transparent text-[11px] font-semibold text-slate-800 outline-none tabular-nums"
+                                    />
+                                  </div>
+
+                                  {/* Slot dose stepper */}
+                                  <div className="flex items-center gap-1 rounded border border-slate-200 bg-white px-1 py-0.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateCourse(course.id, (c) => ({
+                                          ...c,
+                                          slots: c.slots.map((s) =>
+                                            s.id === slot.id
+                                              ? {
+                                                  ...s,
+                                                  dose: Math.max(
+                                                    0.5,
+                                                    Number(
+                                                      (s.dose - (s.dose <= 1 ? 0.5 : 1)).toFixed(2),
+                                                    ),
+                                                  ),
+                                                }
+                                              : s,
+                                          ),
+                                        }))
+                                      }
+                                      className="px-0.5 text-slate-400 hover:text-teal-700"
+                                    >
+                                      <Minus className="h-2.5 w-2.5" />
+                                    </button>
+                                    <span className="min-w-[18px] text-center text-[11px] font-bold text-slate-900 tabular-nums">
+                                      {formatDoseNumber(slot.dose)}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateCourse(course.id, (c) => ({
+                                          ...c,
+                                          slots: c.slots.map((s) =>
+                                            s.id === slot.id
+                                              ? { ...s, dose: Math.min(20, s.dose + 1) }
+                                              : s,
+                                          ),
+                                        }))
+                                      }
+                                      className="px-0.5 text-slate-400 hover:text-teal-700"
+                                    >
+                                      <Plus className="h-2.5 w-2.5" />
+                                    </button>
+                                  </div>
+
+                                  <span className="text-[11px] text-slate-500">
+                                    {activeEditor.doseUnit}
+                                  </span>
+
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateCourse(course.id, (c) => {
+                                        if (c.slots.length <= 1) return c;
+                                        const nextSlots = c.slots.filter((s) => s.id !== slot.id);
+                                        return {
+                                          ...c,
+                                          timesPerDay: nextSlots.length,
+                                          slots: nextSlots,
+                                        };
+                                      })
+                                    }
+                                    disabled={course.slots.length <= 1}
+                                    title="Xóa cữ thuốc này"
+                                    className="ml-auto text-slate-300 hover:text-rose-500 disabled:opacity-30"
+                                  >
+                                    <XCircle className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              ))}
+
+                              {/* Thêm liều dùng */}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateCourse(course.id, (c) => {
+                                    const lastSlot = c.slots[c.slots.length - 1];
+                                    const defaultTime = lastSlot?.time === '21:00' ? '22:00' : '21:00';
+                                    const nextSlots = [
+                                      ...c.slots,
+                                      {
+                                        id: nextUid('slot'),
+                                        period: classifyPeriodFromTime(defaultTime),
+                                        time: defaultTime,
+                                        dose: c.dosePerTime,
+                                      },
+                                    ];
+                                    return {
+                                      ...c,
+                                      timesPerDay: nextSlots.length,
+                                      slots: nextSlots,
+                                    };
+                                  })
+                                }
+                                className="w-full bg-slate-50/70 py-1.5 text-center text-[11px] font-semibold text-slate-600 transition hover:bg-teal-50 hover:text-teal-700"
+                              >
+                                Thêm liều dùng
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+
+                      {/* + Thêm liệu trình */}
+                      <button
+                        type="button"
+                        onClick={handleAddCourse}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white py-2 text-xs font-semibold text-[#0D9488] transition hover:border-teal-300 hover:bg-teal-50/50"
+                      >
+                        <PlusCircle className="h-3.5 w-3.5" />
+                        Thêm liệu trình
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Ghi chú + Thêm vào toa */}
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-slate-600">Ghi chú</div>
+                    <div className="flex items-start gap-2">
+                      <div className="relative flex-1">
+                        <textarea
+                          rows={2}
+                          value={activeEditor.note}
+                          onChange={(e) =>
+                            updateEditor((prev) => ({ ...prev, note: e.target.value }))
+                          }
+                          placeholder="Nhập ghi chú"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-[#0D9488]"
+                        />
+                        {showQuickNoteMenu && (
+                          <div className="absolute bottom-full left-0 z-20 mb-1 w-full rounded-lg border border-slate-200 bg-white p-1.5 shadow-lg">
+                            <div className="mb-1 px-1.5 text-[10px] font-bold text-slate-400 uppercase">
+                              Ghi chú nhanh nhãn khoa
+                            </div>
+                            {QUICK_ITEM_NOTES.map((snippet) => (
+                              <button
+                                key={snippet}
+                                type="button"
+                                onClick={() => {
+                                  updateEditor((prev) => ({
+                                    ...prev,
+                                    note: prev.note.trim()
+                                      ? `${prev.note.trim()}; ${snippet}`
+                                      : snippet,
+                                  }));
+                                  setShowQuickNoteMenu(false);
+                                }}
+                                className="block w-full rounded px-2 py-1 text-left text-[11px] text-slate-700 hover:bg-teal-50 hover:text-teal-800"
+                              >
+                                + {snippet}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowQuickNoteMenu((prev) => !prev)}
+                        title="Chọn nhanh câu ghi chú mẫu"
+                        className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-serif font-bold text-slate-600 hover:border-teal-400 hover:text-teal-700"
+                      >
+                        TT
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleCommitEditorToDraft}
+                        className="shrink-0 rounded-lg bg-[#0D9488] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#0F766E]"
+                      >
+                        {editingDraftId ? 'Cập nhật thuốc' : 'Thêm vào toa'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                /* ============================================================= */
+                /* STATE B: QUICK-SYNTAX GUIDE (Matches Image 2!)                */
+                /* ============================================================= */
+                <div className="mt-4 flex-1 space-y-4 px-1 text-xs text-slate-600">
+                  <div>
+                    <div className="mb-1.5 text-[11px] font-medium text-slate-500">
+                      Cú pháp cho thuốc
+                    </div>
+                    <div className="inline-block rounded-md bg-teal-50 px-3 py-1 font-bold text-teal-800 ring-1 ring-teal-200/70">
+                      Tên thuốc /XYZ
+                    </div>
+                    <div className="mt-2.5 space-y-1.5 text-[11px]">
+                      <div className="flex items-start gap-2">
+                        <span className="w-20 shrink-0 font-bold text-teal-700">Tên thuốc</span>
+                        <span className="text-slate-600">đúng hoặc gần đúng tên thuốc</span>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <span className="w-20 shrink-0 text-center font-bold text-teal-700">X</span>
+                        <span className="text-slate-600">
+                          số lần sử dụng/ngày (thời gian chia đều trong ngày)
+                        </span>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <span className="w-20 shrink-0 text-center font-bold text-teal-700">Y</span>
+                        <span className="text-slate-600">số đơn vị sử dụng/lần sử dụng (Y &lt; 10)</span>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <span className="w-20 shrink-0 text-center font-bold text-teal-700">Z</span>
+                        <span className="text-slate-600">số ngày sử dụng (Z &lt; 31)</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="border-t border-slate-100 pt-3">
+                    <div className="mb-1.5 text-[11px] font-medium text-slate-500">
+                      Cú pháp cho thuốc, vật tư theo số lượng
+                    </div>
+                    <div className="inline-block rounded-md bg-teal-50 px-3 py-1 font-bold text-teal-800 ring-1 ring-teal-200/70">
+                      Tên vật tư /N
+                    </div>
+                    <div className="mt-2 space-y-1 text-[11px]">
+                      <div className="flex items-start gap-2">
+                        <span className="w-20 shrink-0 font-bold text-teal-700">Tên vật tư</span>
+                        <span className="text-slate-600">đúng hoặc gần đúng tên vật tư</span>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <span className="w-20 shrink-0 text-center font-bold text-teal-700">N</span>
+                        <span className="text-slate-600">số lượng</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="border-t border-slate-100 pt-3 text-[11px] text-slate-500">
+                    <div>
+                      Ví dụ: gõ <strong className="text-slate-700">&ldquo;cravit /617&rdquo;</strong>{' '}
+                      hoặc <strong className="text-slate-700">&ldquo;effe /234&rdquo;</strong> vào
+                      khung search
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMedQuery('cravit /617');
+                        medSearchRef.current?.focus();
+                      }}
+                      className="mt-2 flex w-full max-w-[240px] items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left text-[11px] text-slate-600 transition hover:border-teal-400 hover:bg-teal-50/40"
+                    >
+                      <span className="font-mono">cravit /617</span>
+                      <Search className="h-3.5 w-3.5 text-teal-600" />
+                    </button>
+                    <p className="mt-1.5 leading-relaxed text-slate-500">
+                      Sẽ tự động điền &ldquo;Cravit 6 lần/ngày × 1 giọt/lần × 7 ngày&rdquo; chia đều
+                      khung giờ 08:00 – 16:00.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 2: TOA MẪU */}
+          {leftTab === 'templates' && (
+            <div className="flex-1 space-y-2.5 p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-700">
+                  Danh sách toa mẫu ({templates.length})
+                </span>
+                <span className="text-[11px] text-slate-400">1-click áp dụng vào đơn mới</span>
+              </div>
+
+              {templates.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-xs text-slate-400">
+                  Chưa có toa mẫu nào. Nhấn &ldquo;Tạo toa mẫu&rdquo; bên phải sau khi chọn thuốc.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {templates.map((tpl) => (
+                    <div
+                      key={tpl.id}
+                      className="rounded-lg border border-slate-200 bg-slate-50/50 p-2.5 text-xs transition hover:border-teal-300"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900">{tpl.name}</div>
+                          {tpl.description && (
+                            <div className="mt-0.5 text-[11px] text-slate-500">
+                              {tpl.description}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={applyingTemplateId === tpl.id}
+                            onClick={() => void handleApplyTemplate(tpl)}
+                            className="rounded-md bg-[#0D9488] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0F766E] disabled:opacity-50"
+                          >
+                            {applyingTemplateId === tpl.id ? 'Đang tải...' : 'Áp dụng'}
+                          </button>
+                          {!tpl.id.startsWith('tpl-') && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteTemplate(tpl.id)}
+                              className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                              title="Xóa toa mẫu"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {tpl.items.map((it, idx) => (
+                          <span
+                            key={`${tpl.id}-${idx}`}
+                            className="rounded bg-white px-2 py-0.5 text-[10px] font-medium text-slate-700 ring-1 ring-slate-200"
+                          >
+                            {it.medicineName} ({it.timesPerDay}l/n × {it.days}ng)
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 3: LỊCH SỬ */}
+          {leftTab === 'history' && (
+            <div className="flex-1 space-y-2.5 p-3">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                <History className="h-3.5 w-3.5 text-teal-600" />
+                Lịch sử đơn thuốc của bệnh nhân
+              </div>
+
+              {loadingHistory ? (
+                <div className="py-8 text-center text-xs text-slate-400">
+                  Đang tải lịch sử kê đơn...
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {historyVisits
+                    .filter((v) => (v.prescriptions || []).length > 0)
+                    .map((v) =>
+                      (v.prescriptions || []).map((rx) => (
+                        <div
+                          key={rx.id}
+                          className="rounded-lg border border-slate-200 bg-slate-50/60 p-2.5 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <span className="font-mono font-bold text-teal-800">
+                                {rx.nationalPrescriptionCode}
+                              </span>
+                              <span className="ml-2 text-[11px] text-slate-500">
+                                {formatIsoToVi(rx.createdAt.slice(0, 10))}
+                              </span>
+                            </div>
+                            <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">
+                              {rx.status}
+                            </span>
+                          </div>
+                          <ul className="mt-1.5 space-y-0.5 text-[11px] text-slate-700">
+                            {rx.items.map((it, idx) => (
+                              <li key={idx}>
+                                • <strong>{it.medicineName}</strong> — {it.quantity} {it.unit}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )),
+                    )}
+
+                  {historyVisits.every((v) => (v.prescriptions || []).length === 0) && (
+                    <div className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-xs text-slate-400">
+                      Bệnh nhân chưa có đơn thuốc nào trước đây.
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* ----------------------------------------------------------------- */}
+        {/* RIGHT COLUMN (xl:col-span-7): Đơn thuốc mới + Thuốc đang sử dụng  */}
+        {/* ----------------------------------------------------------------- */}
+        <div className="flex flex-col space-y-4 xl:col-span-7">
+          {/* ĐƠN THUỐC MỚI */}
+          <div className="space-y-2.5">
+            {/* Section Header + Date Range */}
+            <div className="flex items-center gap-3">
+              <span className="shrink-0 text-xs font-bold text-[#0D9488]">Đơn thuốc mới</span>
+              <div className="h-px flex-1 bg-slate-200" />
+              {overallDateRange && (
+                <span className="shrink-0 text-[11px] font-medium text-slate-500 tabular-nums">
+                  {overallDateRange}
+                </span>
+              )}
+            </div>
+
+            {/* Sub-bar: Tổng N thuốc/vật tư + Xem chi tiết toggle */}
+            <div className="flex flex-wrap items-center gap-4 text-xs">
+              {draftItems.length > 0 && (
+                <span className="text-slate-600">
+                  Tổng: <strong className="text-slate-900">{draftItems.length}</strong> thuốc/vật tư
+                </span>
+              )}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showDetail}
+                onClick={() => setShowDetail((prev) => !prev)}
+                className="inline-flex items-center gap-2 text-xs font-medium text-slate-700"
+              >
+                <span
+                  className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
+                    showDetail ? 'bg-[#0D9488]' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition ${
+                      showDetail ? 'translate-x-[18px]' : 'translate-x-1'
+                    }`}
+                  />
+                </span>
+                <span>Xem chi tiết</span>
+              </button>
+            </div>
+
+            {/* Lời dặn + Tạo toa mẫu card */}
+            <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-2xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1 text-xs">
+                  {advice.trim() ? (
+                    <span className="font-medium text-slate-800">{advice}</span>
+                  ) : (
+                    <span className="text-slate-400">Không có lời dặn</span>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingAdvice((prev) => !prev)}
+                    title="Chỉnh sửa lời dặn bác sĩ"
+                    className="rounded p-1 text-slate-500 transition hover:bg-slate-100 hover:text-teal-700"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (draftItems.length === 0) {
+                        onNotify('err', 'Hãy thêm ít nhất 1 thuốc vào toa trước khi tạo toa mẫu');
+                        return;
+                      }
+                      setCreatingTemplate((prev) => !prev);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 transition hover:border-teal-400 hover:text-teal-700"
+                  >
+                    <Star className="h-3.5 w-3.5 fill-[#0D9488] text-[#0D9488]" />
+                    Tạo toa mẫu
+                  </button>
+                </div>
+              </div>
+
+              {/* Inline Advice Editor */}
+              {editingAdvice && (
+                <div className="mt-2.5 space-y-2 border-t border-slate-100 pt-2.5">
+                  <textarea
+                    rows={2}
+                    value={advice}
+                    onChange={(e) => setAdvice(e.target.value)}
+                    placeholder="Nhập lời dặn bác sĩ mắt (VD: Nhỏ cách nhau 5–10 phút giữa các lọ, không dụi mắt...)"
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-[#0D9488]"
+                  />
+                  <div className="flex flex-wrap gap-1">
+                    {EYE_RX_ADVICE_CHIPS.map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() =>
+                          setAdvice((prev) =>
+                            prev.includes(chip)
+                              ? prev
+                              : prev.trim()
+                                ? `${prev.trim()}; ${chip}`
+                                : chip,
+                          )
+                        }
+                        className="rounded-full border border-teal-200 bg-teal-50/70 px-2 py-0.5 text-[10px] font-medium text-teal-800 hover:bg-teal-100"
+                      >
+                        + {chip}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Inline Save Template Form */}
+              {creatingTemplate && (
+                <div className="mt-2.5 flex items-center gap-2 border-t border-slate-100 pt-2.5">
+                  <input
+                    value={newTemplateName}
+                    onChange={(e) => setNewTemplateName(e.target.value)}
+                    placeholder="Nhập tên toa mẫu (VD: Viêm kết mạc dị ứng trẻ em)..."
+                    className="flex-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs outline-none focus:border-[#0D9488]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveCurrentAsTemplate}
+                    className="rounded-md bg-[#0D9488] px-3 py-1 text-xs font-semibold text-white hover:bg-[#0F766E]"
+                  >
+                    Lưu mẫu
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreatingTemplate(false);
+                      setNewTemplateName('');
+                    }}
+                    className="rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-500 hover:bg-slate-50"
+                  >
+                    Hủy
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Draft Prescription List Card (Matches Image 1 empty / Image 2 populated) */}
+            {draftItems.length === 0 ? (
+              <div className="rounded-lg border border-slate-200 bg-white px-4 py-4 text-center text-xs font-medium text-teal-700/80 shadow-2xs">
+                Chưa có thuốc nào vừa được thêm
+              </div>
+            ) : (
+              <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-2xs">
+                <div className="flex items-center justify-between bg-[#EBF7FA] px-3.5 py-2 text-xs">
+                  <span className="font-bold text-[#0F5156]">Đơn thuốc</span>
+                  <span className="font-semibold text-slate-700">
+                    {draftItems.length} thuốc/vật tư
+                  </span>
+                </div>
+
+                <div className="divide-y divide-slate-100">
+                  {draftItems.map((item) => {
+                    const firstCourse = item.courses[0];
+                    const shortRange = firstCourse
+                      ? formatCourseDateRange(firstCourse.startDate, item.days, true)
+                      : '';
+                    const isEditingThis = editingDraftId === item.id;
+                    return (
+                      <div
+                        key={item.id}
+                        className={`relative px-3.5 py-3 transition ${
+                          isEditingThis ? 'bg-teal-50/40' : 'hover:bg-slate-50/60'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          {/* Left: Drug info + tags + time schedule */}
+                          <div className="min-w-0 flex-1">
+                            <button
+                              type="button"
+                              onClick={() => handleEditDraftItem(item)}
+                              className="text-left text-xs font-bold text-slate-900 hover:text-[#0D9488]"
+                            >
+                              {item.medicineName}
+                              {item.activeIngredient ? ` (${item.activeIngredient}` : ''}
+                              {item.activeIngredient && item.concentration
+                                ? ` ${item.concentration})`
+                                : item.activeIngredient
+                                  ? ')'
+                                  : ''}
+                            </button>
+
+                            {/* Alert pills */}
+                            <div className="mt-1 flex flex-wrap items-center gap-1">
+                              {isHighAlertMedicine(item.drugType, item.activeIngredient) && (
+                                <span className="inline-flex items-center gap-0.5 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-rose-200">
+                                  <AlertCircle className="h-2.5 w-2.5" />
+                                  High Alert:{' '}
+                                  {item.drugType === 'ANTIBIOTIC'
+                                    ? 'K'
+                                    : item.drugType === 'NARCOTIC'
+                                      ? 'N'
+                                      : 'H'}
+                                </span>
+                              )}
+                              {isLasaMedicine(item.drugType, item.unit, item.medicineName) && (
+                                <span className="rounded bg-amber-300 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-950">
+                                  LASA
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Boxed route tag */}
+                            <div className="mt-1.5">
+                              <span className="inline-block rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                                {item.routeLabel}
+                              </span>
+                            </div>
+
+                            {/* Detailed schedule (when Xem chi tiết is ON) */}
+                            {showDetail && (
+                              <div className="mt-1.5 space-y-0.5 text-[11px] leading-relaxed text-[#0E7490]">
+                                {item.courses.map((c, cIdx) => (
+                                  <div key={c.id}>
+                                    {item.courses.length > 1 && (
+                                      <span className="mr-1 font-semibold text-slate-600">
+                                        LT{cIdx + 1} ({c.days}ng):
+                                      </span>
+                                    )}
+                                    {summarizeCourseSlots(c.slots, item.doseUnit)}
+                                  </div>
+                                ))}
+                                {item.note && (
+                                  <div className="italic text-slate-500">Ghi chú: {item.note}</div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Right: Date range + Days & Quantity + Menu + Dispense status */}
+                          <div className="flex shrink-0 flex-col items-end justify-between self-stretch text-right">
+                            <div className="flex items-start gap-2">
+                              <div>
+                                {shortRange && (
+                                  <div className="text-[11px] text-slate-400 tabular-nums">
+                                    {shortRange}
+                                  </div>
+                                )}
+                                <div className="text-xs font-bold text-slate-800 tabular-nums">
+                                  {item.days} ngày - {item.quantity} {item.unit}
+                                </div>
+                              </div>
+
+                              <div className="relative">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setOpenMenuItemId((prev) =>
+                                      prev === item.id ? null : item.id,
+                                    );
+                                  }}
+                                  className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                                >
+                                  <MoreHorizontal className="h-4 w-4" />
+                                </button>
+                                {openMenuItemId === item.id && (
+                                  <div className="absolute right-0 z-20 mt-1 w-32 rounded-lg border border-slate-200 bg-white py-1 text-left text-xs shadow-lg">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleEditDraftItem(item)}
+                                      className="flex w-full items-center gap-1.5 px-3 py-1.5 text-slate-700 hover:bg-teal-50 hover:text-teal-800"
+                                    >
+                                      <Pencil className="h-3 w-3" /> Chỉnh sửa
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveDraftItem(item.id)}
+                                      className="flex w-full items-center gap-1.5 px-3 py-1.5 text-rose-600 hover:bg-rose-50"
+                                    >
+                                      <Trash2 className="h-3 w-3" /> Xóa thuốc
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="mt-2 text-[11px] text-slate-400 tabular-nums">
+                              Chưa phát: 0/{item.quantity}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* THUỐC ĐANG SỬ DỤNG (Existing Prescriptions in Current Visit) */}
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-3">
+              <span className="shrink-0 text-xs font-bold text-[#0D9488]">
+                Thuốc đang sử dụng ({activeUsingMedicineCount})
+              </span>
+              <div className="h-px flex-1 bg-slate-200" />
+            </div>
+
+            {existingPrescriptions.length === 0 ? (
+              <div className="rounded-lg border border-slate-200 bg-white px-4 py-4 text-center text-xs text-slate-500 shadow-2xs">
+                Không có thuốc đang sử dụng
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {existingPrescriptions.map((rx) => (
+                  <div
+                    key={rx.id}
+                    className="overflow-hidden rounded-lg border border-slate-200 bg-white text-xs shadow-2xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-3 py-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-xs font-bold text-teal-800">
+                          {rx.nationalPrescriptionCode}
+                        </span>
+                        <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                          Loại {rx.prescriptionType}
+                        </span>
+                        <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">
+                          {rx.status}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${SYNC_BADGE[rx.syncStatus]}`}
+                        >
+                          BYT: {rx.syncStatus}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setPrintRxId(rx.id)}
+                          className="inline-flex items-center gap-1 rounded border border-teal-600 bg-white px-2 py-1 text-[11px] font-semibold text-teal-700 hover:bg-teal-50"
+                        >
+                          <Printer className="h-3 w-3" /> In đơn QR
+                        </button>
+
+                        {rx.status === 'ACTIVE' && rx.syncStatus === 'FAILED' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleRetrySync(rx.id)}
+                            className="inline-flex items-center gap-1 rounded bg-amber-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-amber-700"
+                          >
+                            <RefreshCw className="h-3 w-3" /> Retry BYT
+                          </button>
+                        )}
+
+                        {rx.status === 'ACTIVE' && !rx.isDispensed && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => startRecreateFlow(rx)}
+                              className="inline-flex items-center gap-1 rounded border border-amber-500 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+                            >
+                              <RotateCcw className="h-3 w-3" /> Hủy &amp; Kê lại
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleCancelOnly(rx)}
+                              className="inline-flex items-center gap-1 rounded border border-rose-300 bg-white px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50"
+                            >
+                              <XCircle className="h-3 w-3" /> Hủy đơn
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="divide-y divide-slate-100 px-3 py-1">
+                      {rx.items.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-start justify-between gap-2 py-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-800">{item.medicineName}</div>
+                            <div className="mt-0.5 text-[11px] text-teal-700">
+                              {item.usageInstruction}
+                            </div>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <div className="font-bold text-slate-800 tabular-nums">
+                              {item.days ? `${item.days} ngày - ` : ''}
+                              {item.quantity} {item.unit}
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              {rx.isDispensed ? 'Đã phát' : `Chưa phát: 0/${item.quantity}`}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {rx.cancelReason && (
+                      <div className="border-t border-rose-100 bg-rose-50/50 px-3 py-1.5 text-[11px] text-rose-700">
+                        Lý do hủy: {rx.cancelReason}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
-      )}
+      </div>
+
+      {/* ===================================================================== */}
+      {/* BOTTOM ACTION FOOTER BAR (In đơn sau khi lưu + Hẹn tái khám + Cho thuốc) */}
+      {/* ===================================================================== */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-4 py-2.5">
+        {/* Left: Compact BYT Pre-Validation indicator */}
+        <div className="min-w-0 flex-1 text-xs">
+          {validationErrors.length > 0 ? (
+            <div className="inline-flex items-center gap-1.5 text-rose-700">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate font-medium">{validationErrors[0]}</span>
+            </div>
+          ) : (
+            <div className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>Đạt chuẩn liên thông đơn thuốc quốc gia (donthuocquocgia.vn)</span>
+            </div>
+          )}
+        </div>
+
+        {/* Right: Print Toggle + Follow-up Days + Cho thuốc CTA */}
+        <div className="flex flex-wrap items-center gap-4">
+          {/* In đơn sau khi lưu toggle */}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={printAfterSave}
+            onClick={() => setPrintAfterSave((prev) => !prev)}
+            className="inline-flex items-center gap-2 text-xs font-medium text-slate-700"
+          >
+            <span
+              className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
+                printAfterSave ? 'bg-[#0D9488]' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition ${
+                  printAfterSave ? 'translate-x-[18px]' : 'translate-x-1'
+                }`}
+              />
+            </span>
+            <span>In đơn sau khi lưu</span>
+          </button>
+
+          {/* Hẹn tái khám sau ... ngày */}
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs">
+            <label className="flex cursor-pointer items-center gap-1.5 font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={enableFollowUp}
+                onChange={(e) => setEnableFollowUp(e.target.checked)}
+                className="h-3.5 w-3.5 accent-[#0D9488]"
+              />
+              <span>Hẹn tái khám sau</span>
+              {enableFollowUp && (
+                <span className="text-[10px] font-semibold text-teal-700">
+                  ({formatIsoToVi(addDaysIso(todayIsoDate(), followUpDays), true)})
+                </span>
+              )}
+            </label>
+            <div
+              className={`mt-1 flex items-center justify-between rounded border border-slate-200 bg-white px-1.5 py-0.5 ${
+                enableFollowUp ? '' : 'pointer-events-none opacity-50'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => setFollowUpDays((d) => Math.max(1, d - 1))}
+                className="px-1 text-slate-500 hover:text-teal-700"
+              >
+                <Minus className="h-3 w-3" />
+              </button>
+              <input
+                type="number"
+                min={1}
+                max={365}
+                value={followUpDays}
+                onChange={(e) => setFollowUpDays(Math.max(1, Number(e.target.value) || 1))}
+                className="w-10 bg-transparent text-center text-xs font-bold text-slate-800 outline-none tabular-nums"
+              />
+              <span className="pr-1 text-[11px] text-slate-500">ngày</span>
+              <button
+                type="button"
+                onClick={() => setFollowUpDays((d) => Math.min(365, d + 1))}
+                className="px-1 text-slate-500 hover:text-teal-700"
+              >
+                <Plus className="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+
+          {/* Primary Submit CTA */}
+          <button
+            type="button"
+            disabled={submitting || validationErrors.length > 0}
+            onClick={() => void handleSubmitPrescription()}
+            className="rounded-lg bg-[#0D9488] px-6 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-[#0F766E] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {submitting
+              ? 'Đang lưu...'
+              : recreateTarget
+                ? 'Hủy & Kê lại'
+                : 'Cho thuốc'}
+          </button>
+        </div>
+      </div>
 
       {printRxId && (
         <PrescriptionPrintModal

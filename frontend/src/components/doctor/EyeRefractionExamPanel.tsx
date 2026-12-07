@@ -133,6 +133,22 @@ function hasRefractionBlockData(block?: EyeRefractionBlock | null): boolean {
   return fields.some((v) => typeof v === 'string' && v.trim() !== '');
 }
 
+function parseIopNumber(raw: number | string | null | undefined): number | null {
+  if (raw === undefined || raw === null) return null;
+  const normalized = String(raw).trim().replace(',', '.');
+  if (!normalized || normalized === '.') return null;
+  const num = Number(normalized);
+  return Number.isFinite(num) ? num : null;
+}
+
+function sanitizeIopInput(raw: string): string | null | undefined {
+  const normalized = raw.replace(',', '.').trim();
+  if (normalized === '') return null;
+  // Cho phép nhập số nguyên hoặc số thập phân 1 chữ số (VD: 1.1, 1.2, 15.5) kể cả khi đang gõ dở "1." hoặc ".5"
+  if (!/^\d{0,2}(\.\d{0,1})?$/.test(normalized)) return undefined;
+  return normalized;
+}
+
 const REFRACTION_SECTION_META: { key: RefractionSectionKey; label: string }[] = [
   { key: 'oldGlass', label: 'Kính cũ' },
   { key: 'currentRefraction', label: 'Khúc xạ hiện tại' },
@@ -214,8 +230,8 @@ export function EyeRefractionExamPanel({
     }
   }
 
-  const iopOdNum = value.iopOd !== undefined && value.iopOd !== null && value.iopOd !== '' ? Number(value.iopOd) : null;
-  const iopOsNum = value.iopOs !== undefined && value.iopOs !== null && value.iopOs !== '' ? Number(value.iopOs) : null;
+  const iopOdNum = parseIopNumber(value.iopOd);
+  const iopOsNum = parseIopNumber(value.iopOs);
   const isIopHigh = (iopOdNum !== null && iopOdNum > 21) || (iopOsNum !== null && iopOsNum > 21);
 
   function updateBlock(
@@ -503,14 +519,15 @@ export function EyeRefractionExamPanel({
           <div className="w-24">
             <QuickPickInput
               value={value.iopOd !== undefined && value.iopOd !== null ? String(value.iopOd) : ''}
-              onChange={(val) =>
-                onChange({
-                  ...value,
-                  iopOd: val.trim() !== '' && !Number.isNaN(Number(val)) ? Number(val) : null,
-                })
-              }
+              onChange={(val) => {
+                const next = sanitizeIopInput(val);
+                if (next === undefined) return;
+                onChange({ ...value, iopOd: next });
+              }}
               options={IOP_OPTIONS}
               isDangerOption={(opt) => Number(opt) > 21}
+              placeholder="VD: 15.5"
+              inputMode="decimal"
               mono
               className={`rounded-lg border px-2 py-1 text-xs font-bold ${
                 iopOdNum !== null && iopOdNum > 21
@@ -525,14 +542,15 @@ export function EyeRefractionExamPanel({
           <div className="w-24">
             <QuickPickInput
               value={value.iopOs !== undefined && value.iopOs !== null ? String(value.iopOs) : ''}
-              onChange={(val) =>
-                onChange({
-                  ...value,
-                  iopOs: val.trim() !== '' && !Number.isNaN(Number(val)) ? Number(val) : null,
-                })
-              }
+              onChange={(val) => {
+                const next = sanitizeIopInput(val);
+                if (next === undefined) return;
+                onChange({ ...value, iopOs: next });
+              }}
               options={IOP_OPTIONS}
               isDangerOption={(opt) => Number(opt) > 21}
+              placeholder="VD: 15.5"
+              inputMode="decimal"
               mono
               className={`rounded-lg border px-2 py-1 text-xs font-bold ${
                 iopOsNum !== null && iopOsNum > 21

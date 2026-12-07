@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { HTMLAttributes, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { SlitLampEye } from '@/types/his.types';
 
@@ -205,6 +205,8 @@ interface QuickPickInputProps {
   /** Highlight specific options in red (e.g., IOP > 21) */
   isDangerOption?: (opt: string) => boolean;
   alignRight?: boolean;
+  placeholder?: string;
+  inputMode?: HTMLAttributes<HTMLInputElement>['inputMode'];
 }
 
 export function QuickPickInput({
@@ -216,6 +218,8 @@ export function QuickPickInput({
   suggestedOptions,
   isDangerOption,
   alignRight = false,
+  placeholder,
+  inputMode,
 }: QuickPickInputProps) {
   const [open, setOpen] = useState(false);
   const [showAllOnOpen, setShowAllOnOpen] = useState(true);
@@ -250,6 +254,8 @@ export function QuickPickInput({
     <div ref={containerRef} className="relative">
       <input
         value={value}
+        placeholder={placeholder}
+        inputMode={inputMode}
         onFocus={() => {
           setShowAllOnOpen(true);
           setOpen(true);
@@ -260,7 +266,7 @@ export function QuickPickInput({
           onChange(e.target.value);
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Escape' || e.key === 'Tab') {
+          if (e.key === 'Escape' || e.key === 'Tab' || e.key === 'Enter') {
             setOpen(false);
           }
         }}

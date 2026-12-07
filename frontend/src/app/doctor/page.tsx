@@ -12,6 +12,8 @@ import {
   FlaskConical,
   Glasses,
   History,
+  Lock,
+  Pencil,
   Pill,
   Plus,
   Printer,
@@ -113,6 +115,14 @@ interface VisitDetail {
   serviceOrders: VisitServiceOrder[];
   prescriptions?: ExistingPrescription[];
   createdAt?: string;
+}
+
+function parseIopNumber(raw: number | string | null | undefined): number | null {
+  if (raw === undefined || raw === null) return null;
+  const normalized = String(raw).trim().replace(',', '.');
+  if (!normalized || normalized === '.') return null;
+  const num = Number(normalized);
+  return Number.isFinite(num) ? num : null;
 }
 
 function defaultEyeExamState(): EyeExamRecord {
@@ -314,7 +324,10 @@ export default function DoctorConsultationPage() {
           chiefComplaint,
           clinicalNotes,
           preliminaryDiagnosis,
-          finalIcd10Codes: icd10Selected,
+          finalIcd10Codes: icd10Selected.map((c) => ({
+            ...c,
+            name: c.name.trim() || c.code,
+          })),
           doctorAdvice,
           followUpDate: followUpDate || null,
           eyeExam: {
@@ -324,14 +337,8 @@ export default function DoctorConsultationPage() {
             skiascopyOd: eyeExam.skiascopyOd || '',
             skiascopyOs: eyeExam.skiascopyOs || '',
             recommendedGlass: eyeExam.recommendedGlass,
-            iopOd:
-              eyeExam.iopOd !== undefined && eyeExam.iopOd !== null && eyeExam.iopOd !== ''
-                ? Number(eyeExam.iopOd)
-                : null,
-            iopOs:
-              eyeExam.iopOs !== undefined && eyeExam.iopOs !== null && eyeExam.iopOs !== ''
-                ? Number(eyeExam.iopOs)
-                : null,
+            iopOd: parseIopNumber(eyeExam.iopOd),
+            iopOs: parseIopNumber(eyeExam.iopOs),
             iopMethod: eyeExam.iopMethod || 'NCT',
             slitLamp: eyeExam.slitLamp,
             conclusion: eyeExam.conclusion || '',
@@ -386,6 +393,18 @@ export default function DoctorConsultationPage() {
     setIcd10Selected(next);
     setIcdQuery('');
     setIcdSuggestions([]);
+  }
+
+  function updateIcd10Name(code: string, name: string) {
+    setIcd10Selected((prev) =>
+      prev.map((x) => (x.code === code ? { ...x, name } : x)),
+    );
+  }
+
+  function setPrimaryIcd10(code: string) {
+    setIcd10Selected((prev) =>
+      prev.map((x) => ({ ...x, is_primary: x.code === code })),
+    );
   }
 
   function removeIcd10(code: string) {
@@ -457,14 +476,8 @@ export default function DoctorConsultationPage() {
   const opticalRxList = visit?.opticalPrescriptions || [];
   const drugRxList = visit?.prescriptions || [];
 
-  const iopOdNum =
-    eyeExam.iopOd !== undefined && eyeExam.iopOd !== null && eyeExam.iopOd !== ''
-      ? Number(eyeExam.iopOd)
-      : null;
-  const iopOsNum =
-    eyeExam.iopOs !== undefined && eyeExam.iopOs !== null && eyeExam.iopOs !== ''
-      ? Number(eyeExam.iopOs)
-      : null;
+  const iopOdNum = parseIopNumber(eyeExam.iopOd);
+  const iopOsNum = parseIopNumber(eyeExam.iopOs);
   const isIopHigh =
     (iopOdNum !== null && iopOdNum > 21) || (iopOsNum !== null && iopOsNum > 21);
 
@@ -921,6 +934,7 @@ export default function DoctorConsultationPage() {
                 </ClinicalSectionBar>
 
                 {/* BAR 3: Sinh hiệu, Khám Lâm Sàng & Chẩn đoán ICD-10 */}
+                <div id="doctor-diagnosis-section">
                 <ClinicalSectionBar
                   icon={Activity}
                   title={`3. ${t.doctor.section1Title.replace(/^\d+\.\s*/, '')}`}
@@ -1138,36 +1152,84 @@ export default function DoctorConsultationPage() {
                         )}
                       </div>
 
-                      <div className="mt-2.5 flex flex-wrap gap-2">
-                        {icd10Selected.map((entry) => (
-                          <span
-                            key={entry.code}
-                            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
-                              entry.is_primary
-                                ? 'bg-[#0E7490] text-white'
-                                : 'border border-[#CBE4EC] bg-[#F7FBFD] text-[#164E63]'
-                            }`}
-                          >
-                            <span className="font-mono">{entry.code}</span> — {entry.name}
-                            {entry.is_primary && (
-                              <span className="rounded bg-white/20 px-1.5 py-0.5 text-[10px]">
-                                Chính
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => removeIcd10(entry.code)}
-                              aria-label={`Xóa mã ${entry.code}`}
-                              className="rounded-full p-0.5 transition hover:bg-black/15"
+                      {icd10Selected.length > 0 && (
+                        <div className="mt-2.5 space-y-2">
+                          <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                            <Lock className="h-3 w-3 text-[#0E7490]" aria-hidden="true" />
+                            <span>
+                              Mã ICD-10 được khóa cố định; bác sĩ có thể chỉnh sửa tên chẩn đoán chi tiết bên cạnh (VD: thêm Mắt Phải / Mắt Trái).
+                            </span>
+                          </div>
+                          {icd10Selected.map((entry) => (
+                            <div
+                              key={entry.code}
+                              className={`flex flex-wrap items-center gap-2 rounded-xl border px-2.5 py-2 transition sm:flex-nowrap ${
+                                entry.is_primary
+                                  ? 'border-[#0E7490] bg-[#ECFEFF]/70'
+                                  : 'border-[#CBE4EC] bg-[#F7FBFD]'
+                              }`}
                             >
-                              <X className="h-3 w-3" />
-                            </button>
-                          </span>
-                        ))}
-                      </div>
+                              <span
+                                title="Mã ICD-10 cố định, không cho phép chỉnh sửa"
+                                className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-xs font-bold select-none ${
+                                  entry.is_primary
+                                    ? 'bg-[#0E7490] text-white'
+                                    : 'border border-[#CBE4EC] bg-white text-[#164E63]'
+                                }`}
+                              >
+                                <Lock className="h-3 w-3 opacity-75" aria-hidden="true" />
+                                {entry.code}
+                              </span>
+
+                              <div className="relative min-w-[200px] flex-1">
+                                <Pencil
+                                  className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                                  aria-hidden="true"
+                                />
+                                <input
+                                  type="text"
+                                  value={entry.name}
+                                  onChange={(e) => updateIcd10Name(entry.code, e.target.value)}
+                                  placeholder="Nhập tên chẩn đoán chi tiết..."
+                                  aria-label={`Tên chẩn đoán cho mã ${entry.code}`}
+                                  className="w-full rounded-lg border border-[#CBE4EC] bg-white py-1.5 pr-2.5 pl-8 text-xs font-semibold text-slate-900 outline-none focus:border-[#0E7490] focus:ring-2 focus:ring-cyan-100"
+                                />
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => setPrimaryIcd10(entry.code)}
+                                title={
+                                  entry.is_primary
+                                    ? 'Chẩn đoán chính'
+                                    : 'Đặt làm chẩn đoán chính'
+                                }
+                                className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                                  entry.is_primary
+                                    ? 'bg-[#0E7490] text-white'
+                                    : 'border border-[#CBE4EC] bg-white text-slate-600 hover:border-[#0E7490] hover:text-[#0E7490]'
+                                }`}
+                              >
+                                {entry.is_primary ? 'Bệnh chính' : 'Đặt chính'}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => removeIcd10(entry.code)}
+                                aria-label={`Xóa mã ${entry.code}`}
+                                title="Xóa chẩn đoán này"
+                                className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </ClinicalSectionBar>
+                </div>
 
                 {/* BAR 4: Chỉ định Cận Lâm Sàng (CLS) & Kết quả */}
                 <ClinicalSectionBar
@@ -1351,10 +1413,20 @@ export default function DoctorConsultationPage() {
                     embedded
                     autoFocusTrigger={rxFocusTrigger}
                     visitId={visit.id}
+                    visitCode={visit.visitCode}
+                    roomName={visit.room?.name}
                     patient={visit.patient}
                     icd10Codes={icd10Selected}
                     vitalWeight={vitals.weight}
                     existingPrescriptions={drugRxList}
+                    onEditDiagnosis={() => {
+                      setOpenSections((prev) => ({ ...prev, clinical_icd: true }));
+                      setTimeout(() => {
+                        document
+                          .getElementById('doctor-diagnosis-section')
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }, 60);
+                    }}
                     onCompleted={() => {
                       void handleOpenVisit(visit.id, false);
                       void loadQueue();

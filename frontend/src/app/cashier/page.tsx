@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Ban,
   Banknote,
-  Calendar,
   CheckCircle2,
   CreditCard,
   History,
@@ -14,7 +13,6 @@ import {
   RefreshCw,
   Search,
   ShieldAlert,
-  TrendingUp,
   Wallet,
   X,
 } from 'lucide-react';
@@ -131,7 +129,6 @@ interface CollectModalTarget {
 }
 
 type CashierTab = 'exam' | 'cls' | 'optical' | 'medicine' | 'vietqr' | 'invoices';
-type HistoryPeriod = 'day' | 'month' | 'year' | 'all';
 
 const PAYMENT_LABEL: Record<PaymentMethod, string> = {
   CASH: 'Tiền mặt',
@@ -159,9 +156,8 @@ export default function CashierPage() {
   const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
   const [pendingSearch, setPendingSearch] = useState('');
 
-  // History filters
-  const [historyPeriod, setHistoryPeriod] = useState<HistoryPeriod>('day');
-  const [historyDate, setHistoryDate] = useState(() => {
+  // History filters (chỉ xem tổng doanh thu & lịch sử thu tiền trong ngày hôm nay)
+  const [todayDate] = useState(() => {
     const d = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -199,7 +195,7 @@ export default function CashierPage() {
   const loadSummaryAndPending = useCallback(async () => {
     try {
       const [sumRes, pendRes] = await Promise.all([
-        apiClient.get<CashierSummary>('/billing/summary', { params: { date: historyDate } }),
+        apiClient.get<CashierSummary>('/billing/summary', { params: { date: todayDate } }),
         apiClient.get<PendingResponse>('/billing/pending'),
       ]);
       setSummary(sumRes.data);
@@ -207,14 +203,14 @@ export default function CashierPage() {
     } catch (err) {
       notify('err', extractErr(err));
     }
-  }, [historyDate]);
+  }, [todayDate]);
 
   const loadHistory = useCallback(async () => {
     try {
       const { data } = await apiClient.get<InvoiceRow[]>('/billing/invoices', {
         params: {
-          period: historyPeriod,
-          date: historyDate,
+          period: 'day',
+          date: todayDate,
           isRetailPharmacy:
             historySource === 'all' ? undefined : historySource === 'retail',
           paymentMethod: historyMethod || undefined,
@@ -227,7 +223,7 @@ export default function CashierPage() {
     } catch (err) {
       notify('err', extractErr(err));
     }
-  }, [historyPeriod, historyDate, historySource, historyMethod, historyStatus, historySearch]);
+  }, [todayDate, historySource, historyMethod, historyStatus, historySearch]);
 
   const loadAll = useCallback(async () => {
     await Promise.all([loadSummaryAndPending(), loadHistory()]);
@@ -435,13 +431,13 @@ export default function CashierPage() {
     >
       <ClinicalNotice notice={notice} />
 
-      {/* KPI SUMMARY: NGÀY / THÁNG / NĂM */}
-      <div className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      {/* KPI SUMMARY: CHỈ HIỂN THỊ TỔNG DOANH THU TRONG NGÀY & KHOẢN CHỜ THU */}
+      <div className="mb-6 grid gap-4 md:grid-cols-2">
         {/* NGÀY */}
         <div className="rounded-2xl border border-[#CBE4EC] bg-white p-4 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[#164E63]">
-              {t.cashier.kpiDay} ({summary?.referenceDate || historyDate})
+              {t.cashier.kpiDay} ({summary?.referenceDate || todayDate})
             </span>
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#ECFEFF] text-[#0E7490]">
               <Wallet className="h-4 w-4" aria-hidden="true" />
@@ -454,46 +450,6 @@ export default function CashierPage() {
             <span>{summary?.day.invoiceCount ?? 0} phiếu đã thu</span>
             <span>TM: {(summary?.day.cashAmount ?? 0).toLocaleString('vi-VN')}đ</span>
             <span>QR: {(summary?.day.vietqrAmount ?? 0).toLocaleString('vi-VN')}đ</span>
-          </div>
-        </div>
-
-        {/* THÁNG */}
-        <div className="rounded-2xl border border-sky-200/80 bg-white p-4 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-sky-900">
-              {t.cashier.kpiMonth} ({summary?.referenceMonth || '—'})
-            </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50 text-sky-700">
-              <Calendar className="h-4 w-4" aria-hidden="true" />
-            </span>
-          </div>
-          <div className="mt-2 text-2xl font-extrabold text-sky-800 tabular-nums">
-            {(summary?.month.totalAmount ?? 0).toLocaleString('vi-VN')} đ
-          </div>
-          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500 tabular-nums">
-            <span>{summary?.month.invoiceCount ?? 0} phiếu</span>
-            <span>Viện phí: {(summary?.month.clinicAmount ?? 0).toLocaleString('vi-VN')}đ</span>
-            <span>Bán lẻ NT: {(summary?.month.pharmacyRetailAmount ?? 0).toLocaleString('vi-VN')}đ</span>
-          </div>
-        </div>
-
-        {/* NĂM */}
-        <div className="rounded-2xl border border-emerald-200/90 bg-white p-4 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-emerald-900">
-              {t.cashier.kpiYear} ({summary?.referenceYear || '—'})
-            </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
-              <TrendingUp className="h-4 w-4" aria-hidden="true" />
-            </span>
-          </div>
-          <div className="mt-2 text-2xl font-extrabold text-emerald-700 tabular-nums">
-            {(summary?.year.totalAmount ?? 0).toLocaleString('vi-VN')} đ
-          </div>
-          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500 tabular-nums">
-            <span>{summary?.year.invoiceCount ?? 0} phiếu</span>
-            <span>Viện phí: {(summary?.year.clinicAmount ?? 0).toLocaleString('vi-VN')}đ</span>
-            <span>Bán lẻ NT: {(summary?.year.pharmacyRetailAmount ?? 0).toLocaleString('vi-VN')}đ</span>
           </div>
         </div>
 
@@ -584,7 +540,7 @@ export default function CashierPage() {
             },
             {
               id: 'invoices' as CashierTab,
-              label: `Lịch sử thu tiền (${invoices.length})${
+              label: `Lịch sử thu tiền hôm nay (${invoices.length})${
                 (summary?.voidPendingCount ?? 0) > 0
                   ? ` • ${summary?.voidPendingCount} chờ duyệt hủy`
                   : ''
@@ -844,40 +800,21 @@ export default function CashierPage() {
       {/* TAB: INVOICES HISTORY & RECEIPT PRINTING */}
       {tab === 'invoices' && (
         <div className="space-y-4">
-          {/* Period & Filter Controls */}
+          {/* Filter Controls (Chỉ hiển thị lịch sử thu tiền trong ngày hôm nay) */}
           <div className="rounded-xl border border-slate-200 bg-white p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <History className="mr-1 h-4 w-4 text-teal-600" />
-                {[
-                  { id: 'day' as HistoryPeriod, label: 'Theo Ngày' },
-                  { id: 'month' as HistoryPeriod, label: 'Theo Tháng' },
-                  { id: 'year' as HistoryPeriod, label: 'Theo Năm' },
-                  { id: 'all' as HistoryPeriod, label: 'Tất cả' },
-                ].map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setHistoryPeriod(p.id)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                      historyPeriod === p.id
-                        ? 'bg-teal-600 text-white'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-                <input
-                  type="date"
-                  value={historyDate}
-                  onChange={(e) => setHistoryDate(e.target.value)}
-                  className="ml-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-                />
+              <div className="flex flex-wrap items-center gap-2">
+                <History className="h-4 w-4 text-teal-600" />
+                <span className="text-xs font-bold text-[#164E63]">
+                  Lịch sử thu tiền trong ngày
+                </span>
+                <span className="rounded-lg border border-[#CBE4EC] bg-[#ECFEFF] px-2.5 py-1 font-mono text-xs font-semibold text-[#0E7490]">
+                  {summary?.referenceDate || todayDate}
+                </span>
               </div>
 
               <div className="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
-                Tổng đã thu theo bộ lọc:{' '}
+                Tổng đã thu trong ngày:{' '}
                 <span className="font-mono text-sm font-extrabold">
                   {filteredHistoryPaidTotal.toLocaleString('vi-VN')} đ
                 </span>{' '}
@@ -944,7 +881,7 @@ export default function CashierPage() {
                 {invoices.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="px-4 py-8 text-center text-xs text-slate-500">
-                      Chưa có phiếu thu nào trong khoảng thời gian đã chọn.
+                      Chưa có phiếu thu nào trong ngày hôm nay.
                     </td>
                   </tr>
                 ) : (
