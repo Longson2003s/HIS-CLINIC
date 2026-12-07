@@ -205,7 +205,10 @@ export function AppShell({ title, allowedRoles, children }: AppShellProps) {
       </div>
 
       {/* Categorized Medical Navigation */}
-      <nav aria-label={t.brand.title} className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+      <nav
+        aria-label={t.brand.title}
+        className="flex-1 space-y-5 overflow-y-auto overscroll-contain px-3 py-4"
+      >
         {NAV_GROUPS.map((group) => {
           const items = visibleNav.filter((i) => i.group === group.key);
           if (items.length === 0) return null;
@@ -302,7 +305,7 @@ export function AppShell({ title, allowedRoles, children }: AppShellProps) {
 
       {/* Responsive Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 shrink-0 border-r border-[#DCEBF0] bg-white transition-transform duration-200 lg:static lg:translate-x-0 print:hidden ${
+        className={`fixed inset-y-0 left-0 z-50 w-64 shrink-0 border-r border-[#DCEBF0] bg-white transition-transform duration-200 lg:z-30 lg:translate-x-0 lg:shadow-none print:hidden ${
           mobileMenuOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full'
         }`}
       >
@@ -310,7 +313,7 @@ export function AppShell({ title, allowedRoles, children }: AppShellProps) {
       </aside>
 
       {/* Main Clinical Workspace */}
-      <div className="flex min-w-0 flex-1 flex-col print:block">
+      <div className="flex min-w-0 flex-1 flex-col lg:pl-64 print:block print:pl-0">
         <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[#DCEBF0] bg-white/95 px-4 backdrop-blur-xs lg:px-6 print:hidden">
           <div className="flex min-w-0 items-center gap-3">
             <button
