@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import {
-  CheckCircle2,
   ExternalLink,
   Megaphone,
   QrCode,
@@ -11,16 +10,22 @@ import {
   Smartphone,
   Trash2,
   Tv,
+  UserCheck,
   Users,
   Volume2,
 } from 'lucide-react';
-import type { PublicQueueSnapshot, ReceptionQueueAction } from '@/types/queue.types';
+import type {
+  PublicQueueSnapshot,
+  PublicReceptionTicket,
+  ReceptionQueueAction,
+} from '@/types/queue.types';
 
 interface ReceptionQueueDeskProps {
   queue: PublicQueueSnapshot | null;
   connected: boolean;
   busy: boolean;
   onAction: (action: ReceptionQueueAction, id?: string) => Promise<void>;
+  onReceiveTicket: (ticket: PublicReceptionTicket) => void;
 }
 
 export function ReceptionQueueDesk({
@@ -28,6 +33,7 @@ export function ReceptionQueueDesk({
   connected,
   busy,
   onAction,
+  onReceiveTicket,
 }: ReceptionQueueDeskProps) {
   const [activeTab, setActiveTab] = useState<'waiting' | 'recent'>('waiting');
 
@@ -89,8 +95,20 @@ export function ReceptionQueueDesk({
           </div>
         </div>
 
-        {/* Primary Call Next + Secondary Controls */}
+        {/* Primary Actions: Receive Currently Calling Ticket + Call Next */}
         <div className="mt-4 space-y-2">
+          {calling ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onReceiveTicket(calling)}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#059669] py-2.5 text-sm font-extrabold text-white shadow-sm ring-1 ring-emerald-300/40 transition hover:bg-[#047857] disabled:opacity-60"
+            >
+              <UserCheck className="h-4 w-4" aria-hidden="true" />
+              Tiếp nhận số {calling.stt}
+            </button>
+          ) : null}
+
           <button
             type="button"
             disabled={busy}
@@ -104,7 +122,7 @@ export function ReceptionQueueDesk({
             </kbd>
           </button>
 
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
               disabled={busy || !calling}
@@ -124,16 +142,6 @@ export function ReceptionQueueDesk({
             >
               <SkipForward className="h-3 w-3" aria-hidden="true" />
               Bỏ qua
-            </button>
-            <button
-              type="button"
-              disabled={busy || !calling}
-              onClick={() => void onAction('complete', calling?.id)}
-              title="Đánh dấu hoàn tất số đang gọi"
-              className="flex items-center justify-center gap-1 rounded-lg bg-[#059669] px-2 py-2 text-[11px] font-bold text-white transition hover:bg-[#047857] disabled:opacity-45"
-            >
-              <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-              Xong
             </button>
           </div>
         </div>
@@ -225,14 +233,24 @@ export function ReceptionQueueDesk({
                         </span>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void onAction('call', ticket.id)}
-                      className="rounded-lg bg-[#0E7490] px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-[#155E75] disabled:opacity-50"
-                    >
-                      Gọi
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void onAction('call', ticket.id)}
+                        className="rounded-lg border border-[#CBE4EC] bg-[#ECFEFF] px-2 py-1 text-[11px] font-bold text-[#0E7490] transition hover:bg-[#CFFAFE] disabled:opacity-50"
+                      >
+                        Gọi
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onReceiveTicket(ticket)}
+                        className="rounded-lg bg-[#059669] px-2 py-1 text-[11px] font-bold text-white transition hover:bg-[#047857] disabled:opacity-50"
+                      >
+                        Tiếp nhận
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>

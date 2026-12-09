@@ -26,6 +26,7 @@ import {
 } from '@/components/billing/ExamFeeCollectModal';
 import { InvoicePrintModal } from '@/components/billing/InvoicePrintModal';
 import { ReceptionQueueDesk } from '@/components/queue/ReceptionQueueDesk';
+import { TicketIntakeModal } from '@/components/reception/TicketIntakeModal';
 import {
   ClinicalNotice,
   KbdKey,
@@ -118,7 +119,8 @@ export default function ReceptionPage() {
   const [autoCompleteTicket, setAutoCompleteTicket] = useState(true);
   const [showVitals, setShowVitals] = useState(false);
 
-  // Inline Exam Fee Collection & Receipt Print Modals
+  // Inline Exam Fee Collection, Ticket Intake & Receipt Print Modals
+  const [intakeTicket, setIntakeTicket] = useState<PublicReceptionTicket | null>(null);
   const [collectTarget, setCollectTarget] = useState<ExamFeeCollectTarget | null>(null);
   const [printInvoiceId, setPrintInvoiceId] = useState<string | null>(null);
 
@@ -261,6 +263,16 @@ export default function ReceptionPage() {
       }
     },
     [refreshPublicQueue],
+  );
+
+  const handleReceiveTicket = useCallback(
+    async (ticket: PublicReceptionTicket) => {
+      if (ticket.status !== 'CALLING') {
+        await handleReceptionQueueAction('call', ticket.id);
+      }
+      setIntakeTicket(ticket);
+    },
+    [handleReceptionQueueAction],
   );
 
   // Keyboard shortcuts: F2 search, F4 new patient, F8 refresh queue, F9 call next reception ticket
@@ -508,6 +520,7 @@ export default function ReceptionPage() {
             connected={tvConnected}
             busy={callerBusy}
             onAction={handleReceptionQueueAction}
+            onReceiveTicket={(ticket) => void handleReceiveTicket(ticket)}
           />
         </div>
 
@@ -1165,6 +1178,26 @@ export default function ReceptionPage() {
           </table>
         </div>
       </div>
+
+      <TicketIntakeModal
+        ticket={intakeTicket}
+        rooms={rooms}
+        doctors={doctors}
+        examServices={examServices}
+        onClose={() => setIntakeTicket(null)}
+        onCompleted={({ ticketStt, visitCode, roomQueueNumber, paidInvoiceCode, paidAmount }) => {
+          notify(
+            'ok',
+            paidInvoiceCode
+              ? `Hoàn tất STT #${ticketStt} • ${visitCode} (Phòng #${String(roomQueueNumber).padStart(2, '0')}) • Đã thu ${paidAmount?.toLocaleString('vi-VN')}đ (${paidInvoiceCode})`
+              : `Hoàn tất STT #${ticketStt} • Đã tạo lượt khám ${visitCode} (Phòng #${String(roomQueueNumber).padStart(2, '0')})`,
+          );
+          void loadQueue();
+          void refreshPublicQueue();
+        }}
+        onPrintInvoice={(id) => setPrintInvoiceId(id)}
+        onCallNextTicket={() => handleReceptionQueueAction('next')}
+      />
 
       <ExamFeeCollectModal
         target={collectTarget}
