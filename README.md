@@ -51,6 +51,28 @@ npm run dev
 - [x] **Bước 4:** Luồng Khám bệnh, Chỉ định CLS & Thu ngân (`service_orders`, `service_results`, `invoices`, kiểm soát `is_paid`, VietQR webhook & ADMIN duyệt hủy phiếu thu).
 - [x] **Bước 5:** Phân hệ Kê đơn & Worker liên thông `donthuocquocgia.vn` (mã 14 ký tự BYT, Pre-validation, BullMQ Retry `1p→5p→15p`, Hủy/Tạo lại đơn không ghi đè, in đơn kèm QR quốc gia).
 - [x] **Bước 6:** Dashboard Báo cáo doanh thu theo ca/dịch vụ, thống kê mặt bệnh ICD-10 (`JSONB`), giám sát đẩy đơn thuốc quốc gia & Audit Logs.
+- [x] **Bước 7:** Phân hệ Cấp STT tự động qua QR & Gọi loa phòng chờ realtime SSE (Quầy tiếp nhận + Phòng khám Bác sĩ) lưu trên PostgreSQL 16.
+
+## Phân hệ Cấp STT & Gọi Loa Phòng Chờ (Quầy tiếp nhận + Phòng khám Bác sĩ)
+
+Hệ thống tích hợp sẵn quy trình lấy số qua mã QR, phiếu điện tử cập nhật realtime (SSE) và màn hình TV đọc loa tiếng Việt cho **cả Quầy tiếp nhận lẫn các Phòng khám bác sĩ**, đồng bộ hoàn toàn theo giao diện ClinicEyes HIS và lấy động tên phòng khám từ `ClinicConfig`.
+
+### 1. Các màn hình công khai (không cần đăng nhập)
+| Đường dẫn | Đối tượng sử dụng | Chức năng |
+|---|---|---|
+| `/dang-ky` | Bệnh nhân (điện thoại) | Quét QR bấm 1 chạm lấy số thứ tự vào Quầy tiếp nhận (`001`, `002`...), chống lấy trùng theo thiết bị (`hq_device_id` + `hq_ticket_id`), tự reset theo ngày (`Asia/Ho_Chi_Minh`) |
+| `/phieu/[id]` | Bệnh nhân (điện thoại) | Phiếu điện tử realtime qua SSE: hiển thị số người chờ phía trước, cảnh báo khi đang được gọi, tự xử lý khi hoàn tất / bỏ qua / reset ngày |
+| `/qr` | Lễ tân / Quản trị | Poster QR chuẩn A4/A5 in được, tự lấy tên phòng khám từ `ClinicConfig`, hỗ trợ chỉnh nhanh địa chỉ gốc (IP LAN hoặc link HTTPS tunnel) trước khi in |
+| `/tv` | Màn hình TV phòng chờ | Hiển thị đồng thời **Quầy tiếp nhận** + **Các phòng khám bác sĩ**, đọc loa tiếng Việt theo hàng đợi FIFO không đè âm (có chuông + `speechSynthesis` dự phòng khi mất mạng TTS). Hỗ trợ lọc nhiều TV: `/tv?mode=reception`, `/tv?mode=rooms`, `/tv?room=PK-MAT-01` |
+
+### 2. Tích hợp trong HIS nội bộ (yêu cầu đăng nhập & RBAC)
+- **Quầy gọi số chuyên dụng (`/quay`)** *(Vai trò: `RECEPTIONIST`, `ADMIN`)*: Gọi số tiếp, Gọi lại, Bỏ qua, Hoàn tất, Gọi số cụ thể, phục hồi số đã bỏ qua (`SKIPPED`), Reset ngày (có `AuditLog`) và link mở nhanh `/tv`, `/qr`, `/dang-ky`.
+- **Tiếp nhận & Hàng đợi (`/reception`)**: Nhúng sẵn thanh gọi số nhanh Quầy tiếp nhận ngay đầu trang để lễ tân vừa gọi số vừa tra cứu/tạo lượt khám trên 1 màn hình.
+- **Bàn khám Bác sĩ (`/doctor`)** *(Vai trò: `DOCTOR`, `ADMIN`)*: Chọn phòng khám, bấm **Gọi số tiếp** (hoặc phím `F2`), mở nhanh TV theo đúng phòng (`/tv?room=<mã phòng>`), và nút **Gọi loa / Gọi lại loa** cho từng bệnh nhân. Tự động đồng bộ TV khi tiếp nhận mới, thu ngân thu công khám, bác sĩ gọi khám, chỉ định CLS hoặc kê đơn hoàn tất lượt khám.
+
+### 3. Ghi chú triển khai & cấu hình
+- **Database Migration:** Chạy `npx prisma migrate deploy` tại `backend/` để áp dụng migration `20261209000000_queue_calling_system` (tạo bảng `reception_tickets` và thêm cột `called_at`, `announce_token` trên `visits`).
+- **Tùy chọn URL in QR:** Có thể đặt biến môi trường `NEXT_PUBLIC_QUEUE_BASE_URL` trong `frontend/.env.local` (ví dụ `http://192.168.1.10:3001` hoặc link HTTPS tunnel) hoặc sửa trực tiếp trong ô cấu hình trên trang `/qr` (tự ẩn khi in).
 
 
 
