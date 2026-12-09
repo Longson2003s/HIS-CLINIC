@@ -3,10 +3,12 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma, RoomType, ServiceCategory, VisitStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogService } from '../../common/services/audit-log.service';
+import { QueueEventsService } from '../queue/queue-events.service';
 import {
   calculateAgeInMonths,
   formatDateCompact,
@@ -20,6 +22,7 @@ export class ReceptionService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
+    @Optional() private readonly queueEvents?: QueueEventsService,
   ) {}
 
   private decoratePatient<T extends { dob: Date }>(patient: T) {
@@ -364,6 +367,8 @@ export class ReceptionService {
       ipAddress,
     });
 
+    this.queueEvents?.notifyChange();
+
     return {
       ...createdVisit,
       patient: this.decoratePatient(createdVisit.patient),
@@ -534,6 +539,8 @@ export class ReceptionService {
       ipAddress,
     });
 
+    this.queueEvents?.notifyChange();
+
     return {
       ...updated,
       patient: this.decoratePatient(updated.patient),
@@ -577,6 +584,8 @@ export class ReceptionService {
       newValues: { status: VisitStatus.CANCELLED, reason: dto.reason },
       ipAddress,
     });
+
+    this.queueEvents?.notifyChange();
 
     return updated;
   }

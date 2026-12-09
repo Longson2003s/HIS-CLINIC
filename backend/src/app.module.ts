@@ -14,6 +14,7 @@ import { NationalSyncModule } from './modules/national-sync';
 import { PrescriptionsModule } from './modules/prescriptions';
 import { ReportsModule } from './modules/reports';
 import { OpticalModule } from './modules/optical';
+import { QueueModule } from './modules/queue';
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { OpticalModule } from './modules/optical';
     NationalSyncModule,
     PrescriptionsModule,
     OpticalModule,
+    QueueModule,
     ReportsModule,
   ],
   providers: [

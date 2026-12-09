@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   Prisma,
@@ -12,6 +13,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogService } from '../../common/services/audit-log.service';
+import { QueueEventsService } from '../queue/queue-events.service';
 import {
   calculateAgeInMonths,
   formatDateCompact,
@@ -28,6 +30,7 @@ export class ConsultationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
+    @Optional() private readonly queueEvents?: QueueEventsService,
   ) {}
 
   private decoratePatient<T extends { dob: Date }>(patient: T) {
@@ -262,12 +265,22 @@ export class ConsultationService {
       return this.getVisitDetail(visitId);
     }
 
+    const shouldAnnounce =
+      visit.status === VisitStatus.WAITING_FOR_DOCTOR ||
+      visit.status === VisitStatus.WAITING_FOR_CLS;
+
     await this.prisma.visit.update({
       where: { id: visitId },
       data: {
         status: VisitStatus.IN_CONSULTATION,
         doctorId: visit.doctorId ?? doctorId ?? null,
         startedAt: visit.startedAt ?? new Date(),
+        ...(shouldAnnounce
+          ? {
+              calledAt: new Date(),
+              announceToken: { increment: 1 },
+            }
+          : {}),
       },
     });
 
@@ -279,6 +292,10 @@ export class ConsultationService {
       oldValues: { status: visit.status },
       newValues: { status: VisitStatus.IN_CONSULTATION },
     });
+
+    if (shouldAnnounce) {
+      this.queueEvents?.notifyChange();
+    }
 
     return this.getVisitDetail(visitId);
   }
@@ -516,6 +533,8 @@ export class ConsultationService {
       },
     });
 
+    this.queueEvents?.notifyChange();
+
     return this.getVisitDetail(visitId);
   }
 
@@ -575,6 +594,8 @@ export class ConsultationService {
       oldValues: { status: visit.status },
       newValues: { status: VisitStatus.COMPLETED },
     });
+
+    this.queueEvents?.notifyChange();
 
     return this.getVisitDetail(visitId);
   }
@@ -722,6 +743,8 @@ export class ConsultationService {
         isAbnormal: result.isAbnormal,
       },
     });
+
+    this.queueEvents?.notifyChange();
 
     return result;
   }

@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import {
@@ -18,6 +19,7 @@ import {
 import * as crypto from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogService } from '../../common/services/audit-log.service';
+import { QueueEventsService } from '../queue/queue-events.service';
 import { formatDateCompact, getLocalDateOnly } from '../../common/utils/date.util';
 import {
   ApproveVoidInvoiceDto,
@@ -33,6 +35,7 @@ export class BillingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
+    @Optional() private readonly queueEvents?: QueueEventsService,
   ) {}
 
   /**
@@ -382,6 +385,10 @@ export class BillingService {
       ipAddress,
     });
 
+    if (isInstantPaid && invoice.visitId) {
+      this.queueEvents?.notifyChange();
+    }
+
     return invoice;
   }
 
@@ -581,6 +588,10 @@ export class BillingService {
       ipAddress,
     });
 
+    if (updated.visitId) {
+      this.queueEvents?.notifyChange();
+    }
+
     return updated;
   }
 
@@ -618,6 +629,10 @@ export class BillingService {
       newValues: { status: InvoiceStatus.VOID_PENDING_APPROVAL, reason: dto.reason.trim() },
       ipAddress,
     });
+
+    if (updated.visitId) {
+      this.queueEvents?.notifyChange();
+    }
 
     return updated;
   }
@@ -758,6 +773,10 @@ export class BillingService {
       newValues: { status: InvoiceStatus.VOIDED, note: dto.note || null },
       ipAddress,
     });
+
+    if (voided.visitId) {
+      this.queueEvents?.notifyChange();
+    }
 
     return voided;
   }
@@ -1229,6 +1248,10 @@ export class BillingService {
       ipAddress,
     });
 
+    if (isInstantPaid && invoice.visitId) {
+      this.queueEvents?.notifyChange();
+    }
+
     return invoice;
   }
 
@@ -1400,6 +1423,10 @@ export class BillingService {
       },
       ipAddress,
     });
+
+    if (isInstantPaid && invoice.visitId) {
+      this.queueEvents?.notifyChange();
+    }
 
     return invoice;
   }
