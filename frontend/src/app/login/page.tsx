@@ -3,21 +3,20 @@
 import { FormEvent, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  Activity,
   AlertCircle,
   ArrowRight,
   CheckCircle2,
-  ClipboardList,
+  Clock,
   Eye,
   EyeOff,
   Lock,
-  Receipt,
-  ShieldCheck,
-  Stethoscope,
+  MapPin,
+  Phone,
   User,
 } from 'lucide-react';
 import { PreferencesControls } from '@/components/ui/PreferencesControls';
 import { apiClient } from '@/lib/api';
+import { CLINIC_DEFAULTS } from '@/lib/clinic-defaults';
 import { useT } from '@/lib/i18n';
 import { getDefaultRouteForUser, useAuthStore } from '@/store/auth.store';
 import { AuthUser } from '@/types/his.types';
@@ -27,38 +26,11 @@ export default function LoginPage() {
   const setSession = useAuthStore((s) => s.setSession);
   const { t } = useT();
 
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('HisClinic@123');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const demoAccounts = [
-    {
-      label: t.login.demoAdmin,
-      username: 'admin',
-      desc: t.login.demoAdminDesc,
-      icon: ShieldCheck,
-    },
-    {
-      label: t.login.demoReception,
-      username: 'reception01',
-      desc: t.login.demoReceptionDesc,
-      icon: ClipboardList,
-    },
-    {
-      label: t.login.demoDoctor,
-      username: 'bs.mat01',
-      desc: t.login.demoDoctorDesc,
-      icon: Stethoscope,
-    },
-    {
-      label: t.login.demoCashier,
-      username: 'cashier01',
-      desc: t.login.demoCashierDesc,
-      icon: Receipt,
-    },
-  ];
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -106,19 +78,42 @@ export default function LoginPage() {
               {t.login.badge}
             </div>
 
-            <div className="mt-6 flex items-center gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#0891B2] text-white shadow-sm ring-1 ring-white/20">
-                <Eye className="h-6 w-6" aria-hidden="true" />
+            <div className="mt-5 flex items-center gap-3.5">
+              <div className="flex h-16 w-20 shrink-0 items-center justify-center rounded-xl bg-white p-1.5 shadow-sm ring-1 ring-white/25">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={CLINIC_DEFAULTS.logoUrl}
+                  alt={CLINIC_DEFAULTS.displayName}
+                  className="h-full w-full object-contain"
+                />
               </div>
-              <div>
-                <h1 className="text-xl font-bold tracking-tight text-white">{t.brand.title}</h1>
-                <p className="text-xs text-cyan-100/90">{t.brand.subtitle}</p>
+              <div className="min-w-0">
+                <h1 className="text-base font-bold leading-snug tracking-tight text-white">
+                  {CLINIC_DEFAULTS.name}
+                </h1>
+                <p className="mt-0.5 text-xs text-cyan-100/90">{t.brand.subtitle}</p>
               </div>
             </div>
 
-            <p className="mt-5 text-sm leading-relaxed text-cyan-50/90">{t.login.panelDesc}</p>
+            <div className="mt-5 space-y-2 rounded-xl bg-white/10 p-3.5 text-xs text-cyan-50 ring-1 ring-white/15">
+              <div className="flex items-start gap-2">
+                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-200" aria-hidden="true" />
+                <span>{CLINIC_DEFAULTS.address}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Phone className="h-3.5 w-3.5 shrink-0 text-cyan-200" aria-hidden="true" />
+                <span className="font-semibold">{CLINIC_DEFAULTS.phone}</span>
+              </div>
+              <div className="flex items-start gap-2">
+                <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-200" aria-hidden="true" />
+                <div>
+                  <div>{CLINIC_DEFAULTS.workingHoursWeekday}</div>
+                  <div className="text-cyan-100/80">{CLINIC_DEFAULTS.workingHoursHoliday}</div>
+                </div>
+              </div>
+            </div>
 
-            <ul className="mt-7 space-y-3 text-xs text-cyan-50/95">
+            <ul className="mt-6 space-y-2.5 text-xs text-cyan-50/95">
               <li className="flex items-start gap-2.5">
                 <CheckCircle2
                   className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400"
@@ -149,7 +144,7 @@ export default function LoginPage() {
         </div>
 
         {/* Right Sign-In Form */}
-        <div className="p-7 sm:p-9 lg:col-span-7">
+        <div className="flex flex-col justify-center p-7 sm:p-9 lg:col-span-7">
           <div>
             <h2 className="text-xl font-bold text-[#164E63]">{t.login.formTitle}</h2>
             <p className="mt-1 text-xs text-slate-600">{t.login.formSubtitle}</p>
@@ -233,49 +228,6 @@ export default function LoginPage() {
               {!loading && <ArrowRight className="h-4 w-4" aria-hidden="true" />}
             </button>
           </form>
-
-          <div className="mt-6 border-t border-[#E2EEF2] pt-5">
-            <div className="mb-3 flex items-center justify-between text-xs">
-              <span className="flex items-center gap-1.5 font-semibold text-[#164E63]">
-                <ShieldCheck className="h-3.5 w-3.5 text-[#0891B2]" aria-hidden="true" />
-                {t.login.quickRoleTitle}
-              </span>
-              <span className="font-mono text-[11px] text-slate-500">HisClinic@123</span>
-            </div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {demoAccounts.map((acc) => {
-                const Icon = acc.icon;
-                const active = username === acc.username;
-                return (
-                  <button
-                    key={acc.username}
-                    type="button"
-                    onClick={() => {
-                      setUsername(acc.username);
-                      setPassword('HisClinic@123');
-                    }}
-                    className={`flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition ${
-                      active
-                        ? 'border-[#0891B2] bg-[#ECFEFF]/80 ring-1 ring-[#0891B2]/20'
-                        : 'border-[#DCEBF0] bg-[#FBFDFE] hover:border-[#0891B2]/60 hover:bg-[#F3FAFC]'
-                    }`}
-                  >
-                    <div
-                      className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
-                        active ? 'bg-[#0E7490] text-white' : 'bg-[#E8F1F6] text-[#0E7490]'
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="truncate text-xs font-bold text-[#0F172A]">{acc.label}</div>
-                      <div className="truncate text-[11px] text-slate-500">{acc.desc}</div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
         </div>
       </div>
     </div>

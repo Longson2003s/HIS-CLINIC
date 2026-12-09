@@ -1,11 +1,15 @@
 import type { Metadata } from 'next';
+import { PersistentAppShell } from '@/components/layout/AppShell';
 import { PreferencesHydrator } from '@/components/ui/PreferencesHydrator';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'HIS Phòng Khám Ngoại Trú | Quản Lý Khám Chữa Bệnh & Liên Thông BYT',
+  title: 'Phòng Khám Mắt Bác Sĩ Thoại | HIS Quản Lý Khám Chữa Bệnh & Liên Thông BYT',
   description:
-    'Hệ thống phần mềm y tế phòng khám ngoại trú tích hợp Cổng Đơn thuốc Quốc gia (donthuocquocgia.vn)',
+    'Hệ thống quản lý Phòng khám Mắt Bác sĩ Thoại — 2/4 Đường 79, phường Tân Hưng, TP.HCM (Quận 7 cũ) — ĐT: 0866 123 168',
+  icons: {
+    icon: '/clinic-logo.jpg',
+  },
 };
 
 const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('his_theme');var d=t==='dark'||(!t&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d){document.documentElement.classList.add('dark');document.documentElement.style.colorScheme='dark';}else{document.documentElement.classList.remove('dark');document.documentElement.style.colorScheme='light';}var l=localStorage.getItem('his_locale');if(l==='en'||l==='vi'){document.documentElement.lang=l;}}catch(e){}})();`;
@@ -28,7 +32,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-screen bg-[var(--color-background)] text-[var(--color-ink)] antialiased selection:bg-cyan-100 selection:text-cyan-950 dark:selection:bg-cyan-900 dark:selection:text-cyan-100">
         <PreferencesHydrator />
-        {children}
+        <PersistentAppShell>{children}</PersistentAppShell>
       </body>
     </html>
   );

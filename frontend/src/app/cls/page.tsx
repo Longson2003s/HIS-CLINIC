@@ -16,6 +16,7 @@ import {
   ServiceOrderStatusBadge,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api';
+import { getCached, setCached } from '@/lib/client-cache';
 import { useT } from '@/lib/i18n';
 import { ServiceOrderStatus } from '@/types/his.types';
 
@@ -43,7 +44,9 @@ interface ClsOrderRow {
 
 export default function ClsRoomPage() {
   const { t } = useT();
-  const [orders, setOrders] = useState<ClsOrderRow[]>([]);
+  const [orders, setOrders] = useState<ClsOrderRow[]>(
+    () => getCached<ClsOrderRow[]>('cls:orders:all') ?? [],
+  );
   const [onlyPaid, setOnlyPaid] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<ClsOrderRow | null>(null);
   const [resultSummary, setResultSummary] = useState('');
@@ -86,10 +89,14 @@ export default function ClsRoomPage() {
   };
 
   const loadOrders = useCallback(async () => {
+    const cacheKey = `cls:orders:${onlyPaid ? 'paid' : 'all'}`;
+    const cached = getCached<ClsOrderRow[]>(cacheKey);
+    if (cached) setOrders(cached);
     try {
       const { data } = await apiClient.get<ClsOrderRow[]>('/consultation/cls/orders', {
         params: { onlyPaid: onlyPaid ? 'true' : undefined },
       });
+      setCached(cacheKey, data);
       setOrders(data);
     } catch (err) {
       notify('err', extractErr(err));

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   Ban,
   Banknote,
@@ -18,9 +19,17 @@ import {
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
 import { ClinicalNotice } from '@/components/ui';
-import { PrescriptionPrintModal } from '@/components/doctor/PrescriptionPrintModal';
-import { InvoicePrintModal } from '@/components/billing/InvoicePrintModal';
 import { apiClient } from '@/lib/api';
+import { getCached, setCached } from '@/lib/client-cache';
+
+const PrescriptionPrintModal = dynamic(
+  () => import('@/components/doctor/PrescriptionPrintModal').then((m) => m.PrescriptionPrintModal),
+  { ssr: false },
+);
+const InvoicePrintModal = dynamic(
+  () => import('@/components/billing/InvoicePrintModal').then((m) => m.InvoicePrintModal),
+  { ssr: false },
+);
 import { useT } from '@/lib/i18n';
 import { hasRole, useAuthStore } from '@/store/auth.store';
 import { InvoiceStatus, InvoiceType, PaymentMethod } from '@/types/his.types';
@@ -151,9 +160,15 @@ export default function CashierPage() {
   const isAdmin = hasRole(user, 'ADMIN');
 
   const [tab, setTab] = useState<CashierTab>('exam');
-  const [summary, setSummary] = useState<CashierSummary | null>(null);
-  const [pending, setPending] = useState<PendingResponse | null>(null);
-  const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
+  const [summary, setSummary] = useState<CashierSummary | null>(
+    () => getCached<CashierSummary>('cashier:summary') ?? null,
+  );
+  const [pending, setPending] = useState<PendingResponse | null>(
+    () => getCached<PendingResponse>('cashier:pending') ?? null,
+  );
+  const [invoices, setInvoices] = useState<InvoiceRow[]>(
+    () => getCached<InvoiceRow[]>('cashier:invoices:default') ?? [],
+  );
   const [pendingSearch, setPendingSearch] = useState('');
 
   // History filters (chỉ xem tổng doanh thu & lịch sử thu tiền trong ngày hôm nay)
@@ -198,6 +213,8 @@ export default function CashierPage() {
         apiClient.get<CashierSummary>('/billing/summary', { params: { date: todayDate } }),
         apiClient.get<PendingResponse>('/billing/pending'),
       ]);
+      setCached('cashier:summary', sumRes.data);
+      setCached('cashier:pending', pendRes.data);
       setSummary(sumRes.data);
       setPending(pendRes.data);
     } catch (err) {
@@ -219,6 +236,14 @@ export default function CashierPage() {
           limit: 200,
         },
       });
+      if (
+        historySource === 'all' &&
+        !historyMethod &&
+        !historyStatus &&
+        !historySearch.trim()
+      ) {
+        setCached('cashier:invoices:default', data);
+      }
       setInvoices(data);
     } catch (err) {
       notify('err', extractErr(err));
@@ -234,8 +259,11 @@ export default function CashierPage() {
   }, [loadSummaryAndPending]);
 
   useEffect(() => {
-    void loadHistory();
-  }, [loadHistory]);
+    const timer = setTimeout(() => {
+      void loadHistory();
+    }, historySearch.trim() ? 200 : 0);
+    return () => clearTimeout(timer);
+  }, [loadHistory, historySearch]);
 
   function openCollectOrderModal(order: PendingOrder, invoiceType: InvoiceType) {
     const amount = Number(order.totalPrice);

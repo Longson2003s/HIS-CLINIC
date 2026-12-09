@@ -34,37 +34,9 @@ import {
   VA_OPTIONS,
 } from './OpticalQuickPick';
 
-export function createEmptyRefractionBlock(): EyeRefractionBlock {
-  return {
-    od: {
-      vaUncorrected: '',
-      vaPinhole: '',
-      sph: '',
-      cyl: '',
-      axis: '',
-      vaCorrected: '',
-      add: '',
-    },
-    os: {
-      vaUncorrected: '',
-      vaPinhole: '',
-      sph: '',
-      cyl: '',
-      axis: '',
-      vaCorrected: '',
-      add: '',
-    },
-    pdFar: '',
-    pdNear: '',
-  };
-}
+import { createEmptyRefractionBlock, createEmptySlitLamp } from '@/lib/eye-exam-defaults';
 
-export function createEmptySlitLamp(): SlitLampExam {
-  return {
-    od: {},
-    os: {},
-  };
-}
+export { createEmptyRefractionBlock, createEmptySlitLamp };
 
 const NORMAL_SLIT_LAMP_EYE: SlitLampEye = {
   lidsLacrimal: 'Mí không sưng nề, lệ đạo thông',

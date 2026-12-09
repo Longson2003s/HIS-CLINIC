@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   AlertCircle,
   AlertTriangle,
@@ -66,7 +67,10 @@ import {
   summarizeCourseSlots,
   todayIsoDate,
 } from '@/lib/prescription-builder';
-import { PrescriptionPrintModal } from './PrescriptionPrintModal';
+const PrescriptionPrintModal = dynamic(
+  () => import('./PrescriptionPrintModal').then((m) => m.PrescriptionPrintModal),
+  { ssr: false },
+);
 
 export interface ExistingPrescription {
   id: string;

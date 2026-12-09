@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Code128Barcode } from '@/components/ui/Code128Barcode';
 import { apiClient } from '@/lib/api';
+import { CLINIC_DEFAULTS } from '@/lib/clinic-defaults';
 import {
   DEFAULT_PRINT_FORM_TEMPLATES,
   InvoiceFormTemplate,
@@ -254,15 +255,15 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
   const previewClinicName =
     form.header.clinicNameOverride.trim() ||
     clinic?.clinicName ||
-    'PHÒNG KHÁM CHUYÊN KHOA MẮT CLINICEYES';
+    CLINIC_DEFAULTS.name;
   const previewAddress =
     form.header.addressOverride.trim() ||
     clinic?.address ||
-    '355 - 365 Ngô Gia Tự, Phường Vườn Lài, TP. Hồ Chí Minh';
-  const previewPhone = clinic?.phone || '028 3830 0999';
-  const previewHotline = clinic?.secondaryPhone || '078 998 0999';
-  const previewWebsite = clinic?.website || 'www.cliniceyes.vn';
-  const previewHours = clinic?.workingHours || 'Thứ 2 - Thứ 7: 07:30 - 17:30';
+    CLINIC_DEFAULTS.address;
+  const previewPhone = clinic?.phone || CLINIC_DEFAULTS.phone;
+  const previewHotline = clinic?.secondaryPhone || '';
+  const previewWebsite = clinic?.website || '';
+  const previewHours = clinic?.workingHours || CLINIC_DEFAULTS.workingHours;
 
   if (loading) {
     return (
@@ -400,13 +401,13 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
                       label="Huy hiệu dòng 1"
                       value={form.header.logoBadgeTop}
                       onChange={(v) => updateHeader('logoBadgeTop', v)}
-                      placeholder="EYE"
+                      placeholder="DR"
                     />
                     <FieldInput
                       label="Huy hiệu dòng 2"
                       value={form.header.logoBadgeBottom}
                       onChange={(v) => updateHeader('logoBadgeBottom', v)}
-                      placeholder="HIS"
+                      placeholder="THOẠI"
                     />
                   </div>
                 </div>
@@ -431,7 +432,7 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
                   label="Nhãn số điện thoại"
                   value={form.header.phoneLabel}
                   onChange={(v) => updateHeader('phoneLabel', v)}
-                  placeholder="Tel"
+                  placeholder="ĐT"
                 />
                 <FieldInput
                   label="Nhãn số Hotline"
@@ -443,7 +444,7 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
                   label="Tiền tố giờ khám bệnh"
                   value={form.header.workingHoursPrefix}
                   onChange={(v) => updateHeader('workingHoursPrefix', v)}
-                  placeholder="*Giờ khám bệnh:"
+                  placeholder="Giờ làm việc:"
                   className="sm:col-span-2"
                 />
               </div>
@@ -913,13 +914,13 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
                     <img
                       src={form.header.logoUrl}
                       alt="Logo"
-                      className="mt-1 h-10 w-10 shrink-0 object-contain"
+                      className="mt-1 h-11 w-auto max-w-[58px] shrink-0 object-contain"
                     />
                   ) : (
                     <div className="mt-1 flex h-10 w-10 shrink-0 items-center justify-center rounded border border-emerald-700 bg-emerald-50 text-center text-[8px] leading-tight font-bold text-emerald-800">
-                      {form.header.logoBadgeTop || 'EYE'}
+                      {form.header.logoBadgeTop || 'DR'}
                       <br />
-                      {form.header.logoBadgeBottom || 'HIS'}
+                      {form.header.logoBadgeBottom || 'THOẠI'}
                     </div>
                   )}
                   <div className="text-[9px] leading-[1.3]">
@@ -1150,7 +1151,7 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
                       <img
                         src={form.header.logoUrl}
                         alt="Logo"
-                        className="h-9 w-9 shrink-0 object-contain"
+                        className="h-11 w-auto max-w-[58px] shrink-0 object-contain"
                       />
                     )}
                     <div className="text-[9.5px]">
@@ -1159,6 +1160,11 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
                       <div>
                         {form.header.phoneLabel}: {previewPhone}
                       </div>
+                      {form.header.showWorkingHours && previewHours && (
+                        <div className="italic">
+                          {form.header.workingHoursPrefix} {previewHours}
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div className="text-right text-[9.5px]">

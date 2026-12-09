@@ -1,6 +1,7 @@
 'use client';
 
 import { ChangeEvent, FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   AlertTriangle,
   BookOpenCheck,
@@ -28,22 +29,46 @@ import {
 import { AppShell } from '@/components/layout';
 import { ClinicalNotice } from '@/components/ui';
 import { XlsxImportReportBanner } from '@/components/admin/XlsxImportReportBanner';
-import { NationalRxSyncTab } from '@/components/admin/NationalRxSyncTab';
-import { OpticalMasterDataTab } from '@/components/admin/OpticalMasterDataTab';
-import { PrintFormTemplatesTab } from '@/components/admin/PrintFormTemplatesTab';
-import {
-  EditMedicineModal,
-  EditServiceModal,
-  EditStandardTechnicalModal,
-} from '@/components/admin/CatalogEditModals';
-import {
-  EditDoctorModal,
-  EditRoomModal,
-  EditUserRbacModal,
-  ROOM_TYPE_BADGES,
-  ROOM_TYPE_LABELS,
-} from '@/components/admin/AdminEntityModals';
+import { ROOM_TYPE_BADGES, ROOM_TYPE_LABELS } from '@/lib/room-meta';
 import { apiClient } from '@/lib/api';
+import { invalidateCache } from '@/lib/client-cache';
+
+const NationalRxSyncTab = dynamic(
+  () => import('@/components/admin/NationalRxSyncTab').then((m) => m.NationalRxSyncTab),
+  { ssr: false },
+);
+const OpticalMasterDataTab = dynamic(
+  () => import('@/components/admin/OpticalMasterDataTab').then((m) => m.OpticalMasterDataTab),
+  { ssr: false },
+);
+const PrintFormTemplatesTab = dynamic(
+  () => import('@/components/admin/PrintFormTemplatesTab').then((m) => m.PrintFormTemplatesTab),
+  { ssr: false },
+);
+const EditMedicineModal = dynamic(
+  () => import('@/components/admin/CatalogEditModals').then((m) => m.EditMedicineModal),
+  { ssr: false },
+);
+const EditServiceModal = dynamic(
+  () => import('@/components/admin/CatalogEditModals').then((m) => m.EditServiceModal),
+  { ssr: false },
+);
+const EditStandardTechnicalModal = dynamic(
+  () => import('@/components/admin/CatalogEditModals').then((m) => m.EditStandardTechnicalModal),
+  { ssr: false },
+);
+const EditDoctorModal = dynamic(
+  () => import('@/components/admin/AdminEntityModals').then((m) => m.EditDoctorModal),
+  { ssr: false },
+);
+const EditRoomModal = dynamic(
+  () => import('@/components/admin/AdminEntityModals').then((m) => m.EditRoomModal),
+  { ssr: false },
+);
+const EditUserRbacModal = dynamic(
+  () => import('@/components/admin/AdminEntityModals').then((m) => m.EditUserRbacModal),
+  { ssr: false },
+);
 import { useT } from '@/lib/i18n';
 import { ALL_USER_ROLES, getUserRoles, ROLE_BADGE_CLASSES } from '@/store/auth.store';
 import {
@@ -132,14 +157,14 @@ export default function AdminCatalogsPage() {
 
   // Form states
   const [clinicForm, setClinicForm] = useState({
-    maCskcb: '79EWP',
-    clinicName: '',
+    maCskcb: '79EYE',
+    clinicName: 'PHÒNG KHÁM MẮT BÁC SĨ THOẠI',
     healthDepartment: 'Sở Y tế TP. Hồ Chí Minh',
-    organizationForm: 'Phòng khám Nội tổng hợp',
-    province: 'Thành phố Hồ Chí Minh',
-    ward: '',
-    address: '',
-    phone: '',
+    organizationForm: 'Phòng khám chuyên khoa Mắt',
+    province: 'TP.HCM',
+    ward: 'Phường Tân Hưng (Quận 7 cũ)',
+    address: '2/4 Đường 79, phường Tân Hưng, TP.HCM (Quận 7 cũ)',
+    phone: '0866 123 168',
     secondaryPhone: '',
     email: '',
     contactEmailPortal: '',
@@ -241,6 +266,9 @@ export default function AdminCatalogsPage() {
   });
 
   const notify = (type: 'ok' | 'err', text: string) => {
+    if (type === 'ok') {
+      invalidateCache('catalog:');
+    }
     setNotice({ type, text });
     setTimeout(() => setNotice(null), 5000);
   };
@@ -971,6 +999,7 @@ export default function AdminCatalogsPage() {
                 <input
                   value={clinicForm.workingHours}
                   onChange={(e) => setClinicForm({ ...clinicForm, workingHours: e.target.value })}
+                  placeholder="Thứ 2 - Thứ 7: 17g - 21g; CN, Ngày Lễ: Nghỉ"
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>

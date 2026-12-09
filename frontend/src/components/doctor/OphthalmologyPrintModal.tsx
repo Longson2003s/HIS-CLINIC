@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Check, Printer, X } from 'lucide-react';
 import { PrintModalPortal } from '@/components/ui/PrintModalPortal';
+import { CLINIC_DEFAULTS } from '@/lib/clinic-defaults';
 import {
   PrintFormTemplates,
   resolvePrintFormTemplates,
@@ -151,11 +152,11 @@ export function OphthalmologyPrintModal({
   const clinicTitle =
     hdr.clinicNameOverride.trim() ||
     data.clinic?.clinicName ||
-    'PHÒNG KHÁM CHUYÊN KHOA MẮT CLINICEYES';
+    CLINIC_DEFAULTS.name;
   const clinicAddress =
     hdr.addressOverride.trim() ||
     data.clinic?.address ||
-    '355 - 365 Ngô Gia Tự, TP. Hồ Chí Minh';
+    CLINIC_DEFAULTS.address;
 
   const formCode = rx?.code || ex?.formCode || data.formCode || 'OP002';
   const qrData = encodeURIComponent(`${oph.formCode || 'OP002_BYT'}|${data.patient.patientCode}|${formCode}`);
@@ -245,20 +246,20 @@ export function OphthalmologyPrintModal({
                 <img
                   src={hdr.logoUrl}
                   alt={clinicTitle}
-                  className="h-12 w-12 shrink-0 object-contain"
+                  className="h-14 w-auto max-w-[74px] shrink-0 object-contain"
                 />
               ) : (
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border-2 border-emerald-700 bg-emerald-50 text-center text-[10px] font-bold text-emerald-800">
-                  {hdr.logoBadgeTop || 'EYE'}
+                  {hdr.logoBadgeTop || 'DR'}
                   <br />
-                  {hdr.logoBadgeBottom || 'HIS'}
+                  {hdr.logoBadgeBottom || 'THOẠI'}
                 </div>
               )}
               <div className="text-[11px] leading-tight">
                 <div className="text-[12px] font-bold uppercase">{clinicTitle}</div>
                 <div>{clinicAddress}</div>
                 <div>
-                  {hdr.phoneLabel}: {data.clinic?.phone || '028 3830 0999'}
+                  {hdr.phoneLabel}: {data.clinic?.phone || CLINIC_DEFAULTS.phone}
                   {data.clinic?.secondaryPhone
                     ? ` • ${hdr.hotlineLabel}: ${data.clinic.secondaryPhone}`
                     : ''}
@@ -266,9 +267,9 @@ export function OphthalmologyPrintModal({
                 {hdr.showWebsite && data.clinic?.website && (
                   <div>Website: {data.clinic.website}</div>
                 )}
-                {hdr.showWorkingHours && data.clinic?.workingHours && (
+                {hdr.showWorkingHours && (data.clinic?.workingHours || CLINIC_DEFAULTS.workingHours) && (
                   <div className="italic">
-                    {hdr.workingHoursPrefix} {data.clinic.workingHours}
+                    {hdr.workingHoursPrefix} {data.clinic?.workingHours || CLINIC_DEFAULTS.workingHours}
                   </div>
                 )}
               </div>

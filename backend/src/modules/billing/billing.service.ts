@@ -1326,7 +1326,7 @@ export class BillingService {
     if (dto.paymentMethod === PaymentMethod.VIETQR && vietqrTransactionRef) {
       const bankBin = clinicConfig?.vietqrBankBin || '970436';
       const accountNo = clinicConfig?.vietqrAccountNo || '0071001234567';
-      const accountName = clinicConfig?.vietqrAccountName || 'PHONG KHAM MAT CLINICEYES';
+      const accountName = clinicConfig?.vietqrAccountName || 'PHONG KHAM MAT BAC SI THOAI';
       const qrImageUrl = `https://img.vietqr.io/image/${bankBin}-${accountNo}-compact2.png?amount=${Math.round(
         totalAmount,
       )}&addInfo=${encodeURIComponent(vietqrTransactionRef)}&accountName=${encodeURIComponent(

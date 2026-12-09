@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Printer, X } from 'lucide-react';
 import { PrintModalPortal } from '@/components/ui/PrintModalPortal';
 import { apiClient } from '@/lib/api';
+import { CLINIC_DEFAULTS } from '@/lib/clinic-defaults';
 import {
   PrintFormTemplates,
   resolvePrintFormTemplates,
@@ -157,8 +158,9 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
   const hdr = tpl.header;
   const inv = tpl.invoice;
   const clinicTitle =
-    hdr.clinicNameOverride.trim() || data?.clinic?.clinicName || 'PHÒNG KHÁM ĐA KHOA HIS';
-  const clinicAddress = hdr.addressOverride.trim() || data?.clinic?.address || '';
+    hdr.clinicNameOverride.trim() || data?.clinic?.clinicName || CLINIC_DEFAULTS.name;
+  const clinicAddress =
+    hdr.addressOverride.trim() || data?.clinic?.address || CLINIC_DEFAULTS.address;
 
   return (
     <PrintModalPortal className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 p-4">
@@ -201,19 +203,28 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
                   <img
                     src={hdr.logoUrl}
                     alt={clinicTitle}
-                    className="h-11 w-11 shrink-0 object-contain"
+                    className="h-14 w-auto max-w-[74px] shrink-0 object-contain"
                   />
                 )}
                 <div>
                   <div className="text-base font-bold uppercase text-slate-900">{clinicTitle}</div>
                   <div className="text-xs text-slate-600">{clinicAddress}</div>
                   <div className="text-xs text-slate-600">
-                    {data.clinic?.phone ? `${hdr.phoneLabel}: ${data.clinic.phone}` : ''}
+                    {data.clinic?.phone || CLINIC_DEFAULTS.phone
+                      ? `${hdr.phoneLabel}: ${data.clinic?.phone || CLINIC_DEFAULTS.phone}`
+                      : ''}
                     {data.clinic?.secondaryPhone
-                      ? `${data.clinic?.phone ? ' · ' : ''}${hdr.hotlineLabel}: ${data.clinic.secondaryPhone}`
+                      ? ` · ${hdr.hotlineLabel}: ${data.clinic.secondaryPhone}`
                       : ''}
                     {data.clinic?.taxCode ? ` · MST: ${data.clinic.taxCode}` : ''}
                   </div>
+                  {hdr.showWorkingHours &&
+                    (data.clinic?.workingHours || CLINIC_DEFAULTS.workingHours) && (
+                      <div className="text-[11px] italic text-slate-600">
+                        {hdr.workingHoursPrefix}{' '}
+                        {data.clinic?.workingHours || CLINIC_DEFAULTS.workingHours}
+                      </div>
+                    )}
                 </div>
               </div>
               <div className="text-right text-xs">

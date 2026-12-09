@@ -20,6 +20,7 @@ import {
   VisitStatusBadge,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api';
+import { getCached, isCacheFresh, setCached } from '@/lib/client-cache';
 import { useT } from '@/lib/i18n';
 import {
   ClinicConfig,
@@ -49,10 +50,18 @@ export default function ReceptionPage() {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-  const [clinicConfig, setClinicConfig] = useState<ClinicConfig | null>(null);
-  const [rooms, setRooms] = useState<Room[]>([]);
-  const [doctors, setDoctors] = useState<Doctor[]>([]);
-  const [examServices, setExamServices] = useState<ServiceItem[]>([]);
+  const [clinicConfig, setClinicConfig] = useState<ClinicConfig | null>(
+    () => getCached<ClinicConfig | null>('catalog:clinic-config') ?? null,
+  );
+  const [rooms, setRooms] = useState<Room[]>(
+    () => getCached<Room[]>('catalog:rooms:CONSULTATION') ?? [],
+  );
+  const [doctors, setDoctors] = useState<Doctor[]>(
+    () => getCached<Doctor[]>('catalog:doctors:active') ?? [],
+  );
+  const [examServices, setExamServices] = useState<ServiceItem[]>(
+    () => getCached<ServiceItem[]>('catalog:services:EXAMINATION') ?? [],
+  );
 
   // Fast patient lookup
   const [searchQuery, setSearchQuery] = useState('');
@@ -78,20 +87,32 @@ export default function ReceptionPage() {
   });
 
   // Visit intake form
-  const [visitForm, setVisitForm] = useState({
-    roomId: '',
-    doctorId: '',
-    examServiceId: '',
-    chiefComplaint: '',
-    pulse: '',
-    temperature: '',
-    bpSystolic: '',
-    bpDiastolic: '',
-    weight: '',
+  const [visitForm, setVisitForm] = useState(() => {
+    const cachedRooms = getCached<Room[]>('catalog:rooms:CONSULTATION') ?? [];
+    const cachedDocs = getCached<Doctor[]>('catalog:doctors:active') ?? [];
+    const cachedSvcs = getCached<ServiceItem[]>('catalog:services:EXAMINATION') ?? [];
+    const firstRoom = cachedRooms[0];
+    const defaultDoc = firstRoom ? cachedDocs.find((d) => d.defaultRoomId === firstRoom.id) : undefined;
+    const defaultSvc =
+      (firstRoom ? cachedSvcs.find((s) => s.defaultRoomId === firstRoom.id) : undefined) ||
+      cachedSvcs[0];
+    return {
+      roomId: firstRoom?.id || '',
+      doctorId: defaultDoc?.id || '',
+      examServiceId: defaultSvc?.id || '',
+      chiefComplaint: '',
+      pulse: '',
+      temperature: '',
+      bpSystolic: '',
+      bpDiastolic: '',
+      weight: '',
+    };
   });
 
   // Queue state
-  const [queueData, setQueueData] = useState<QueueResponse | null>(null);
+  const [queueData, setQueueData] = useState<QueueResponse | null>(
+    () => getCached<QueueResponse>('reception:queue::') ?? null,
+  );
   const [filterRoomId, setFilterRoomId] = useState('');
   const [filterStatus, setFilterStatus] = useState<VisitStatus | ''>('');
   const [loadingQueue, setLoadingQueue] = useState(false);
@@ -112,8 +133,17 @@ export default function ReceptionPage() {
     return Array.isArray(msg) ? msg.join(', ') : msg || 'Có lỗi xảy ra';
   };
 
-  // Load initial catalogs
+  // Load initial catalogs (cached 3 minutes for instant tab switching)
   useEffect(() => {
+    const CATALOG_TTL = 3 * 60 * 1000;
+    if (
+      isCacheFresh('catalog:clinic-config', CATALOG_TTL) &&
+      isCacheFresh('catalog:rooms:CONSULTATION', CATALOG_TTL) &&
+      isCacheFresh('catalog:doctors:active', CATALOG_TTL) &&
+      isCacheFresh('catalog:services:EXAMINATION', CATALOG_TTL)
+    ) {
+      return;
+    }
     async function loadMeta() {
       try {
         const [cfgRes, roomRes, docRes, svcRes] = await Promise.all([
@@ -126,6 +156,10 @@ export default function ReceptionPage() {
             params: { category: 'EXAMINATION', isActive: true },
           }),
         ]);
+        setCached('catalog:clinic-config', cfgRes.data);
+        setCached('catalog:rooms:CONSULTATION', roomRes.data);
+        setCached('catalog:doctors:active', docRes.data);
+        setCached('catalog:services:EXAMINATION', svcRes.data);
         setClinicConfig(cfgRes.data);
         setRooms(roomRes.data);
         setDoctors(docRes.data);
@@ -136,9 +170,9 @@ export default function ReceptionPage() {
           const defaultSvc = svcRes.data.find((s) => s.defaultRoomId === firstRoom.id) || svcRes.data[0];
           setVisitForm((prev) => ({
             ...prev,
-            roomId: firstRoom.id,
-            doctorId: defaultDoc?.id || '',
-            examServiceId: defaultSvc?.id || '',
+            roomId: prev.roomId || firstRoom.id,
+            doctorId: prev.doctorId || defaultDoc?.id || '',
+            examServiceId: prev.examServiceId || defaultSvc?.id || '',
           }));
         }
       } catch (err) {
@@ -148,9 +182,15 @@ export default function ReceptionPage() {
     void loadMeta();
   }, []);
 
-  // Load queue
+  // Load queue (stale-while-revalidate: shows cached snapshot instantly, then refreshes)
   const loadQueue = useCallback(async () => {
-    setLoadingQueue(true);
+    const cacheKey = `reception:queue:${filterRoomId}:${filterStatus}`;
+    const cached = getCached<QueueResponse>(cacheKey);
+    if (cached) {
+      setQueueData(cached);
+    } else {
+      setLoadingQueue(true);
+    }
     try {
       const { data } = await apiClient.get<QueueResponse>('/reception/queue', {
         params: {
@@ -158,6 +198,7 @@ export default function ReceptionPage() {
           status: filterStatus || undefined,
         },
       });
+      setCached(cacheKey, data);
       setQueueData(data);
     } catch (err) {
       notify('err', extractErr(err));

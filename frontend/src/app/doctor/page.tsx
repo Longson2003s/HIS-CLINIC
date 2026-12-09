@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   Activity,
   AlertTriangle,
@@ -33,22 +34,34 @@ import {
   VisitStatusBadge,
 } from '@/components/ui';
 import { ClinicalSectionBar } from '@/components/doctor/ClinicalSectionBar';
-import {
-  ExistingPrescription,
-  PrescriptionPanel,
-} from '@/components/doctor/PrescriptionPanel';
-import {
-  createEmptyRefractionBlock,
-  createEmptySlitLamp,
-  EyeRefractionExamPanel,
-} from '@/components/doctor/EyeRefractionExamPanel';
-import { OpticalPrescriptionModal } from '@/components/doctor/OpticalPrescriptionModal';
-import {
-  OphthalmologyPrintData,
-  OphthalmologyPrintModal,
-} from '@/components/doctor/OphthalmologyPrintModal';
-import { PatientEyeHistoryModal } from '@/components/doctor/PatientEyeHistoryModal';
+import type { ExistingPrescription } from '@/components/doctor/PrescriptionPanel';
+import type { OphthalmologyPrintData } from '@/components/doctor/OphthalmologyPrintModal';
+import { createEmptyRefractionBlock, createEmptySlitLamp } from '@/lib/eye-exam-defaults';
 import { apiClient } from '@/lib/api';
+import { getCached, isCacheFresh, setCached } from '@/lib/client-cache';
+
+const PrescriptionPanel = dynamic(
+  () => import('@/components/doctor/PrescriptionPanel').then((m) => m.PrescriptionPanel),
+  { ssr: false },
+);
+const EyeRefractionExamPanel = dynamic(
+  () => import('@/components/doctor/EyeRefractionExamPanel').then((m) => m.EyeRefractionExamPanel),
+  { ssr: false },
+);
+const OpticalPrescriptionModal = dynamic(
+  () =>
+    import('@/components/doctor/OpticalPrescriptionModal').then((m) => m.OpticalPrescriptionModal),
+  { ssr: false },
+);
+const OphthalmologyPrintModal = dynamic(
+  () =>
+    import('@/components/doctor/OphthalmologyPrintModal').then((m) => m.OphthalmologyPrintModal),
+  { ssr: false },
+);
+const PatientEyeHistoryModal = dynamic(
+  () => import('@/components/doctor/PatientEyeHistoryModal').then((m) => m.PatientEyeHistoryModal),
+  { ssr: false },
+);
 import { useT } from '@/lib/i18n';
 import {
   EyeExamRecord,
@@ -146,9 +159,13 @@ function defaultEyeExamState(): EyeExamRecord {
 export default function DoctorConsultationPage() {
   const { t } = useT();
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-  const [queue, setQueue] = useState<DoctorQueueRow[]>([]);
+  const [queue, setQueue] = useState<DoctorQueueRow[]>(
+    () => getCached<DoctorQueueRow[]>('doctor:queue') ?? [],
+  );
   const [visit, setVisit] = useState<VisitDetail | null>(null);
-  const [clsCatalog, setClsCatalog] = useState<ServiceItem[]>([]);
+  const [clsCatalog, setClsCatalog] = useState<ServiceItem[]>(
+    () => getCached<ServiceItem[]>('catalog:services:cls') ?? [],
+  );
 
   // Clinical form states
   const [vitals, setVitals] = useState<VitalSigns>({});
@@ -205,7 +222,9 @@ export default function DoctorConsultationPage() {
   const [icdSuggestions, setIcdSuggestions] = useState<Icd10Item[]>([]);
 
   // CLS Order selector
-  const [selectedClsServiceId, setSelectedClsServiceId] = useState('');
+  const [selectedClsServiceId, setSelectedClsServiceId] = useState(
+    () => getCached<ServiceItem[]>('catalog:services:cls')?.[0]?.id ?? '',
+  );
   const [clsIndication, setClsIndication] = useState('');
 
   const notify = (type: 'ok' | 'err', text: string) => {
@@ -247,6 +266,7 @@ export default function DoctorConsultationPage() {
   const loadQueue = useCallback(async () => {
     try {
       const { data } = await apiClient.get<DoctorQueueRow[]>('/consultation/queue');
+      setCached('doctor:queue', data);
       setQueue(data);
     } catch (err) {
       notify('err', extractErr(err));
@@ -255,14 +275,18 @@ export default function DoctorConsultationPage() {
 
   useEffect(() => {
     void loadQueue();
+    if (isCacheFresh('catalog:services:cls', 3 * 60 * 1000)) {
+      return;
+    }
     async function loadClsServices() {
       try {
         const { data } = await apiClient.get<ServiceItem[]>('/catalogs/services', {
           params: { isActive: true },
         });
         const nonExam = data.filter((s) => s.category !== 'EXAMINATION');
+        setCached('catalog:services:cls', nonExam);
         setClsCatalog(nonExam);
-        if (nonExam.length > 0) setSelectedClsServiceId(nonExam[0].id);
+        if (nonExam.length > 0) setSelectedClsServiceId((prev) => prev || nonExam[0].id);
       } catch {
         // ignore
       }

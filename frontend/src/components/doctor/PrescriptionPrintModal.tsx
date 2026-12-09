@@ -5,6 +5,7 @@ import { Printer, QrCode, X } from 'lucide-react';
 import { Code128Barcode } from '@/components/ui/Code128Barcode';
 import { PrintModalPortal } from '@/components/ui/PrintModalPortal';
 import { apiClient } from '@/lib/api';
+import { CLINIC_DEFAULTS } from '@/lib/clinic-defaults';
 import {
   PrintFormTemplates,
   resolvePrintFormTemplates,
@@ -268,8 +269,9 @@ export function PrescriptionPrintModal({
   const clinicTitle =
     hdr.clinicNameOverride.trim() ||
     data?.clinic?.clinicName ||
-    'PHÒNG KHÁM CHUYÊN KHOA MẮT CLINICEYES';
-  const clinicAddress = hdr.addressOverride.trim() || data?.clinic?.address || '';
+    CLINIC_DEFAULTS.name;
+  const clinicAddress =
+    hdr.addressOverride.trim() || data?.clinic?.address || CLINIC_DEFAULTS.address;
   const footerNoteLines = rxTpl.footerNotes
     .split('\n')
     .map((line) => line.trim())
@@ -322,13 +324,13 @@ export function PrescriptionPrintModal({
                   <img
                     src={hdr.logoUrl}
                     alt={clinicTitle}
-                    className="mt-1.5 h-12 w-12 shrink-0 object-contain"
+                    className="mt-1 h-14 w-auto max-w-[74px] shrink-0 object-contain"
                   />
                 ) : (
                   <div className="mt-1.5 flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border-2 border-emerald-700 bg-emerald-50 text-center text-[10px] leading-tight font-bold text-emerald-800">
-                    {hdr.logoBadgeTop || 'EYE'}
+                    {hdr.logoBadgeTop || 'DR'}
                     <br />
-                    {hdr.logoBadgeBottom || 'HIS'}
+                    {hdr.logoBadgeBottom || 'THOẠI'}
                   </div>
                 )}
                 <div className="text-[10.5px] leading-[1.32]">
@@ -347,19 +349,23 @@ export function PrescriptionPrintModal({
                   <div className="mt-0.5 text-[11.5px] font-bold uppercase">{clinicTitle}</div>
                   {clinicAddress && <div>{clinicAddress}</div>}
                   <div>
-                    {data.clinic?.phone ? `${hdr.phoneLabel}: ${data.clinic.phone}` : ''}
+                    {data.clinic?.phone || CLINIC_DEFAULTS.phone
+                      ? `${hdr.phoneLabel}: ${data.clinic?.phone || CLINIC_DEFAULTS.phone}`
+                      : ''}
                     {data.clinic?.secondaryPhone
-                      ? `${data.clinic?.phone ? '  ' : ''}${hdr.hotlineLabel}: ${data.clinic.secondaryPhone}`
+                      ? `  ${hdr.hotlineLabel}: ${data.clinic.secondaryPhone}`
                       : ''}
                   </div>
                   {hdr.showWebsite && data.clinic?.website && (
                     <div>Website: {data.clinic.website}</div>
                   )}
-                  {hdr.showWorkingHours && data.clinic?.workingHours && (
-                    <div className="italic">
-                      {hdr.workingHoursPrefix} {data.clinic.workingHours}
-                    </div>
-                  )}
+                  {hdr.showWorkingHours &&
+                    (data.clinic?.workingHours || CLINIC_DEFAULTS.workingHours) && (
+                      <div className="italic">
+                        {hdr.workingHoursPrefix}{' '}
+                        {data.clinic?.workingHours || CLINIC_DEFAULTS.workingHours}
+                      </div>
+                    )}
                 </div>
               </div>
 

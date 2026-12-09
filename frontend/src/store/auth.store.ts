@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import { AuthUser, UserRole } from '@/types/his.types';
 import { apiClient } from '@/lib/api';
+import { invalidateCache } from '@/lib/client-cache';
 
 interface AuthState {
   token: string | null;
@@ -114,6 +115,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   logout: () => {
+    invalidateCache();
     if (typeof window !== 'undefined') {
       localStorage.removeItem('his_access_token');
       localStorage.removeItem('his_user');

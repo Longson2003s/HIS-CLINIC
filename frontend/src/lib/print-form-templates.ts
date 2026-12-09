@@ -101,14 +101,14 @@ export interface ResolvedPrintFormTemplates {
 
 export const DEFAULT_PRINT_FORM_TEMPLATES: ResolvedPrintFormTemplates = {
   header: {
-    logoUrl: '',
-    logoBadgeTop: 'EYE',
-    logoBadgeBottom: 'HIS',
+    logoUrl: '/clinic-logo.jpg',
+    logoBadgeTop: 'DR',
+    logoBadgeBottom: 'THOẠI',
     clinicNameOverride: '',
     addressOverride: '',
-    phoneLabel: 'Tel',
+    phoneLabel: 'ĐT',
     hotlineLabel: 'Hotline',
-    workingHoursPrefix: '*Giờ khám bệnh:',
+    workingHoursPrefix: 'Giờ làm việc:',
     showWebsite: true,
     showWorkingHours: true,
   },

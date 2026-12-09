@@ -6,9 +6,9 @@ import { ServiceOrderStatus, UserRole, VisitStatus } from '@/types/his.types';
 const TRANSLATIONS = {
   vi: {
     brand: {
-      title: 'ClinicEyes HIS',
-      fullTitle: 'ClinicEyes — HIS Phòng Khám Mắt',
-      subtitle: 'Ophthalmology & Optical Clinic HIS',
+      title: 'PK Mắt BS. Thoại',
+      fullTitle: 'Phòng Khám Mắt Bác Sĩ Thoại',
+      subtitle: 'Dr. Thoại Eye Clinic — Your Vision. Our Reason.',
       bytBadge: 'Chuẩn OP002 & BYT',
       bytPortal: 'Chuẩn liên thông donthuocquocgia.vn',
     },
@@ -42,7 +42,7 @@ const TRANSLATIONS = {
     home: {
       signInCta: 'Đăng nhập ca trực',
       heroBadge: 'Vận hành khép kín 8 phân hệ Phòng khám Chuyên khoa Mắt',
-      heroTitle: 'Hệ thống Quản lý Phòng Khám Mắt & Kính Thuốc',
+      heroTitle: 'Phòng Khám Mắt Bác Sĩ Thoại',
       heroDescPrefix:
         'Chuyên biệt cho Nhãn khoa: Đo thị lực & khúc xạ máy chuẩn OP002_BYT, kê đơn kính, quản trị Master Data Tròng/Gọng & cập nhật giá hãng, đồng bộ đơn thuốc lên',
       enterPortal: 'Vào cổng làm việc',
@@ -239,9 +239,9 @@ const TRANSLATIONS = {
   },
   en: {
     brand: {
-      title: 'ClinicEyes HIS',
-      fullTitle: 'ClinicEyes — Eye Clinic HIS',
-      subtitle: 'Ophthalmology & Optical Management',
+      title: 'Dr. Thoại Eye Clinic',
+      fullTitle: 'Dr. Thoại Eye Clinic — HIS',
+      subtitle: 'Your Vision. Our Reason.',
       bytBadge: 'OP002 & MoH Ready',
       bytPortal: 'Synced with donthuocquocgia.vn',
     },

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   AlertTriangle,
   Banknote,
@@ -21,9 +22,17 @@ import {
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
 import { ClinicalNotice } from '@/components/ui';
-import { InvoicePrintModal } from '@/components/billing/InvoicePrintModal';
-import { PrescriptionPrintModal } from '@/components/doctor/PrescriptionPrintModal';
 import { apiClient } from '@/lib/api';
+import { getCached, isCacheFresh, setCached } from '@/lib/client-cache';
+
+const InvoicePrintModal = dynamic(
+  () => import('@/components/billing/InvoicePrintModal').then((m) => m.InvoicePrintModal),
+  { ssr: false },
+);
+const PrescriptionPrintModal = dynamic(
+  () => import('@/components/doctor/PrescriptionPrintModal').then((m) => m.PrescriptionPrintModal),
+  { ssr: false },
+);
 import { useT } from '@/lib/i18n';
 import {
   DrugType,
@@ -116,8 +125,12 @@ const PAYMENT_LABEL: Record<PaymentMethod, string> = {
 export default function PharmacyPage() {
   const { t } = useT();
   const [tab, setTab] = useState<PharmacyTab>('pos');
-  const [medicines, setMedicines] = useState<MedicineItem[]>([]);
-  const [dispenseQueue, setDispenseQueue] = useState<DispenseQueueResponse | null>(null);
+  const [medicines, setMedicines] = useState<MedicineItem[]>(
+    () => getCached<MedicineItem[]>('catalog:medicines:active') ?? [],
+  );
+  const [dispenseQueue, setDispenseQueue] = useState<DispenseQueueResponse | null>(
+    () => getCached<DispenseQueueResponse>('pharmacy:dispense-queue') ?? null,
+  );
   const [retailInvoices, setRetailInvoices] = useState<RetailInvoiceRow[]>([]);
   const [loadingMeds, setLoadingMeds] = useState(false);
 
@@ -163,12 +176,17 @@ export default function PharmacyPage() {
     return Array.isArray(msg) ? msg.join(', ') : msg || 'Có lỗi xảy ra';
   };
 
-  const loadMedicines = useCallback(async () => {
-    setLoadingMeds(true);
+  const loadMedicines = useCallback(async (force = true) => {
+    if (!force && isCacheFresh('catalog:medicines:active', 3 * 60 * 1000)) {
+      return;
+    }
+    const hasCached = Boolean(getCached<MedicineItem[]>('catalog:medicines:active'));
+    if (!hasCached) setLoadingMeds(true);
     try {
       const { data } = await apiClient.get<MedicineItem[]>('/catalogs/medicines', {
         params: { isActive: true, limit: 1000 },
       });
+      setCached('catalog:medicines:active', data);
       setMedicines(data);
     } catch (err) {
       notify('err', extractErr(err));
@@ -180,6 +198,7 @@ export default function PharmacyPage() {
   const loadDispenseQueue = useCallback(async () => {
     try {
       const { data } = await apiClient.get<DispenseQueueResponse>('/billing/pharmacy/dispense-queue');
+      setCached('pharmacy:dispense-queue', data);
       setDispenseQueue(data);
     } catch (err) {
       notify('err', extractErr(err));
@@ -204,13 +223,16 @@ export default function PharmacyPage() {
   }, [historyPeriod, historyDate, historySearch]);
 
   useEffect(() => {
-    void loadMedicines();
+    void loadMedicines(false);
     void loadDispenseQueue();
   }, [loadMedicines, loadDispenseQueue]);
 
   useEffect(() => {
-    void loadRetailHistory();
-  }, [loadRetailHistory]);
+    const timer = setTimeout(() => {
+      void loadRetailHistory();
+    }, historySearch.trim() ? 200 : 0);
+    return () => clearTimeout(timer);
+  }, [loadRetailHistory, historySearch]);
 
   // Filtered medicines (instant client-side filtering across all 482+ medicines!)
   const filteredMedicines = useMemo(() => {

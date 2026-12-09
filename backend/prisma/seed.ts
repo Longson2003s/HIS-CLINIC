@@ -18,42 +18,54 @@ async function main() {
 
   const defaultPasswordHash = await bcrypt.hash('HisClinic@123', 10);
 
-  // 1. Clinic Config (Phòng khám Chuyên khoa Mắt ClinicEyes — chỉnh sửa tự do trong /admin)
+  // 1. Clinic Config (PHÒNG KHÁM MẮT BÁC SĨ THOẠI — chỉnh sửa tự do trong /admin)
   const clinicPayload = {
     maCskcb: '79EYE',
-    clinicName: 'PHÒNG KHÁM CHUYÊN KHOA MẮT CLINICEYES',
+    clinicName: 'PHÒNG KHÁM MẮT BÁC SĨ THOẠI',
     healthDepartment: 'Sở Y tế TP. Hồ Chí Minh',
     organizationForm: 'Phòng khám chuyên khoa Mắt',
-    province: 'Thành phố Hồ Chí Minh',
-    ward: 'Phường 11, Quận 3',
-    address: '355 - 365 Ngô Gia Tự, Phường Vườn Lài, TP. Hồ Chí Minh, Việt Nam',
-    phone: '02838300999',
-    secondaryPhone: '0789980999',
+    province: 'TP.HCM',
+    ward: 'Phường Tân Hưng (Quận 7 cũ)',
+    address: '2/4 Đường 79, phường Tân Hưng, TP.HCM (Quận 7 cũ)',
+    phone: '0866 123 168',
+    secondaryPhone: null,
     email: 'lienhe@cliniceyes.vn',
     contactEmailPortal: 'cliniceyes@hisclinic.vn',
-    website: 'www.cliniceyes.vn',
+    website: null,
     taxCode: '0318889990',
     businessLicenseDate: '01/01/2025',
     insuranceCode: 'EYE',
     operatingLicenseNo: '10888/HCM-GPHĐ',
     operatingLicenseDate: '15/01/2025',
     operatingLicenseIssuer: 'Sở Y tế TP. Hồ Chí Minh',
-    representativeName: 'BS.CKII Trần Minh Khôi',
+    representativeName: 'Bác sĩ Thoại',
     representativeCccd: '079082001234',
     representativeCchnNo: '002888/HCM-CCHN',
     representativeCchnDate: '12/05/2016',
     representativeCchnIssuer: 'Sở Y tế TP. Hồ Chí Minh',
-    workingHours: 'Thứ 2 đến Thứ 7: 07:30 - 17:30; Chủ nhật: 07:30 - 12:00',
+    workingHours: 'Thứ 2 - Thứ 7: 17g - 21g; CN, Ngày Lễ: Nghỉ',
     professionalScope:
       'Khám, chẩn đoán, điều trị ngoại trú các bệnh lý chuyên khoa Mắt; Đo thị lực, đo khúc xạ, kê đơn kính, thực hiện chẩn đoán hình ảnh mắt (OCT, chụp đáy mắt, siêu âm mắt A/B) và thủ thuật mắt theo phê duyệt Sở Y tế.',
-    invoiceEntityName: 'CÔNG TY TNHH PHÒNG KHÁM CHUYÊN KHOA MẮT CLINICEYES',
-    invoiceAddress: '355 - 365 Ngô Gia Tự, Phường Vườn Lài, TP. Hồ Chí Minh, Việt Nam',
+    invoiceEntityName: 'PHÒNG KHÁM MẮT BÁC SĨ THOẠI',
+    invoiceAddress: '2/4 Đường 79, phường Tân Hưng, TP.HCM (Quận 7 cũ)',
     apiEndpoint: process.env.NATIONAL_RX_API_BASE_URL || 'https://donthuocquocgia.vn/api/v1',
     clinicToken: encryptSecret(process.env.SEED_CLINIC_TOKEN || 'CHANGE_ME_CLINIC_TOKEN'),
     requireExamPaymentBeforeConsult: true,
     vietqrBankBin: '970436',
     vietqrAccountNo: '0071001234567',
-    vietqrAccountName: 'PHONG KHAM MAT CLINICEYES',
+    vietqrAccountName: 'PHONG KHAM MAT BAC SI THOAI',
+    printFormTemplates: {
+      header: {
+        logoUrl: '/clinic-logo.jpg',
+        logoBadgeTop: 'DR',
+        logoBadgeBottom: 'THOẠI',
+        phoneLabel: 'ĐT',
+        hotlineLabel: 'Hotline',
+        workingHoursPrefix: 'Giờ làm việc:',
+        showWebsite: true,
+        showWorkingHours: true,
+      },
+    },
   };
 
   await prisma.clinicConfig.upsert({

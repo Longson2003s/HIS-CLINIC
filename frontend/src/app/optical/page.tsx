@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   Banknote,
   CheckCircle2,
@@ -17,12 +18,19 @@ import {
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
 import { ClinicalNotice } from '@/components/ui';
-import { InvoicePrintModal } from '@/components/billing/InvoicePrintModal';
-import {
-  OphthalmologyPrintData,
-  OphthalmologyPrintModal,
-} from '@/components/doctor/OphthalmologyPrintModal';
+import type { OphthalmologyPrintData } from '@/components/doctor/OphthalmologyPrintModal';
 import { apiClient } from '@/lib/api';
+import { getCached, isCacheFresh, setCached } from '@/lib/client-cache';
+
+const InvoicePrintModal = dynamic(
+  () => import('@/components/billing/InvoicePrintModal').then((m) => m.InvoicePrintModal),
+  { ssr: false },
+);
+const OphthalmologyPrintModal = dynamic(
+  () =>
+    import('@/components/doctor/OphthalmologyPrintModal').then((m) => m.OphthalmologyPrintModal),
+  { ssr: false },
+);
 import {
   OpticalOrderStatus,
   OpticalPrescriptionItem,
@@ -53,13 +61,17 @@ export default function OpticalShopPage() {
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Orders state
-  const [orders, setOrders] = useState<OpticalPrescriptionItem[]>([]);
+  const [orders, setOrders] = useState<OpticalPrescriptionItem[]>(
+    () => getCached<OpticalPrescriptionItem[]>('optical:orders::') ?? [],
+  );
   const [statusFilter, setStatusFilter] = useState<'' | OpticalOrderStatus>('');
   const [orderSearch, setOrderSearch] = useState('');
   const [printEyeData, setPrintEyeData] = useState<OphthalmologyPrintData | null>(null);
 
   // Retail POS state
-  const [products, setProducts] = useState<OpticalProduct[]>([]);
+  const [products, setProducts] = useState<OpticalProduct[]>(
+    () => getCached<OpticalProduct[]>('catalog:optical-products') ?? [],
+  );
   const [prodSearch, setProdSearch] = useState('');
   const [cart, setCart] = useState<OpticalCartItem[]>([]);
   const [customerName, setCustomerName] = useState('');
@@ -82,29 +94,52 @@ export default function OpticalShopPage() {
     return Array.isArray(msg) ? msg.join(', ') : msg || 'Có lỗi xảy ra';
   };
 
-  const loadData = useCallback(async () => {
+  const loadOrders = useCallback(async () => {
     try {
-      const [ordRes, prodRes] = await Promise.all([
-        apiClient.get<OpticalPrescriptionItem[]>('/optical/prescriptions', {
-          params: {
-            status: statusFilter || undefined,
-            search: orderSearch.trim() || undefined,
-          },
-        }),
-        apiClient.get<OpticalProduct[]>('/optical/products', {
-          params: { isActive: true },
-        }),
-      ]);
-      setOrders(ordRes.data);
-      setProducts(prodRes.data);
+      const { data } = await apiClient.get<OpticalPrescriptionItem[]>('/optical/prescriptions', {
+        params: {
+          status: statusFilter || undefined,
+          search: orderSearch.trim() || undefined,
+        },
+      });
+      if (!statusFilter && !orderSearch.trim()) {
+        setCached('optical:orders::', data);
+      }
+      setOrders(data);
     } catch (err) {
       notify('err', extractErr(err));
     }
   }, [statusFilter, orderSearch]);
 
+  const loadProducts = useCallback(async (force = true) => {
+    if (!force && isCacheFresh('catalog:optical-products', 3 * 60 * 1000)) {
+      return;
+    }
+    try {
+      const { data } = await apiClient.get<OpticalProduct[]>('/optical/products', {
+        params: { isActive: true },
+      });
+      setCached('catalog:optical-products', data);
+      setProducts(data);
+    } catch (err) {
+      notify('err', extractErr(err));
+    }
+  }, []);
+
+  const loadData = useCallback(async () => {
+    await Promise.all([loadOrders(), loadProducts(true)]);
+  }, [loadOrders, loadProducts]);
+
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    const timer = setTimeout(() => {
+      void loadOrders();
+    }, orderSearch.trim() ? 200 : 0);
+    return () => clearTimeout(timer);
+  }, [loadOrders, orderSearch]);
+
+  useEffect(() => {
+    void loadProducts(false);
+  }, [loadProducts]);
 
   async function handleOpenPrintOrder(id: string) {
     try {

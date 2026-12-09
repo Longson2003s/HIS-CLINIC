@@ -7,6 +7,13 @@ const backendInternalUrl = (
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   allowedDevOrigins: ['*.trycloudflare.com', '*.ngrok-free.app', '*.loca.lt'],
+  onDemandEntries: {
+    maxInactiveAge: 60 * 60 * 1000,
+    pagesBufferLength: 24,
+  },
+  experimental: {
+    optimizePackageImports: ['lucide-react'],
+  },
   async rewrites() {
     return [
       {
