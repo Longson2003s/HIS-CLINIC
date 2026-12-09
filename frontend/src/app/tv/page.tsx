@@ -25,6 +25,7 @@ function TvDisplayInner() {
 
   const { queue, connected } = usePublicQueue();
   const [audioBlocked, setAudioBlocked] = useState(false);
+  const audioBlockedRef = useRef(false);
   const [clockLabel, setClockLabel] = useState('');
   const [flashKeys, setFlashKeys] = useState<Record<string, boolean>>({});
   const lastAnnouncedTextRef = useRef<string | null>(null);
@@ -34,6 +35,7 @@ function TvDisplayInner() {
 
   useEffect(() => {
     const controller = createAnnouncementQueue(playVietnameseAnnouncement, (blocked) => {
+      audioBlockedRef.current = blocked;
       setAudioBlocked(blocked);
     });
     audioQueueRef.current = controller;
@@ -128,6 +130,8 @@ function TvDisplayInner() {
   }, [queue, showReception, showRooms, visibleRooms]);
 
   function unlockAudio() {
+    if (!audioBlockedRef.current) return;
+    audioBlockedRef.current = false;
     setAudioBlocked(false);
     const replay =
       lastAnnouncedTextRef.current ||
@@ -177,7 +181,10 @@ function TvDisplayInner() {
           {audioBlocked ? (
             <button
               type="button"
-              onClick={unlockAudio}
+              onClick={(e) => {
+                e.stopPropagation();
+                unlockAudio();
+              }}
               className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-sm font-extrabold text-amber-950 shadow-lg transition hover:bg-amber-300"
             >
               <VolumeX className="h-4 w-4" aria-hidden="true" />

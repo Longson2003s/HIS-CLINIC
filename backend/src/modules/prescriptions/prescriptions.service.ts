@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   NationalSyncAction,
@@ -14,6 +15,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogService } from '../../common/services/audit-log.service';
+import { QueueEventsService } from '../queue/queue-events.service';
 import { calculateAgeInMonths, getLocalDateOnly } from '../../common/utils/date.util';
 import {
   validateVietnamNationalDrugCode,
@@ -45,6 +47,7 @@ export class PrescriptionsService {
     private readonly auditLog: AuditLogService,
     private readonly nationalSyncService: NationalSyncService,
     private readonly gatewayClient: NationalGatewayClient,
+    @Optional() private readonly queueEvents?: QueueEventsService,
   ) {}
 
   /**
@@ -314,6 +317,8 @@ export class PrescriptionsService {
 
       return { prescription: createdRx, syncLog: createdLog };
     });
+
+    this.queueEvents?.notifyChange();
 
     // Push async BullMQ sync job (non-blocking for doctor!)
     let jobId: string | null = null;

@@ -7,6 +7,7 @@ import {
   formatSttForSpeech,
 } from '../queue-speech.ts';
 import { resolveQrOrigin } from '../queue-qr-origin.ts';
+import { createSnapshotVersionGuard } from '../queue-snapshot-guard.ts';
 
 test('formats Vietnamese STT digits and letters cleanly', () => {
   assert.equal(formatSttForSpeech('001'), 'không không một');
@@ -94,4 +95,16 @@ test('resolveQrOrigin rejects unsafe protocols and normalizes valid http/https o
     }),
     'http://192.168.1.50:3001',
   );
+});
+
+test('createSnapshotVersionGuard drops stale in-flight poll responses when a newer SSE frame already arrived', () => {
+  const guard = createSnapshotVersionGuard();
+  const pollTicket1 = guard.beginPoll();
+  // Newer SSE event arrives while pollTicket1 is still in flight
+  guard.markSseReceived();
+  assert.equal(guard.canApplyPoll(pollTicket1), false);
+
+  // Subsequent poll started after SSE is allowed if no newer SSE arrives
+  const pollTicket2 = guard.beginPoll();
+  assert.equal(guard.canApplyPoll(pollTicket2), true);
 });

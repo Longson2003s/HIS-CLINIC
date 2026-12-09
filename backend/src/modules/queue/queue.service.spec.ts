@@ -1,4 +1,10 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadGatewayException,
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { ReceptionTicketStatus, RoomType, VisitStatus } from '@prisma/client';
 import { getLocalDateOnly } from '../../common/utils/date.util';
 import { QueueEventsService } from './queue-events.service';
@@ -159,6 +165,52 @@ describe('QueueService', () => {
       expect(res.stt).toBe('002');
       expect(createMock).toHaveBeenCalledTimes(2);
       expect(events.notifyChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('throws ConflictException instead of raw Prisma P2002 after exhausting 5 retries', async () => {
+      const p2002 = Object.assign(new Error('Unique constraint failed'), { code: 'P2002' });
+      const { service } = createService({
+        receptionTicket: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          aggregate: jest.fn().mockResolvedValue({ _max: { sequenceNumber: 0 } }),
+          create: jest.fn().mockRejectedValue(p2002),
+        },
+      });
+
+      await expect(service.registerReceptionTicket({ deviceKey: 'dev-burst' })).rejects.toThrow(
+        ConflictException,
+      );
+    });
+
+    it('re-checks active deviceKey inside transaction after P2002 retry to avoid duplicate same-device tickets', async () => {
+      const p2002 = Object.assign(new Error('Unique constraint failed'), { code: 'P2002' });
+      const winnerTicket = createTicketRow({
+        id: 'winner-id',
+        sequenceNumber: 1,
+        ticketNumber: '001',
+        deviceKey: 'dev-double-tap',
+      });
+      const findFirstMock = jest
+        .fn()
+        .mockResolvedValueOnce(null) // initial pre-check
+        .mockResolvedValueOnce(null) // attempt 0 inside tx
+        .mockResolvedValueOnce(winnerTicket); // attempt 1 inside tx finds winner
+
+      const createMock = jest.fn().mockRejectedValueOnce(p2002);
+
+      const { service, events } = createService({
+        receptionTicket: {
+          findFirst: findFirstMock,
+          aggregate: jest.fn().mockResolvedValue({ _max: { sequenceNumber: 0 } }),
+          create: createMock,
+        },
+      });
+
+      const res = await service.registerReceptionTicket({ deviceKey: 'dev-double-tap' });
+
+      expect(res.id).toBe('winner-id');
+      expect(createMock).toHaveBeenCalledTimes(1);
+      expect(events.notifyChange).not.toHaveBeenCalled();
     });
 
     it('throws NotFoundException in getReceptionTicketById when ticket is from another day', async () => {
@@ -582,6 +634,7 @@ describe('QueueService', () => {
       const origFetch = global.fetch;
       const fetchMock = jest.fn().mockImplementation(async () => ({
         ok: true,
+        headers: { get: () => 'audio/mpeg' },
         arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
       }));
       global.fetch = fetchMock as unknown as typeof fetch;
@@ -598,6 +651,43 @@ describe('QueueService', () => {
         // 'Mời số 001' was evicted after >200 distinct entries
         await service.synthesizeVietnameseTts('Mời số 001');
         expect(fetchMock).toHaveBeenCalledTimes(203);
+      } finally {
+        global.fetch = origFetch;
+      }
+    });
+
+    it('rejects empty or non-audio text/html 200 responses from Google TTS without poisoning cache', async () => {
+      const { service } = createService();
+      const origFetch = global.fetch;
+      const fetchMock = jest
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          headers: { get: () => 'text/html; charset=utf-8' },
+          arrayBuffer: async () => new TextEncoder().encode('<html>captcha</html>').buffer,
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          headers: { get: () => 'audio/mpeg' },
+          arrayBuffer: async () => new Uint8Array([]).buffer,
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          headers: { get: () => 'audio/mpeg' },
+          arrayBuffer: async () => new Uint8Array([9, 8, 7]).buffer,
+        });
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      try {
+        await expect(service.synthesizeVietnameseTts('Câu test html')).rejects.toThrow(
+          BadGatewayException,
+        );
+        await expect(service.synthesizeVietnameseTts('Câu test html')).rejects.toThrow(
+          BadGatewayException,
+        );
+        const good = await service.synthesizeVietnameseTts('Câu test html');
+        expect(good).toEqual(Buffer.from([9, 8, 7]));
+        expect(fetchMock).toHaveBeenCalledTimes(3);
       } finally {
         global.fetch = origFetch;
       }

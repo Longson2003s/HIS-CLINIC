@@ -65,11 +65,33 @@ export class QueueController {
     res.flushHeaders?.();
 
     let closed = false;
+    let sub: { unsubscribe: () => void } | null = null;
+    let heartbeat: ReturnType<typeof setInterval> | null = null;
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      if (heartbeat) {
+        clearInterval(heartbeat);
+        heartbeat = null;
+      }
+      if (sub) {
+        sub.unsubscribe();
+        sub = null;
+      }
+      if (!res.writableEnded) {
+        res.end();
+      }
+    };
+
+    req.on('close', cleanup);
+    res.on('close', cleanup);
+
     const sendSnapshot = async () => {
-      if (closed || res.writableEnded) return;
+      if (closed || req.destroyed || res.writableEnded) return;
       try {
         const snapshot = await this.queueService.getPublicSnapshot();
-        if (!closed && !res.writableEnded) {
+        if (!closed && !req.destroyed && !res.writableEnded) {
           res.write(`data: ${JSON.stringify(snapshot)}\n\n`);
         }
       } catch {
@@ -79,24 +101,22 @@ export class QueueController {
 
     await sendSnapshot();
 
-    const sub = this.queueEvents.changes$.subscribe(() => {
+    if (closed || req.destroyed || res.writableEnded) {
+      cleanup();
+      return;
+    }
+
+    sub = this.queueEvents.changes$.subscribe(() => {
       void sendSnapshot();
     });
 
-    const heartbeat = setInterval(() => {
-      if (!closed && !res.writableEnded) {
+    heartbeat = setInterval(() => {
+      if (!closed && !req.destroyed && !res.writableEnded) {
         res.write(': ping\n\n');
+      } else {
+        cleanup();
       }
     }, 15000);
-
-    req.on('close', () => {
-      closed = true;
-      clearInterval(heartbeat);
-      sub.unsubscribe();
-      if (!res.writableEnded) {
-        res.end();
-      }
-    });
   }
 
   @Public()

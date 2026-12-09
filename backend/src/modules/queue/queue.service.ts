@@ -1,6 +1,7 @@
 import {
   BadGatewayException,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -269,11 +270,25 @@ export class QueueService {
     }
 
     const cleanDeviceKey = input.deviceKey?.trim()?.slice(0, 512) || null;
-    let lastError: unknown;
+    const activeStatuses = [ReceptionTicketStatus.WAITING, ReceptionTicketStatus.CALLING];
 
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
-        const created = await this.prisma.$transaction(async (tx) => {
+        const outcome = await this.prisma.$transaction(async (tx) => {
+          if (cleanDeviceKey) {
+            const activeInTx = await tx.receptionTicket.findFirst({
+              where: {
+                deviceKey: cleanDeviceKey,
+                queueDate,
+                status: { in: activeStatuses },
+              },
+              orderBy: { sequenceNumber: 'desc' },
+            });
+            if (activeInTx) {
+              return { ticket: activeInTx, created: false };
+            }
+          }
+
           const agg = await tx.receptionTicket.aggregate({
             where: { queueDate },
             _max: { sequenceNumber: true },
@@ -281,7 +296,7 @@ export class QueueService {
           const nextSeq = (agg._max.sequenceNumber ?? 0) + 1;
           const ticketNumber = String(nextSeq).padStart(3, '0');
 
-          return tx.receptionTicket.create({
+          const created = await tx.receptionTicket.create({
             data: {
               queueDate,
               sequenceNumber: nextSeq,
@@ -290,21 +305,23 @@ export class QueueService {
               deviceKey: cleanDeviceKey,
             },
           });
+          return { ticket: created, created: true };
         });
 
-        this.queueEvents.notifyChange();
-        return this.toPublicReceptionTicket(created);
+        if (outcome.created) {
+          this.queueEvents.notifyChange();
+        }
+        return this.toPublicReceptionTicket(outcome.ticket);
       } catch (err) {
         const code = (err as { code?: string })?.code;
         if (code === 'P2002') {
-          lastError = err;
           continue;
         }
         throw err;
       }
     }
 
-    throw lastError ?? new BadRequestException('Không thể cấp số thứ tự, vui lòng thử lại');
+    throw new ConflictException('Hệ thống đang cấp số đồng thời, vui lòng bấm lại');
   }
 
   async performReceptionAction(
@@ -608,7 +625,20 @@ export class QueueService {
         throw new BadGatewayException(`TTS upstream trả mã lỗi ${response.status}`);
       }
 
+      const contentType = response.headers?.get?.('content-type')?.toLowerCase() ?? '';
+      if (
+        contentType &&
+        !contentType.startsWith('audio/') &&
+        !contentType.startsWith('application/octet-stream')
+      ) {
+        throw new BadGatewayException(`TTS upstream trả định dạng không hợp lệ (${contentType})`);
+      }
+
       const buffer = Buffer.from(await response.arrayBuffer());
+      if (buffer.length === 0) {
+        throw new BadGatewayException('TTS upstream trả dữ liệu âm thanh rỗng');
+      }
+
       if (this.ttsCache.size >= TTS_CACHE_LIMIT) {
         const oldestKey = this.ttsCache.keys().next().value;
         if (oldestKey) this.ttsCache.delete(oldestKey);
