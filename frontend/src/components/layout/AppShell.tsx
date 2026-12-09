@@ -18,6 +18,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Stethoscope,
+  Tv,
   X,
 } from 'lucide-react';
 import { PreferencesControls } from '@/components/ui/PreferencesControls';
@@ -34,6 +35,7 @@ interface NavItem {
   href: string;
   labelKey:
     | 'reception'
+    | 'queueCounter'
     | 'doctor'
     | 'cls'
     | 'cashier'
@@ -53,6 +55,13 @@ const NAV_ITEMS: NavItem[] = [
     group: 'clinical',
     roles: ['RECEPTIONIST', 'ADMIN'],
     icon: ClipboardList,
+  },
+  {
+    href: '/quay',
+    labelKey: 'queueCounter',
+    group: 'clinical',
+    roles: ['RECEPTIONIST', 'ADMIN'],
+    icon: Tv,
   },
   {
     href: '/doctor',

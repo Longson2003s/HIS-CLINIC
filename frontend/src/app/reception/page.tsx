@@ -13,6 +13,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
+import { ReceptionCallerBar } from '@/components/queue/ReceptionCallerBar';
 import {
   ClinicalNotice,
   KbdKey,
@@ -372,6 +373,8 @@ export default function ReceptionPage() {
       </div>
 
       <ClinicalNotice notice={notice} />
+
+      <ReceptionCallerBar />
 
       {/* TOP GRID: Patient Search + Visit Intake */}
       <div className="mb-6 grid gap-5 lg:grid-cols-12">

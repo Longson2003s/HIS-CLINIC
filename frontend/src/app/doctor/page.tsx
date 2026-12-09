@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ChevronsDownUp,
   ChevronsUpDown,
+  ExternalLink,
   Eye,
   FlaskConical,
   Glasses,
@@ -22,6 +23,8 @@ import {
   Search,
   Stethoscope,
   Trash2,
+  Tv,
+  Volume2,
   X,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
@@ -50,12 +53,14 @@ import {
 import { PatientEyeHistoryModal } from '@/components/doctor/PatientEyeHistoryModal';
 import { apiClient } from '@/lib/api';
 import { useT } from '@/lib/i18n';
+import { useAuthStore } from '@/store/auth.store';
 import {
   EyeExamRecord,
   Icd10Entry,
   Icd10Item,
   OpticalPrescriptionItem,
   PatientItem,
+  Room,
   ServiceItem,
   ServiceOrderStatus,
   VisitStatus,
@@ -145,7 +150,11 @@ function defaultEyeExamState(): EyeExamRecord {
 
 export default function DoctorConsultationPage() {
   const { t } = useT();
+  const { user } = useAuthStore();
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [consultationRooms, setConsultationRooms] = useState<Room[]>([]);
+  const [selectedRoomId, setSelectedRoomId] = useState('');
+  const [callingAudio, setCallingAudio] = useState(false);
   const [queue, setQueue] = useState<DoctorQueueRow[]>([]);
   const [visit, setVisit] = useState<VisitDetail | null>(null);
   const [clsCatalog, setClsCatalog] = useState<ServiceItem[]>([]);
@@ -246,12 +255,34 @@ export default function DoctorConsultationPage() {
 
   const loadQueue = useCallback(async () => {
     try {
-      const { data } = await apiClient.get<DoctorQueueRow[]>('/consultation/queue');
+      const { data } = await apiClient.get<DoctorQueueRow[]>('/consultation/queue', {
+        params: selectedRoomId ? { roomId: selectedRoomId } : undefined,
+      });
       setQueue(data);
     } catch (err) {
       notify('err', extractErr(err));
     }
-  }, []);
+  }, [selectedRoomId]);
+
+  useEffect(() => {
+    async function loadRooms() {
+      try {
+        const { data } = await apiClient.get<Room[]>('/catalogs/rooms', {
+          params: { roomType: 'CONSULTATION', isActive: true },
+        });
+        setConsultationRooms(data);
+        setSelectedRoomId((prev) => {
+          if (prev && data.some((r) => r.id === prev)) return prev;
+          const defaultId = user?.doctorProfile?.defaultRoomId;
+          if (defaultId && data.some((r) => r.id === defaultId)) return defaultId;
+          return data[0]?.id || '';
+        });
+      } catch {
+        // ignore room list error; queue still loads with backend default
+      }
+    }
+    void loadRooms();
+  }, [user?.doctorProfile?.defaultRoomId]);
 
   useEffect(() => {
     void loadQueue();
@@ -364,6 +395,61 @@ export default function DoctorConsultationPage() {
     eyeExam,
   ]);
 
+  const handleCallVisitAudio = useCallback(
+    async (visitId: string, patientName?: string) => {
+      setCallingAudio(true);
+      try {
+        const { data } = await apiClient.post<{
+          visit: { id: string; stt: string; patientName: string };
+          room: { name: string };
+        }>(`/queue/rooms/visits/${visitId}/call`);
+        notify(
+          'ok',
+          `Đã phát loa gọi #${data.visit.stt} ${patientName || data.visit.patientName} vào ${data.room.name}`,
+        );
+        void loadQueue();
+      } catch (err) {
+        notify('err', extractErr(err));
+      } finally {
+        setCallingAudio(false);
+      }
+    },
+    [loadQueue],
+  );
+
+  const handleCallNextInRoom = useCallback(async () => {
+    if (!selectedRoomId) {
+      const nextWaiting = queue.find((q) => q.status === 'WAITING_FOR_DOCTOR');
+      if (nextWaiting) {
+        await handleOpenVisit(nextWaiting.id, true);
+      } else {
+        notify('err', 'Không còn bệnh nhân chờ khám trong danh sách');
+      }
+      return;
+    }
+
+    setCallingAudio(true);
+    try {
+      const { data } = await apiClient.post<{
+        visit: { id: string; stt: string; patientName: string };
+        room: { name: string };
+      } | null>(`/queue/rooms/${selectedRoomId}/call-next`);
+      if (!data?.visit?.id) {
+        notify('err', 'Không còn bệnh nhân đang chờ khám ở phòng này');
+        return;
+      }
+      notify(
+        'ok',
+        `Đã gọi số #${data.visit.stt} — ${data.visit.patientName} vào ${data.room.name}`,
+      );
+      await handleOpenVisit(data.visit.id, false);
+    } catch (err) {
+      notify('err', extractErr(err));
+    } finally {
+      setCallingAudio(false);
+    }
+  }, [handleOpenVisit, queue, selectedRoomId]);
+
   // Keyboard shortcuts: Ctrl+S save, F2 call next waiting patient, F4 open & focus prescription search
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -372,8 +458,7 @@ export default function DoctorConsultationPage() {
         void handleSaveClinical();
       } else if (e.key === 'F2') {
         e.preventDefault();
-        const nextWaiting = queue.find((q) => q.status === 'WAITING_FOR_DOCTOR');
-        if (nextWaiting) void handleOpenVisit(nextWaiting.id, true);
+        void handleCallNextInRoom();
       } else if (e.key === 'F4' && visit) {
         e.preventDefault();
         setOpenSections((prev) => ({ ...prev, prescriptions: true }));
@@ -382,7 +467,7 @@ export default function DoctorConsultationPage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleSaveClinical, handleOpenVisit, queue, visit]);
+  }, [handleCallNextInRoom, handleSaveClinical, visit]);
 
   function addIcd10(item: Icd10Item) {
     if (icd10Selected.some((x) => x.code === item.code)) return;
@@ -544,6 +629,54 @@ export default function DoctorConsultationPage() {
             </span>
           </h2>
 
+          {/* Room Selector + Call Next + TV Link */}
+          <div className="mb-3 space-y-2 rounded-xl border border-[#DCEBF0] bg-[#F8FCFD] p-2.5">
+            {consultationRooms.length > 0 && (
+              <select
+                aria-label="Chọn phòng khám"
+                value={selectedRoomId}
+                onChange={(e) => setSelectedRoomId(e.target.value)}
+                className="w-full rounded-lg border border-[#CBE4EC] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#164E63]"
+              >
+                {consultationRooms.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.code} — {r.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={callingAudio}
+                onClick={() => void handleCallNextInRoom()}
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#0E7490] px-2.5 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#155E75] disabled:opacity-60"
+              >
+                <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Gọi số tiếp
+              </button>
+              {(() => {
+                const activeRoom = consultationRooms.find((r) => r.id === selectedRoomId);
+                const tvHref = activeRoom
+                  ? `/tv?room=${encodeURIComponent(activeRoom.code)}`
+                  : '/tv?mode=rooms';
+                return (
+                  <a
+                    href={tvHref}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Mở màn hình TV của phòng khám này"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#CBE4EC] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#164E63] transition hover:bg-[#ECFEFF]"
+                  >
+                    <Tv className="h-3.5 w-3.5 text-[#0891B2]" aria-hidden="true" />
+                    TV
+                    <ExternalLink className="h-3 w-3 text-slate-400" aria-hidden="true" />
+                  </a>
+                );
+              })()}
+            </div>
+          </div>
+
           <div className="max-h-[75vh] space-y-2 overflow-y-auto pr-1">
             {queue.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[#CBE4EC] bg-[#F7FBFD] px-4 py-8 text-center text-xs text-slate-500">
@@ -552,56 +685,75 @@ export default function DoctorConsultationPage() {
             ) : (
               queue.map((item) => {
                 const active = visit?.id === item.id;
+                const canCallAudio =
+                  item.status !== 'COMPLETED' && item.status !== 'CANCELLED';
                 return (
-                  <button
+                  <div
                     key={item.id}
-                    type="button"
-                    onClick={() =>
-                      void handleOpenVisit(
-                        item.id,
-                        item.status === 'WAITING_FOR_DOCTOR' || item.status === 'WAITING_FOR_CLS',
-                      )
-                    }
-                    className={`w-full rounded-xl border p-3 text-left transition-all ${
+                    className={`rounded-xl border p-3 transition-all ${
                       active
                         ? 'border-[#0891B2] bg-[#ECFEFF]/85 shadow-xs ring-1 ring-[#0891B2]/20'
                         : 'border-[#DCEBF0] bg-white hover:border-[#0891B2]/60 hover:bg-[#F7FBFD]'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="rounded-md bg-[#0E7490] px-1.5 py-0.5 font-mono text-[11px] font-bold text-white tabular-nums">
-                        #{String(item.queueNumber).padStart(2, '0')}
-                      </span>
-                      <VisitStatusBadge status={item.status} />
-                    </div>
-                    <div className="mt-2 text-sm font-bold text-[#0F172A]">
-                      {item.patient.fullName}
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
-                      {item.patient.ageYears} tuổi •{' '}
-                      <span className="font-mono">{item.visitCode}</span>
-                    </div>
-                    {item.clsStats.total > 0 && (
-                      <div className="mt-2 flex items-center gap-1.5 rounded-lg border border-[#DCEBF0] bg-[#F8FCFD] px-2 py-1 text-[11px] font-semibold">
-                        <FlaskConical
-                          className={`h-3 w-3 shrink-0 ${
-                            item.clsStats.allCompleted ? 'text-emerald-600' : 'text-[#0E7490]'
-                          }`}
-                          aria-hidden="true"
-                        />
-                        {item.clsStats.allCompleted ? (
-                          <span className="text-emerald-700">
-                            Đủ KQ CLS ({item.clsStats.completed}/{item.clsStats.total})
-                          </span>
-                        ) : (
-                          <span className="text-[#164E63] tabular-nums">
-                            CLS: {item.clsStats.completed}/{item.clsStats.total} xong (Thu:{' '}
-                            {item.clsStats.paid})
-                          </span>
-                        )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleOpenVisit(
+                          item.id,
+                          item.status === 'WAITING_FOR_DOCTOR' || item.status === 'WAITING_FOR_CLS',
+                        )
+                      }
+                      className="w-full text-left"
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="rounded-md bg-[#0E7490] px-1.5 py-0.5 font-mono text-[11px] font-bold text-white tabular-nums">
+                          #{String(item.queueNumber).padStart(2, '0')}
+                        </span>
+                        <VisitStatusBadge status={item.status} />
+                      </div>
+                      <div className="mt-2 text-sm font-bold text-[#0F172A]">
+                        {item.patient.fullName}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+                        {item.patient.ageYears} tuổi •{' '}
+                        <span className="font-mono">{item.visitCode}</span>
+                      </div>
+                      {item.clsStats.total > 0 && (
+                        <div className="mt-2 flex items-center gap-1.5 rounded-lg border border-[#DCEBF0] bg-[#F8FCFD] px-2 py-1 text-[11px] font-semibold">
+                          <FlaskConical
+                            className={`h-3 w-3 shrink-0 ${
+                              item.clsStats.allCompleted ? 'text-emerald-600' : 'text-[#0E7490]'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          {item.clsStats.allCompleted ? (
+                            <span className="text-emerald-700">
+                              Đủ KQ CLS ({item.clsStats.completed}/{item.clsStats.total})
+                            </span>
+                          ) : (
+                            <span className="text-[#164E63] tabular-nums">
+                              CLS: {item.clsStats.completed}/{item.clsStats.total} xong (Thu:{' '}
+                              {item.clsStats.paid})
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </button>
+                    {canCallAudio && (
+                      <div className="mt-2 flex justify-end border-t border-[#E2EEF2] pt-2">
+                        <button
+                          type="button"
+                          disabled={callingAudio}
+                          onClick={() => void handleCallVisitAudio(item.id, item.patient.fullName)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#CBE4EC] bg-[#ECFEFF] px-2.5 py-1 text-[11px] font-bold text-[#0E7490] transition hover:bg-[#CFFAFE] disabled:opacity-50"
+                        >
+                          <Volume2 className="h-3 w-3" aria-hidden="true" />
+                          {item.status === 'IN_CONSULTATION' ? 'Gọi lại loa' : 'Gọi loa'}
+                        </button>
                       </div>
                     )}
-                  </button>
+                  </div>
                 );
               })
             )}
@@ -684,6 +836,19 @@ export default function DoctorConsultationPage() {
                     </div>
 
                     <div className="flex flex-wrap gap-2">
+                      {visit.status !== 'COMPLETED' && visit.status !== 'CANCELLED' && (
+                        <button
+                          type="button"
+                          disabled={callingAudio}
+                          onClick={() =>
+                            void handleCallVisitAudio(visit.id, visit.patient.fullName)
+                          }
+                          className="flex items-center gap-1.5 rounded-xl border border-[#CBE4EC] bg-[#ECFEFF] px-3.5 py-2 text-xs font-bold text-[#0E7490] transition hover:bg-[#CFFAFE] disabled:opacity-50"
+                        >
+                          <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Gọi lại loa
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => void handleSaveClinical()}
