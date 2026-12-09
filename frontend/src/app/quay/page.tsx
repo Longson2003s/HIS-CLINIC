@@ -17,7 +17,7 @@ import { AppShell } from '@/components/layout';
 import { ClinicalNotice } from '@/components/ui';
 import { apiClient } from '@/lib/api';
 import { usePublicQueue } from '@/lib/use-public-queue';
-import type { ReceptionQueueAction } from '@/types/queue.types';
+import type { PublicReceptionTicket, ReceptionQueueAction } from '@/types/queue.types';
 
 export default function QueueCounterPage() {
   const { queue, connected, refresh } = usePublicQueue();
@@ -37,11 +37,33 @@ export default function QueueCounterPage() {
   async function runAction(action: ReceptionQueueAction, id?: string, successText?: string) {
     setBusy(true);
     try {
-      await apiClient.post('/queue/reception/action', {
+      const { data } = await apiClient.post<{
+        ticket?: PublicReceptionTicket | null;
+        ok?: boolean;
+      }>('/queue/reception/action', {
         action,
         ...(id ? { id } : {}),
       });
       await refresh();
+
+      if (action === 'next') {
+        if (data?.ticket) {
+          notify('ok', `Đã gọi số ${data.ticket.stt} lên TV`);
+        } else {
+          notify('err', 'Không còn số đang chờ tại Quầy tiếp nhận');
+        }
+        return;
+      }
+
+      if (action === 'skip') {
+        if (data?.ticket) {
+          notify('ok', `Đã bỏ qua và gọi số tiếp theo ${data.ticket.stt}`);
+        } else {
+          notify('err', 'Đã bỏ qua số hiện tại — không còn số chờ tiếp theo');
+        }
+        return;
+      }
+
       if (successText) notify('ok', successText);
     } catch (err) {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;

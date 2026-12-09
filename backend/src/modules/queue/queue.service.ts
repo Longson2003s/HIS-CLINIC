@@ -591,8 +591,11 @@ export class QueueService {
     return this.callVisit(nextWaiting.id, actorId, doctorId);
   }
 
-  async synthesizeVietnameseTts(rawText: string): Promise<Buffer> {
-    const text = rawText?.trim() ?? '';
+  async synthesizeVietnameseTts(rawText: unknown): Promise<Buffer> {
+    if (typeof rawText !== 'string') {
+      throw new BadRequestException('Tham số text không hợp lệ');
+    }
+    const text = rawText.trim();
     if (!text) {
       throw new BadRequestException('Thiếu nội dung đọc loa');
     }

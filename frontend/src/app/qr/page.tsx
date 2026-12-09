@@ -63,9 +63,16 @@ export default function QueueQrPosterPage() {
             placeholder="https://cliniceyes.trycloudflare.com hoặc http://192.168.1.10:3001"
             className="mt-2 w-full rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] px-3 py-2 text-sm text-[#0F172A]"
           />
-          <p className="mt-1.5 text-[11px] text-slate-500">
-            Khung cấu hình này sẽ tự ẩn khi bấm In poster QR.
-          </p>
+          {baseOrigin.trim() && !normalizedOrigin ? (
+            <p role="alert" className="mt-1.5 text-xs font-semibold text-amber-700">
+              URL không hợp lệ — chỉ chấp nhận địa chỉ bắt đầu bằng http:// hoặc https://. Đang tạm
+              dùng địa chỉ mặc định của máy chủ.
+            </p>
+          ) : (
+            <p className="mt-1.5 text-[11px] text-slate-500">
+              Khung cấu hình này sẽ tự ẩn khi bấm In poster QR.
+            </p>
+          )}
         </div>
 
         <article className="rounded-[2rem] border border-[#CBE4EC] bg-white p-8 shadow-sm print:border-0 print:shadow-none">

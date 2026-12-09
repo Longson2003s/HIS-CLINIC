@@ -1,5 +1,6 @@
 import { EventEmitter } from 'events';
 import 'reflect-metadata';
+import { BadRequestException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { UserRole, VisitStatus } from '@prisma/client';
 import { IS_PUBLIC_KEY, ROLES_KEY } from '../../common/decorators';
@@ -143,6 +144,33 @@ describe('QueueController.streamQueue disconnect cleanup & PrescriptionsService 
 
     expect(subscribeMock).not.toHaveBeenCalled();
     expect(res.write).not.toHaveBeenCalled();
+  });
+
+  it('rejects duplicate/array query params on getMyReceptionTicket with BadRequestException instead of TypeError', async () => {
+    const queueService = {
+      findClientReceptionTicket: jest.fn(),
+    };
+    const controller = new QueueController(queueService as never, {} as never);
+    const req = { headers: {} };
+    const res = { setHeader: jest.fn() };
+
+    await expect(
+      controller.getMyReceptionTicket(
+        ['id-1', 'id-2'] as unknown as string,
+        undefined,
+        req as never,
+        res as never,
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      controller.getMyReceptionTicket(
+        undefined,
+        ['dev-1', 'dev-2'] as unknown as string,
+        req as never,
+        res as never,
+      ),
+    ).rejects.toThrow(BadRequestException);
   });
 
   it('PrescriptionsService accepts QueueEventsService and notifies when visit completes via prescription', async () => {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -150,11 +151,18 @@ export class QueueController {
   @ApiQuery({ name: 'id', required: false })
   @ApiQuery({ name: 'deviceId', required: false })
   async getMyReceptionTicket(
-    @Query('id') queryId: string | undefined,
-    @Query('deviceId') queryDeviceId: string | undefined,
+    @Query('id') queryId: unknown,
+    @Query('deviceId') queryDeviceId: unknown,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    if (queryId !== undefined && typeof queryId !== 'string') {
+      throw new BadRequestException('Tham số id không hợp lệ');
+    }
+    if (queryDeviceId !== undefined && typeof queryDeviceId !== 'string') {
+      throw new BadRequestException('Tham số deviceId không hợp lệ');
+    }
+
     const ticketId = queryId?.trim() || readCookie(req, TICKET_COOKIE_NAME);
     const deviceKey = queryDeviceId?.trim() || readCookie(req, DEVICE_COOKIE_NAME);
 
@@ -219,7 +227,7 @@ export class QueueController {
   @Get('tts')
   @ApiOperation({ summary: '[PUBLIC] Proxy phát âm thanh tiếng Việt TTS cho TV phòng chờ' })
   @ApiQuery({ name: 'text', required: true })
-  async getTtsAudio(@Query('text') text: string, @Res() res: Response) {
+  async getTtsAudio(@Query('text') text: unknown, @Res() res: Response) {
     const audioBuffer = await this.queueService.synthesizeVietnameseTts(text);
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Cache-Control', 'public, max-age=86400');

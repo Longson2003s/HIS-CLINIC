@@ -630,10 +630,6 @@ export class BillingService {
       ipAddress,
     });
 
-    if (updated.visitId) {
-      this.queueEvents?.notifyChange();
-    }
-
     return updated;
   }
 
@@ -1248,10 +1244,6 @@ export class BillingService {
       ipAddress,
     });
 
-    if (isInstantPaid && invoice.visitId) {
-      this.queueEvents?.notifyChange();
-    }
-
     return invoice;
   }
 
@@ -1423,10 +1415,6 @@ export class BillingService {
       },
       ipAddress,
     });
-
-    if (isInstantPaid && invoice.visitId) {
-      this.queueEvents?.notifyChange();
-    }
 
     return invoice;
   }

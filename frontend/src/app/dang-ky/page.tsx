@@ -23,6 +23,7 @@ export default function QueueRegisterPage() {
   const todayLabel = useMemo(
     () =>
       new Intl.DateTimeFormat('vi-VN', {
+        timeZone: 'Asia/Ho_Chi_Minh',
         weekday: 'long',
         day: '2-digit',
         month: '2-digit',

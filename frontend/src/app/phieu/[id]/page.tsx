@@ -29,7 +29,7 @@ export default function QueueTicketPage() {
     let cancelled = false;
     fetch(`/api/v1/queue/reception/ticket/${params.id}`, { cache: 'no-store' })
       .then(async (r) => {
-        if (r.status === 404) {
+        if (r.status === 400 || r.status === 404) {
           if (!cancelled) {
             clearClientTicket();
             router.replace('/dang-ky');
@@ -61,8 +61,38 @@ export default function QueueTicketPage() {
     if (found) {
       setTicket(found);
       saveClientTicket(found);
+      return;
     }
-  }, [queue, params.id]);
+
+    // Ticket disappeared from active & recent slices (e.g. Reset ngày or >8 subsequent completions):
+    // re-verify directly against backend to update status or redirect cleanly.
+    if (ticket && (ticket.status === 'WAITING' || ticket.status === 'CALLING')) {
+      let cancelled = false;
+      fetch(`/api/v1/queue/reception/ticket/${params.id}`, { cache: 'no-store' })
+        .then(async (r) => {
+          if (r.status === 400 || r.status === 404) {
+            if (!cancelled) {
+              clearClientTicket();
+              router.replace('/dang-ky');
+            }
+            return null;
+          }
+          if (!r.ok) return null;
+          return (await r.json()) as PublicReceptionTicket;
+        })
+        .then((fresh) => {
+          if (!cancelled && fresh?.id) {
+            setTicket(fresh);
+            saveClientTicket(fresh);
+          }
+        })
+        .catch(() => undefined);
+
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [queue, params.id, router, ticket]);
 
   const clinicName = queue?.clinic?.name || DEFAULT_CLINIC_NAME;
   const ahead = queue ? queue.reception.waiting.findIndex((t) => t.id === params.id) : -1;

@@ -10,6 +10,7 @@ import {
   playVietnameseAnnouncement,
   type AnnouncementQueueController,
 } from '@/lib/queue-speech';
+import { createTvAnnouncementTracker } from '@/lib/queue-tv-diff';
 import { usePublicQueue } from '@/lib/use-public-queue';
 import type { PublicRoomQueue } from '@/types/queue.types';
 
@@ -29,8 +30,7 @@ function TvDisplayInner() {
   const [clockLabel, setClockLabel] = useState('');
   const [flashKeys, setFlashKeys] = useState<Record<string, boolean>>({});
   const lastAnnouncedTextRef = useRef<string | null>(null);
-  const seededRef = useRef(false);
-  const tokenMapRef = useRef<Map<string, string>>(new Map());
+  const trackerRef = useRef(createTvAnnouncementTracker());
   const audioQueueRef = useRef<AnnouncementQueueController | null>(null);
 
   useEffect(() => {
@@ -79,55 +79,22 @@ function TvDisplayInner() {
       }, 4500);
     };
 
-    const nextKeys = new Map<string, { sig: string; text: string; active: boolean }>();
+    const events = trackerRef.current.process(queue, {
+      showReception,
+      showRooms,
+      roomCode: roomCodeParam,
+    });
 
-    if (showReception && queue.reception.calling) {
-      const c = queue.reception.calling;
-      nextKeys.set('reception', {
-        sig: `${c.id}:${c.announceToken}`,
-        text: buildReceptionAnnouncementText(c.stt),
-        active: true,
-      });
-    } else {
-      nextKeys.set('reception', { sig: '', text: '', active: false });
+    for (const evt of events) {
+      const text =
+        evt.kind === 'reception'
+          ? buildReceptionAnnouncementText(evt.stt)
+          : buildRoomAnnouncementText(evt.stt, evt.patientName, evt.roomName);
+      lastAnnouncedTextRef.current = text;
+      triggerFlash(evt.flashKey);
+      audioQueueRef.current?.enqueue(text);
     }
-
-    if (showRooms) {
-      for (const roomQueue of visibleRooms) {
-        const key = `room:${roomQueue.room.id}`;
-        if (roomQueue.calling && roomQueue.calling.announceToken > 0) {
-          const v = roomQueue.calling;
-          nextKeys.set(key, {
-            sig: `${v.id}:${v.announceToken}`,
-            text: buildRoomAnnouncementText(v.stt, v.patientName, roomQueue.room.name),
-            active: true,
-          });
-        } else {
-          nextKeys.set(key, { sig: '', text: '', active: false });
-        }
-      }
-    }
-
-    if (!seededRef.current) {
-      seededRef.current = true;
-      for (const [k, info] of nextKeys.entries()) {
-        tokenMapRef.current.set(k, info.sig);
-      }
-      return;
-    }
-
-    for (const [k, info] of nextKeys.entries()) {
-      const prevSig = tokenMapRef.current.get(k) ?? '';
-      if (info.sig !== prevSig) {
-        tokenMapRef.current.set(k, info.sig);
-        if (info.active && info.text) {
-          lastAnnouncedTextRef.current = info.text;
-          triggerFlash(k);
-          audioQueueRef.current?.enqueue(info.text);
-        }
-      }
-    }
-  }, [queue, showReception, showRooms, visibleRooms]);
+  }, [queue, showReception, showRooms, roomCodeParam]);
 
   function unlockAudio() {
     if (!audioBlockedRef.current) return;

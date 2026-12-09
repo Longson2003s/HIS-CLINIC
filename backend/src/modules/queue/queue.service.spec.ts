@@ -620,10 +620,16 @@ describe('QueueService', () => {
       expect(yesterdayDate.getTime()).toBeLessThan(todayDate.getTime());
     });
 
-    it('synthesizeVietnameseTts rejects empty text or >250 chars with BadRequestException', async () => {
+    it('synthesizeVietnameseTts rejects empty text, non-string array, or >250 chars with BadRequestException', async () => {
       const { service } = createService();
 
       await expect(service.synthesizeVietnameseTts('   ')).rejects.toThrow(BadRequestException);
+      await expect(
+        service.synthesizeVietnameseTts(['a', 'b'] as unknown as string),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        service.synthesizeVietnameseTts({ x: '1' } as unknown as string),
+      ).rejects.toThrow(BadRequestException);
       await expect(service.synthesizeVietnameseTts('a'.repeat(251))).rejects.toThrow(
         BadRequestException,
       );

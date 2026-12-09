@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -155,6 +155,7 @@ export default function DoctorConsultationPage() {
   const [consultationRooms, setConsultationRooms] = useState<Room[]>([]);
   const [selectedRoomId, setSelectedRoomId] = useState('');
   const [callingAudio, setCallingAudio] = useState(false);
+  const callingAudioRef = useRef(false);
   const [queue, setQueue] = useState<DoctorQueueRow[]>([]);
   const [visit, setVisit] = useState<VisitDetail | null>(null);
   const [clsCatalog, setClsCatalog] = useState<ServiceItem[]>([]);
@@ -286,6 +287,9 @@ export default function DoctorConsultationPage() {
 
   useEffect(() => {
     void loadQueue();
+  }, [loadQueue]);
+
+  useEffect(() => {
     async function loadClsServices() {
       try {
         const { data } = await apiClient.get<ServiceItem[]>('/catalogs/services', {
@@ -299,7 +303,7 @@ export default function DoctorConsultationPage() {
       }
     }
     void loadClsServices();
-  }, [loadQueue]);
+  }, []);
 
   // Debounced ICD-10 autocomplete
   useEffect(() => {
@@ -397,6 +401,8 @@ export default function DoctorConsultationPage() {
 
   const handleCallVisitAudio = useCallback(
     async (visitId: string, patientName?: string) => {
+      if (callingAudioRef.current) return;
+      callingAudioRef.current = true;
       setCallingAudio(true);
       try {
         const { data } = await apiClient.post<{
@@ -408,28 +414,34 @@ export default function DoctorConsultationPage() {
           `Đã phát loa gọi #${data.visit.stt} ${patientName || data.visit.patientName} vào ${data.room.name}`,
         );
         void loadQueue();
+        if (visit?.id === visitId && visit.status !== 'IN_CONSULTATION') {
+          void handleOpenVisit(visitId, false);
+        }
       } catch (err) {
         notify('err', extractErr(err));
       } finally {
+        callingAudioRef.current = false;
         setCallingAudio(false);
       }
     },
-    [loadQueue],
+    [handleOpenVisit, loadQueue, visit?.id, visit?.status],
   );
 
   const handleCallNextInRoom = useCallback(async () => {
-    if (!selectedRoomId) {
-      const nextWaiting = queue.find((q) => q.status === 'WAITING_FOR_DOCTOR');
-      if (nextWaiting) {
-        await handleOpenVisit(nextWaiting.id, true);
-      } else {
-        notify('err', 'Không còn bệnh nhân chờ khám trong danh sách');
-      }
-      return;
-    }
-
+    if (callingAudioRef.current) return;
+    callingAudioRef.current = true;
     setCallingAudio(true);
     try {
+      if (!selectedRoomId) {
+        const nextWaiting = queue.find((q) => q.status === 'WAITING_FOR_DOCTOR');
+        if (nextWaiting) {
+          await handleOpenVisit(nextWaiting.id, true);
+        } else {
+          notify('err', 'Không còn bệnh nhân chờ khám trong danh sách');
+        }
+        return;
+      }
+
       const { data } = await apiClient.post<{
         visit: { id: string; stt: string; patientName: string };
         room: { name: string };
@@ -446,6 +458,7 @@ export default function DoctorConsultationPage() {
     } catch (err) {
       notify('err', extractErr(err));
     } finally {
+      callingAudioRef.current = false;
       setCallingAudio(false);
     }
   }, [handleOpenVisit, queue, selectedRoomId]);
