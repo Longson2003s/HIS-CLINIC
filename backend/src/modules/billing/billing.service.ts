@@ -14,6 +14,7 @@ import {
   PaymentMethod,
   Prisma,
   ServiceCategory,
+  UserRole,
   VisitStatus,
 } from '@prisma/client';
 import * as crypto from 'crypto';
@@ -133,12 +134,39 @@ export class BillingService {
     };
   }
 
+  private isReceptionOnly(actorRoles?: UserRole[]): boolean {
+    return Boolean(
+      actorRoles &&
+        actorRoles.length > 0 &&
+        !actorRoles.includes(UserRole.CASHIER) &&
+        !actorRoles.includes(UserRole.ADMIN),
+    );
+  }
+
   /**
    * Tạo phiếu thu (tách biệt theo đợt Công khám / CLS / Thuốc).
    * - Nếu CASH/CARD/BANK_TRANSFER: thanh toán ngay, cập nhật is_paid = true & chuyển trạng thái lượt khám.
    * - Nếu VIETQR: sinh mã QR + trạng thái PENDING chờ webhook hoặc xác nhận đối soát.
    */
-  async createInvoice(dto: CreateInvoiceDto, cashierId: string, ipAddress?: string) {
+  async createInvoice(
+    dto: CreateInvoiceDto,
+    cashierId: string,
+    ipAddress?: string,
+    actorRoles?: UserRole[],
+  ) {
+    const receptionOnly = this.isReceptionOnly(actorRoles);
+    if (receptionOnly) {
+      if (
+        dto.invoiceType !== InvoiceType.EXAMINATION ||
+        (dto.prescriptionIds && dto.prescriptionIds.length > 0) ||
+        (dto.opticalPrescriptionIds && dto.opticalPrescriptionIds.length > 0)
+      ) {
+        throw new ForbiddenException(
+          'Lễ tân chỉ được phép thu phí Công khám ban đầu (EXAMINATION)',
+        );
+      }
+    }
+
     const visit = await this.prisma.visit.findUnique({
       where: { id: dto.visitId },
       include: { patient: true },
@@ -184,6 +212,15 @@ export class BillingService {
     }
     if (orders.some((o) => o.isPaid || o.status === 'CANCELLED')) {
       throw new BadRequestException('Có dịch vụ đã được thanh toán hoặc đã hủy');
+    }
+    if (
+      receptionOnly &&
+      (orders.length === 0 ||
+        orders.some((o) => o.service.category !== ServiceCategory.EXAMINATION))
+    ) {
+      throw new ForbiddenException(
+        'Lễ tân chỉ được phép thu dịch vụ thuộc nhóm Công khám ban đầu (EXAMINATION)',
+      );
     }
     if (prescriptions.length !== rxIds.length) {
       throw new BadRequestException('Đơn thuốc không tồn tại hoặc không còn hiệu lực');
@@ -526,9 +563,19 @@ export class BillingService {
   /**
    * Thu ngân xác nhận đã nhận tiền VietQR (hoặc mô phỏng webhook trong môi trường thử nghiệm)
    */
-  async confirmVietQrManual(invoiceId: string, actorId: string, ipAddress?: string) {
+  async confirmVietQrManual(
+    invoiceId: string,
+    actorId: string,
+    ipAddress?: string,
+    actorRoles?: UserRole[],
+  ) {
     const invoice = await this.prisma.invoice.findUnique({ where: { id: invoiceId } });
     if (!invoice) throw new NotFoundException('Không tìm thấy phiếu thu');
+    if (this.isReceptionOnly(actorRoles) && invoice.invoiceType !== InvoiceType.EXAMINATION) {
+      throw new ForbiddenException(
+        'Lễ tân chỉ được phép xác nhận VietQR cho phiếu thu Công khám ban đầu',
+      );
+    }
     if (invoice.status !== InvoiceStatus.PENDING) {
       throw new BadRequestException('Phiếu thu không ở trạng thái chờ thanh toán VietQR');
     }

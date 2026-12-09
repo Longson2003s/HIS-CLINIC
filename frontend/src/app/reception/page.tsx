@@ -6,10 +6,13 @@ import {
   AlertTriangle,
   ArrowRightLeft,
   Baby,
+  Banknote,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
+  Printer,
+  QrCode,
   RefreshCw,
   Search,
   UserPlus,
@@ -17,6 +20,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
+import {
+  ExamFeeCollectModal,
+  type ExamFeeCollectTarget,
+} from '@/components/billing/ExamFeeCollectModal';
+import { InvoicePrintModal } from '@/components/billing/InvoicePrintModal';
 import { ReceptionQueueDesk } from '@/components/queue/ReceptionQueueDesk';
 import {
   ClinicalNotice,
@@ -109,6 +117,10 @@ export default function ReceptionPage() {
   const callerBusyRef = useRef(false);
   const [autoCompleteTicket, setAutoCompleteTicket] = useState(true);
   const [showVitals, setShowVitals] = useState(false);
+
+  // Inline Exam Fee Collection & Receipt Print Modals
+  const [collectTarget, setCollectTarget] = useState<ExamFeeCollectTarget | null>(null);
+  const [printInvoiceId, setPrintInvoiceId] = useState<string | null>(null);
 
   const callingTicket = publicQueue?.reception.calling ?? null;
 
@@ -334,8 +346,7 @@ export default function ReceptionPage() {
     }
   }
 
-  async function handleCreateVisit(e: FormEvent) {
-    e.preventDefault();
+  async function submitCreateVisit(openCollectAfter: boolean) {
     if (!selectedPatient) {
       notify('err', 'Vui lòng chọn hoặc tạo hồ sơ bệnh nhân trước khi tiếp nhận');
       return;
@@ -386,9 +397,41 @@ export default function ReceptionPage() {
         weight: '',
       }));
       void loadQueue();
+
+      if (openCollectAfter) {
+        const examOrder = (
+          data.serviceOrders as
+            | Array<{
+                id: string;
+                totalPrice: number | string;
+                isPaid: boolean;
+                service: { name: string; category: string };
+              }>
+            | undefined
+        )?.find((o) => o.service.category === 'EXAMINATION' && !o.isPaid);
+
+        if (examOrder) {
+          setCollectTarget({
+            visitId: data.id,
+            visitCode: data.visitCode,
+            queueNumber: data.queueNumber,
+            patientName: data.patient?.fullName || selectedPatient.fullName,
+            patientCode: data.patient?.patientCode || selectedPatient.patientCode,
+            roomName: data.room?.name || '',
+            serviceOrderId: examOrder.id,
+            serviceName: examOrder.service.name,
+            subtotal: Number(examOrder.totalPrice),
+          });
+        }
+      }
     } catch (err) {
       notify('err', extractErr(err));
     }
+  }
+
+  async function handleCreateVisit(e: FormEvent) {
+    e.preventDefault();
+    await submitCreateVisit(false);
   }
 
   async function handleReassign(visitId: string, currentRoomId: string) {
@@ -864,13 +907,24 @@ export default function ReceptionPage() {
                 </label>
               )}
 
-              <button
-                type="submit"
-                disabled={!selectedPatient}
-                className="w-full rounded-xl bg-[#0E7490] py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#155E75] disabled:opacity-50"
-              >
-                {t.reception.createVisitBtn}
-              </button>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  disabled={!selectedPatient || !visitForm.examServiceId}
+                  onClick={() => void submitCreateVisit(true)}
+                  className="flex items-center justify-center gap-1.5 rounded-xl bg-[#0E7490] px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-[#155E75] disabled:opacity-50"
+                >
+                  <Banknote className="h-4 w-4" aria-hidden="true" />
+                  Tạo &amp; Thu phí khám ngay
+                </button>
+                <button
+                  type="submit"
+                  disabled={!selectedPatient}
+                  className="rounded-xl border border-[#CBE4EC] bg-[#ECFEFF] px-4 py-2.5 text-sm font-semibold text-[#164E63] transition hover:bg-[#CFFAFE] disabled:opacity-50"
+                >
+                  {t.reception.createVisitBtn}
+                </button>
+              </div>
             </form>
           )}
         </div>
@@ -984,6 +1038,17 @@ export default function ReceptionPage() {
                 queueData.items.map((v) => {
                   const canModify =
                     v.status === 'WAITING_PAYMENT_EXAM' || v.status === 'WAITING_FOR_DOCTOR';
+                  const unpaidExamOrder = (v.serviceOrders || []).find(
+                    (o) =>
+                      o.service.category === 'EXAMINATION' &&
+                      !o.isPaid &&
+                      o.status !== 'CANCELLED',
+                  );
+                  const pendingVietQrExam = (v.invoices || []).find(
+                    (inv) => inv.status === 'PENDING' && inv.paymentMethod === 'VIETQR',
+                  );
+                  const paidExamInvoice = (v.invoices || []).find((inv) => inv.status === 'PAID');
+
                   return (
                     <tr key={v.id} className="transition-colors hover:bg-[#F7FBFD]">
                       <td className="px-3 py-3">
@@ -1006,9 +1071,64 @@ export default function ReceptionPage() {
                       </td>
                       <td className="px-3 py-3 text-xs">
                         {v.isExamPaid ? (
-                          <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> Đã thu phí
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> Đã thu phí
+                            </span>
+                            {paidExamInvoice && (
+                              <button
+                                type="button"
+                                onClick={() => setPrintInvoiceId(paidExamInvoice.id)}
+                                className="inline-flex items-center gap-1 rounded-md border border-[#CBE4EC] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#0E7490] transition hover:bg-[#ECFEFF]"
+                              >
+                                <Printer className="h-3 w-3" aria-hidden="true" />
+                                In phiếu
+                              </button>
+                            )}
+                          </div>
+                        ) : pendingVietQrExam ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCollectTarget({
+                                visitId: v.id,
+                                visitCode: v.visitCode,
+                                queueNumber: v.queueNumber,
+                                patientName: v.patient.fullName,
+                                patientCode: v.patient.patientCode,
+                                roomName: v.room.name,
+                                serviceOrderId: unpaidExamOrder?.id,
+                                serviceName: unpaidExamOrder?.service.name || 'Công khám bệnh',
+                                subtotal: Number(pendingVietQrExam.totalAmount),
+                                pendingVietQrInvoice: pendingVietQrExam,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-900 transition hover:bg-amber-100"
+                          >
+                            <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+                            Xác nhận VietQR
+                          </button>
+                        ) : unpaidExamOrder && v.status !== 'CANCELLED' ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCollectTarget({
+                                visitId: v.id,
+                                visitCode: v.visitCode,
+                                queueNumber: v.queueNumber,
+                                patientName: v.patient.fullName,
+                                patientCode: v.patient.patientCode,
+                                roomName: v.room.name,
+                                serviceOrderId: unpaidExamOrder.id,
+                                serviceName: unpaidExamOrder.service.name,
+                                subtotal: Number(unpaidExamOrder.totalPrice),
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#059669] px-2.5 py-1 text-[11px] font-bold text-white shadow-xs transition hover:bg-[#047857] tabular-nums"
+                          >
+                            <Banknote className="h-3.5 w-3.5" aria-hidden="true" />
+                            Thu phí ({Number(unpaidExamOrder.totalPrice).toLocaleString('vi-VN')}đ)
+                          </button>
                         ) : (
                           <span className="font-semibold text-amber-700">Chưa thu</span>
                         )}
@@ -1045,6 +1165,27 @@ export default function ReceptionPage() {
           </table>
         </div>
       </div>
+
+      <ExamFeeCollectModal
+        target={collectTarget}
+        onClose={() => setCollectTarget(null)}
+        onPaid={({ invoiceCode, totalAmount }) => {
+          notify(
+            'ok',
+            `Đã thu công khám (${invoiceCode} • ${totalAmount.toLocaleString('vi-VN')}đ) — Bệnh nhân đã vào hàng đợi Bác sĩ`,
+          );
+          void loadQueue();
+          void refreshPublicQueue();
+        }}
+        onPrintInvoice={(id) => setPrintInvoiceId(id)}
+      />
+
+      {printInvoiceId && (
+        <InvoicePrintModal
+          invoiceId={printInvoiceId}
+          onClose={() => setPrintInvoiceId(null)}
+        />
+      )}
     </AppShell>
   );
 }

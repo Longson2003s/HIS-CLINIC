@@ -5,7 +5,14 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { Prisma, RoomType, ServiceCategory, VisitStatus } from '@prisma/client';
+import {
+  InvoiceStatus,
+  InvoiceType,
+  Prisma,
+  RoomType,
+  ServiceCategory,
+  VisitStatus,
+} from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogService } from '../../common/services/audit-log.service';
 import { QueueEventsService } from '../queue/queue-events.service';
@@ -329,10 +336,18 @@ export class ReceptionService {
         },
       });
 
-      // Automatically generate EXAMINATION ServiceOrder so Cashier can collect exam fee
+      // Automatically generate EXAMINATION ServiceOrder so Cashier or Reception can collect exam fee
+      let examOrder: {
+        id: string;
+        orderCode: string;
+        isPaid: boolean;
+        status: string;
+        totalPrice: Prisma.Decimal;
+        service: { name: string; category: ServiceCategory };
+      } | null = null;
       if (examService) {
         const orderCode = `CD${compactDate}-${String(todayVisitsCount + 1).padStart(4, '0')}-K`;
-        await tx.serviceOrder.create({
+        examOrder = await tx.serviceOrder.create({
           data: {
             orderCode,
             visitId: visit.id,
@@ -346,10 +361,21 @@ export class ReceptionService {
             isPaid: false,
             status: 'ORDERED',
           },
+          select: {
+            id: true,
+            orderCode: true,
+            isPaid: true,
+            status: true,
+            totalPrice: true,
+            service: { select: { name: true, category: true } },
+          },
         });
       }
 
-      return visit;
+      return {
+        ...visit,
+        serviceOrders: examOrder ? [examOrder] : [],
+      };
     });
 
     await this.auditLog.record({
@@ -414,6 +440,24 @@ export class ReceptionService {
             totalPrice: true,
             service: { select: { name: true, category: true } },
           },
+        },
+        invoices: {
+          where: {
+            invoiceType: InvoiceType.EXAMINATION,
+            status: { in: [InvoiceStatus.PENDING, InvoiceStatus.PAID] },
+          },
+          select: {
+            id: true,
+            invoiceCode: true,
+            status: true,
+            paymentMethod: true,
+            totalAmount: true,
+            vietqrTransactionRef: true,
+            vietqrPayload: true,
+            paidAt: true,
+            createdAt: true,
+          },
+          orderBy: { createdAt: 'desc' },
         },
       },
       orderBy: [{ roomId: 'asc' }, { queueNumber: 'asc' }],

@@ -131,7 +131,7 @@ export class BillingController {
   }
 
   @ApiBearerAuth()
-  @Roles(UserRole.CASHIER, UserRole.DOCTOR, UserRole.ADMIN)
+  @Roles(UserRole.CASHIER, UserRole.RECEPTIONIST, UserRole.DOCTOR, UserRole.ADMIN)
   @Get('invoices/:id')
   @ApiOperation({ summary: 'Chi tiết phiếu thu / hóa đơn bán lẻ để in phiếu' })
   getInvoiceDetail(@Param('id', ParseUUIDPipe) id: string) {
@@ -139,17 +139,19 @@ export class BillingController {
   }
 
   @ApiBearerAuth()
-  @Roles(UserRole.CASHIER, UserRole.ADMIN)
+  @Roles(UserRole.CASHIER, UserRole.RECEPTIONIST, UserRole.ADMIN)
   @Post('invoices')
   @ApiOperation({
-    summary: '[CASHIER/ADMIN] Lập phiếu thu tách đợt (Công khám / CLS / Thuốc) — Tiền mặt hoặc VietQR',
+    summary:
+      '[CASHIER/RECEPTIONIST(EXAM)/ADMIN] Lập phiếu thu tách đợt (Lễ tân chỉ được thu Công khám ban đầu)',
   })
   createInvoice(
     @Body() dto: CreateInvoiceDto,
     @CurrentUser() actor: AuthenticatedUser,
     @Ip() ip: string,
   ) {
-    return this.billingService.createInvoice(dto, actor.id, ip);
+    const actorRoles = actor.roles?.length ? actor.roles : [actor.role];
+    return this.billingService.createInvoice(dto, actor.id, ip, actorRoles);
   }
 
   @Public()
@@ -164,15 +166,19 @@ export class BillingController {
   }
 
   @ApiBearerAuth()
-  @Roles(UserRole.CASHIER, UserRole.ADMIN)
+  @Roles(UserRole.CASHIER, UserRole.RECEPTIONIST, UserRole.ADMIN)
   @Post('invoices/:id/confirm-vietqr')
-  @ApiOperation({ summary: '[CASHIER/ADMIN] Xác nhận đối soát giao dịch VietQR thủ công' })
+  @ApiOperation({
+    summary:
+      '[CASHIER/RECEPTIONIST(EXAM)/ADMIN] Xác nhận đối soát giao dịch VietQR thủ công',
+  })
   confirmVietQr(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: AuthenticatedUser,
     @Ip() ip: string,
   ) {
-    return this.billingService.confirmVietQrManual(id, actor.id, ip);
+    const actorRoles = actor.roles?.length ? actor.roles : [actor.role];
+    return this.billingService.confirmVietQrManual(id, actor.id, ip, actorRoles);
   }
 
   @ApiBearerAuth()

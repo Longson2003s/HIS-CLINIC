@@ -346,6 +346,24 @@ export interface VisitQueueItem {
     totalPrice: number | string;
     service: { name: string; category: ServiceCategory };
   }[];
+  invoices?: {
+    id: string;
+    invoiceCode: string;
+    status: InvoiceStatus;
+    paymentMethod: PaymentMethod;
+    totalAmount: number | string;
+    vietqrTransactionRef?: string | null;
+    vietqrPayload?: {
+      bankBin?: string;
+      accountNo?: string;
+      accountName?: string;
+      transactionRef?: string;
+      amount?: number;
+      qrImageUrl?: string;
+    } | null;
+    paidAt?: string | null;
+    createdAt: string;
+  }[];
   createdAt: string;
 }
 
