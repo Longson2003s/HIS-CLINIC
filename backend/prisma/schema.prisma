@@ -50,6 +50,14 @@ enum VisitStatus {
   CANCELLED            // Hủy lượt khám
 }
 
+/// Trạng thái phiếu lấy số thứ tự tại Quầy tiếp nhận (QR / Kiosk)
+enum ReceptionTicketStatus {
+  WAITING // Đang chờ gọi vào quầy tiếp nhận
+  CALLING // Đang được gọi lên màn hình TV & loa
+  DONE    // Đã tiếp nhận xong
+  SKIPPED // Đã bỏ qua (có thể gọi lại để phục hồi lượt)
+}
+
 enum ServiceCategory {
   EXAMINATION // Công khám bệnh
   LAB         // Xét nghiệm
@@ -153,8 +161,9 @@ model User {
   performedResults    ServiceResult[] @relation("ServiceResultPerformer")
   cashierInvoices     Invoice[]       @relation("InvoiceCashier")
   voidRequestedInv    Invoice[]       @relation("InvoiceVoidRequester")
-  voidApprovedInv     Invoice[]       @relation("InvoiceVoidApprover")
+  voidApprovedInv     Invoice[]           @relation("InvoiceVoidApprover")
   appliedPriceBatches OpticalPriceBatch[] @relation("OpticalPriceBatchApplier")
+  calledTickets       ReceptionTicket[]   @relation("ReceptionTicketCaller")
   auditLogs           AuditLog[]
 
   @@index([role, isActive])
@@ -353,6 +362,8 @@ model Visit {
   followUpDate         DateTime?   @map("follow_up_date") @db.Date
   startedAt            DateTime?   @map("started_at") @db.Timestamptz(6)
   completedAt          DateTime?   @map("completed_at") @db.Timestamptz(6)
+  calledAt             DateTime?   @map("called_at") @db.Timestamptz(6)
+  announceToken        Int         @default(0) @map("announce_token")
   createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -373,6 +384,28 @@ model Visit {
   @@index([doctorId, status])
   @@index([status, queueDate])
   @@map("visits")
+}
+
+/// Phiếu cấp số thứ tự tự động tại Quầy tiếp nhận (bệnh nhân quét QR lấy số)
+model ReceptionTicket {
+  id             String                @id @default(uuid()) @db.Uuid
+  queueDate      DateTime              @map("queue_date") @db.Date
+  sequenceNumber Int                   @map("sequence_number")
+  ticketNumber   String                @map("ticket_number") @db.VarChar(16)
+  status         ReceptionTicketStatus @default(WAITING)
+  deviceKey      String?               @map("device_key") @db.VarChar(512)
+  calledAt       DateTime?             @map("called_at") @db.Timestamptz(6)
+  announceToken  Int                   @default(0) @map("announce_token")
+  calledById     String?               @map("called_by_id") @db.Uuid
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  calledBy User? @relation("ReceptionTicketCaller", fields: [calledById], references: [id], onDelete: SetNull)
+
+  @@unique([queueDate, sequenceNumber])
+  @@index([queueDate, status, sequenceNumber])
+  @@index([queueDate, deviceKey])
+  @@map("reception_tickets")
 }
 
 // =============================================================================
