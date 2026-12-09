@@ -2,18 +2,22 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   ArrowRightLeft,
   Baby,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   RefreshCw,
   Search,
   UserPlus,
+  X,
   XCircle,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
-import { ReceptionCallerBar } from '@/components/queue/ReceptionCallerBar';
+import { ReceptionQueueDesk } from '@/components/queue/ReceptionQueueDesk';
 import {
   ClinicalNotice,
   KbdKey,
@@ -22,6 +26,7 @@ import {
 } from '@/components/ui';
 import { apiClient } from '@/lib/api';
 import { useT } from '@/lib/i18n';
+import { usePublicQueue } from '@/lib/use-public-queue';
 import {
   ClinicConfig,
   Doctor,
@@ -32,6 +37,7 @@ import {
   ServiceItem,
   VisitStatus,
 } from '@/types/his.types';
+import type { PublicReceptionTicket, ReceptionQueueAction } from '@/types/queue.types';
 
 const VISIT_STATUS_META = VISIT_STATUS_UI;
 
@@ -91,11 +97,20 @@ export default function ReceptionPage() {
     weight: '',
   });
 
-  // Queue state
+  // Queue state (HIS Visits)
   const [queueData, setQueueData] = useState<QueueResponse | null>(null);
   const [filterRoomId, setFilterRoomId] = useState('');
   const [filterStatus, setFilterStatus] = useState<VisitStatus | ''>('');
   const [loadingQueue, setLoadingQueue] = useState(false);
+
+  // Unified Reception Counter Queue & TV state
+  const { queue: publicQueue, connected: tvConnected, refresh: refreshPublicQueue } = usePublicQueue();
+  const [callerBusy, setCallerBusy] = useState(false);
+  const callerBusyRef = useRef(false);
+  const [autoCompleteTicket, setAutoCompleteTicket] = useState(true);
+  const [showVitals, setShowVitals] = useState(false);
+
+  const callingTicket = publicQueue?.reception.calling ?? null;
 
   const isNewPatientChild = useMemo(
     () => calcAgeMonthsClient(patientForm.dob) < 72,
@@ -190,7 +205,53 @@ export default function ReceptionPage() {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // Keyboard shortcuts: F2 search, F4 new patient, F8 refresh queue
+  const handleReceptionQueueAction = useCallback(
+    async (action: ReceptionQueueAction, id?: string) => {
+      if (callerBusyRef.current) return;
+      callerBusyRef.current = true;
+      setCallerBusy(true);
+      try {
+        const { data } = await apiClient.post<{
+          ticket?: PublicReceptionTicket | null;
+          ok?: boolean;
+        }>('/queue/reception/action', {
+          action,
+          ...(id ? { id } : {}),
+        });
+        await refreshPublicQueue();
+
+        if (action === 'next') {
+          if (data?.ticket) {
+            notify('ok', `Đã gọi số ${data.ticket.stt} vào Quầy tiếp nhận & phát loa TV`);
+          } else {
+            notify('err', 'Không còn số đang chờ tại Quầy tiếp nhận');
+          }
+        } else if (action === 'skip') {
+          if (data?.ticket) {
+            notify('ok', `Đã bỏ qua và gọi số tiếp theo ${data.ticket.stt}`);
+          } else {
+            notify('err', 'Đã bỏ qua số hiện tại — không còn số chờ tiếp theo');
+          }
+        } else if (action === 'recall' && data?.ticket) {
+          notify('ok', `Đã phát loa gọi lại số ${data.ticket.stt}`);
+        } else if (action === 'call' && data?.ticket) {
+          notify('ok', `Đã gọi số ${data.ticket.stt} lên TV`);
+        } else if (action === 'complete' && data?.ticket) {
+          notify('ok', `Đã hoàn tất số ${data.ticket.stt}`);
+        } else if (action === 'reset') {
+          notify('ok', 'Đã reset danh sách số Quầy tiếp nhận hôm nay');
+        }
+      } catch (err) {
+        notify('err', extractErr(err));
+      } finally {
+        callerBusyRef.current = false;
+        setCallerBusy(false);
+      }
+    },
+    [refreshPublicQueue],
+  );
+
+  // Keyboard shortcuts: F2 search, F4 new patient, F8 refresh queue, F9 call next reception ticket
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'F2') {
@@ -202,11 +263,15 @@ export default function ReceptionPage() {
       } else if (e.key === 'F8') {
         e.preventDefault();
         void loadQueue();
+        void refreshPublicQueue();
+      } else if (e.key === 'F9') {
+        e.preventDefault();
+        void handleReceptionQueueAction('next');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [loadQueue]);
+  }, [handleReceptionQueueAction, loadQueue, refreshPublicQueue]);
 
   function handleRoomChange(roomId: string) {
     const defaultDoc = doctors.find((d) => d.defaultRoomId === roomId);
@@ -293,9 +358,23 @@ export default function ReceptionPage() {
         vitalSigns: Object.keys(vitalSigns).length > 0 ? vitalSigns : undefined,
       });
 
+      let ticketCompletedMsg = '';
+      if (autoCompleteTicket && callingTicket) {
+        try {
+          await apiClient.post('/queue/reception/action', {
+            action: 'complete',
+            id: callingTicket.id,
+          });
+          ticketCompletedMsg = ` • Đã hoàn tất số quầy ${callingTicket.stt}`;
+          void refreshPublicQueue();
+        } catch {
+          // Do not block visit creation success if ticket already completed
+        }
+      }
+
       notify(
         'ok',
-        `Tiếp nhận thành công: ${data.visitCode} • STT #${String(data.queueNumber).padStart(2, '0')} (${VISIT_STATUS_META[data.status as VisitStatus].label})`,
+        `Tiếp nhận thành công: ${data.visitCode} • STT phòng #${String(data.queueNumber).padStart(2, '0')} (${VISIT_STATUS_META[data.status as VisitStatus].label})${ticketCompletedMsg}`,
       );
       setVisitForm((prev) => ({
         ...prev,
@@ -351,6 +430,9 @@ export default function ReceptionPage() {
       {/* Shortcut Bar & Clinic Flow Pill */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#DCEBF0] bg-white px-4 py-2.5 text-xs text-slate-600 shadow-xs">
         <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-[#0E7490]">
+            <KbdKey>F9</KbdKey> Gọi số tiếp
+          </span>
           <span className="inline-flex items-center gap-1.5">
             <KbdKey>F2</KbdKey> {t.reception.shortcutSearch}
           </span>
@@ -374,12 +456,20 @@ export default function ReceptionPage() {
 
       <ClinicalNotice notice={notice} />
 
-      <ReceptionCallerBar />
-
-      {/* TOP GRID: Patient Search + Visit Intake */}
+      {/* UNIFIED 3-COLUMN FRONT-DESK WORKSPACE: Queue Caller + Patient Search + Visit Intake */}
       <div className="mb-6 grid gap-5 lg:grid-cols-12">
-        {/* Left: Fast Patient Search (< 1s) */}
-        <div className="rounded-2xl border border-[#DCEBF0] bg-white p-5 shadow-xs lg:col-span-5">
+        {/* Column 1: Integrated Reception Queue Caller & TV Control */}
+        <div className="lg:col-span-4 xl:col-span-3">
+          <ReceptionQueueDesk
+            queue={publicQueue}
+            connected={tvConnected}
+            busy={callerBusy}
+            onAction={handleReceptionQueueAction}
+          />
+        </div>
+
+        {/* Column 2: Fast Patient Search (< 1s) */}
+        <div className="flex flex-col rounded-2xl border border-[#DCEBF0] bg-white p-5 shadow-xs lg:col-span-8 xl:col-span-4">
           <div className="mb-3 flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-[#164E63]">{t.reception.step1Title}</h2>
             <button
@@ -402,11 +492,21 @@ export default function ReceptionPage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t.reception.searchPlaceholder}
-              className="w-full rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] py-2 pr-3 pl-9 text-sm"
+              className="w-full rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] py-2 pr-8 pl-9 text-sm"
             />
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Xóa từ khóa tìm kiếm"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
           </div>
 
-          <div className="mt-3 max-h-64 divide-y divide-[#E8F1F6] overflow-y-auto rounded-xl border border-[#DCEBF0]">
+          <div className="mt-3 max-h-[24rem] flex-1 divide-y divide-[#E8F1F6] overflow-y-auto rounded-xl border border-[#DCEBF0]">
             {searching ? (
               <div className="p-4 text-center text-xs text-slate-500">{t.reception.searching}</div>
             ) : searchResults.length === 0 ? (
@@ -453,8 +553,8 @@ export default function ReceptionPage() {
           </div>
         </div>
 
-        {/* Right: Create Visit OR New Patient Form */}
-        <div className="rounded-2xl border border-[#DCEBF0] bg-white p-5 shadow-xs lg:col-span-7">
+        {/* Column 3: Create Visit OR New Patient Form */}
+        <div className="rounded-2xl border border-[#DCEBF0] bg-white p-5 shadow-xs lg:col-span-12 xl:col-span-5">
           {showNewPatient ? (
             <form onSubmit={handleCreatePatient} className="space-y-3">
               <h2 className="text-sm font-bold text-slate-900">Đăng ký Hồ sơ Bệnh nhân mới</h2>
@@ -620,8 +720,8 @@ export default function ReceptionPage() {
                 </div>
               )}
 
-              <div className="grid gap-3 md:grid-cols-3">
-                <div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="sm:col-span-2">
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
                     Phòng khám *
                   </label>
@@ -682,50 +782,87 @@ export default function ReceptionPage() {
                 <input
                   value={visitForm.chiefComplaint}
                   onChange={(e) => setVisitForm({ ...visitForm, chiefComplaint: e.target.value })}
-                  placeholder="VD: Sốt nhẹ, ho khan 2 ngày, đau họng..."
+                  placeholder="VD: Mờ mắt nhìn xa, đo khúc xạ, đỏ mắt, tái khám cận thị..."
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
-                <input
-                  type="number"
-                  placeholder="Mạch (l/p)"
-                  value={visitForm.pulse}
-                  onChange={(e) => setVisitForm({ ...visitForm, pulse: e.target.value })}
-                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-                />
-                <input
-                  type="number"
-                  step="0.1"
-                  placeholder="Nhiệt độ (°C)"
-                  value={visitForm.temperature}
-                  onChange={(e) => setVisitForm({ ...visitForm, temperature: e.target.value })}
-                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-                />
-                <input
-                  type="number"
-                  placeholder="HA Tâm thu"
-                  value={visitForm.bpSystolic}
-                  onChange={(e) => setVisitForm({ ...visitForm, bpSystolic: e.target.value })}
-                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-                />
-                <input
-                  type="number"
-                  placeholder="HA Tâm trương"
-                  value={visitForm.bpDiastolic}
-                  onChange={(e) => setVisitForm({ ...visitForm, bpDiastolic: e.target.value })}
-                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-                />
-                <input
-                  type="number"
-                  step="0.1"
-                  placeholder="Cân nặng (kg)"
-                  value={visitForm.weight}
-                  onChange={(e) => setVisitForm({ ...visitForm, weight: e.target.value })}
-                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-                />
+              {/* Collapsible Vitals Section to keep Primary Submit CTA above the fold */}
+              <div className="rounded-xl border border-[#E2EEF2] bg-[#F8FCFD]">
+                <button
+                  type="button"
+                  onClick={() => setShowVitals((v) => !v)}
+                  aria-expanded={showVitals}
+                  className="flex w-full items-center justify-between px-3 py-2 text-xs font-semibold text-[#164E63] transition hover:bg-[#ECFEFF]/60"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Activity className="h-3.5 w-3.5 text-[#0891B2]" aria-hidden="true" />
+                    Chỉ số sinh hiệu ban đầu (tùy chọn)
+                  </span>
+                  {showVitals ? (
+                    <ChevronUp className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                  )}
+                </button>
+                {showVitals && (
+                  <div className="grid grid-cols-2 gap-2 border-t border-[#E2EEF2] p-3 sm:grid-cols-5">
+                    <input
+                      type="number"
+                      placeholder="Mạch (l/p)"
+                      value={visitForm.pulse}
+                      onChange={(e) => setVisitForm({ ...visitForm, pulse: e.target.value })}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                    <input
+                      type="number"
+                      step="0.1"
+                      placeholder="Nhiệt độ (°C)"
+                      value={visitForm.temperature}
+                      onChange={(e) => setVisitForm({ ...visitForm, temperature: e.target.value })}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                    <input
+                      type="number"
+                      placeholder="HA Tâm thu"
+                      value={visitForm.bpSystolic}
+                      onChange={(e) => setVisitForm({ ...visitForm, bpSystolic: e.target.value })}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                    <input
+                      type="number"
+                      placeholder="HA Tâm trương"
+                      value={visitForm.bpDiastolic}
+                      onChange={(e) => setVisitForm({ ...visitForm, bpDiastolic: e.target.value })}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                    <input
+                      type="number"
+                      step="0.1"
+                      placeholder="Cân nặng (kg)"
+                      value={visitForm.weight}
+                      onChange={(e) => setVisitForm({ ...visitForm, weight: e.target.value })}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                )}
               </div>
+
+              {callingTicket && (
+                <label className="flex items-center gap-2 rounded-xl border border-[#CBE4EC] bg-[#ECFEFF]/70 px-3 py-2 text-xs font-medium text-[#164E63]">
+                  <input
+                    type="checkbox"
+                    checked={autoCompleteTicket}
+                    onChange={(e) => setAutoCompleteTicket(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-[#0891B2] accent-[#0E7490]"
+                  />
+                  <span>
+                    Tự động hoàn tất số quầy đang gọi (
+                    <strong className="font-mono text-[#0E7490]">{callingTicket.stt}</strong>) khi
+                    tạo lượt khám
+                  </span>
+                </label>
+              )}
 
               <button
                 type="submit"

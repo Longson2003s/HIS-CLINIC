@@ -66,8 +66,7 @@ Hệ thống tích hợp sẵn quy trình lấy số qua mã QR, phiếu điện
 | `/tv` | Màn hình TV phòng chờ | Hiển thị đồng thời **Quầy tiếp nhận** + **Các phòng khám bác sĩ**, đọc loa tiếng Việt theo hàng đợi FIFO không đè âm (có chuông + `speechSynthesis` dự phòng khi mất mạng TTS). Hỗ trợ lọc nhiều TV: `/tv?mode=reception`, `/tv?mode=rooms`, `/tv?room=PK-MAT-01` |
 
 ### 2. Tích hợp trong HIS nội bộ (yêu cầu đăng nhập & RBAC)
-- **Quầy gọi số chuyên dụng (`/quay`)** *(Vai trò: `RECEPTIONIST`, `ADMIN`)*: Gọi số tiếp, Gọi lại, Bỏ qua, Hoàn tất, Gọi số cụ thể, phục hồi số đã bỏ qua (`SKIPPED`), Reset ngày (có `AuditLog`) và link mở nhanh `/tv`, `/qr`, `/dang-ky`.
-- **Tiếp nhận & Hàng đợi (`/reception`)**: Nhúng sẵn thanh gọi số nhanh Quầy tiếp nhận ngay đầu trang để lễ tân vừa gọi số vừa tra cứu/tạo lượt khám trên 1 màn hình.
+- **Tiếp nhận, Gọi số & Hàng đợi hợp nhất (`/reception`)** *(Vai trò: `RECEPTIONIST`, `ADMIN`)*: Thiết kế 3 cột khép kín cho quầy lễ tân — **Cột Quầy gọi số & TV** (`Gọi số tiếp (F9)`, `Gọi lại`, `Bỏ qua`, `Xong`, tab danh sách Chờ / Gần đây hỗ trợ phục hồi số bỏ qua `SKIPPED`, `Reset ngày`, link mở nhanh `/tv`, `/tv?mode=reception`, `/qr`, `/dang-ky`), **Cột Tra cứu bệnh nhân (`F2` / `F4`)**, và **Cột Phân luồng phòng khám** có tùy chọn tự hoàn tất số quầy đang gọi ngay khi tạo lượt khám (đường dẫn cũ `/quay` tự động chuyển hướng sang `/reception`).
 - **Bàn khám Bác sĩ (`/doctor`)** *(Vai trò: `DOCTOR`, `ADMIN`)*: Chọn phòng khám, bấm **Gọi số tiếp** (hoặc phím `F2`), mở nhanh TV theo đúng phòng (`/tv?room=<mã phòng>`), và nút **Gọi loa / Gọi lại loa** cho từng bệnh nhân. Tự động đồng bộ TV khi tiếp nhận mới, thu ngân thu công khám, bác sĩ gọi khám, chỉ định CLS hoặc kê đơn hoàn tất lượt khám.
 
 ### 3. Ghi chú triển khai & cấu hình
