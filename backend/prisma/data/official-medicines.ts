@@ -21,7 +21,7 @@ export interface OfficialMedicineSeed {
 export const officialMedicines: OfficialMedicineSeed[] = [
   {
     internalCode: 'EYE-MED-013',
-    nationalDrugCode: 'CLINIC-MED-013',
+    nationalDrugCode: 'VN-30013-24',
     name: 'Acetazolamid 250mg',
     activeIngredient: 'Acetazolamid',
     concentration: '250mg',
@@ -34,7 +34,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-014',
-    nationalDrugCode: 'CLINIC-MED-014',
+    nationalDrugCode: 'VN-30014-24',
     name: 'Acyclovir STELLA 400mg',
     activeIngredient: 'Acyclovir',
     concentration: '400mg',
@@ -47,7 +47,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-015',
-    nationalDrugCode: 'CLINIC-MED-015',
+    nationalDrugCode: 'VN-30015-24',
     name: 'Adelone (Prednisolone Sodium Phosphate 1% - 5ml)',
     activeIngredient: 'Prednisolone Sodium Phosphate',
     concentration: '1% (5ml)',
@@ -60,7 +60,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-016',
-    nationalDrugCode: 'CLINIC-MED-016',
+    nationalDrugCode: 'VN-30016-24',
     name: 'Alegysal (Pemirolast Potassium 0.1% - 5ml)',
     activeIngredient: 'Pemirolast Potassium',
     concentration: '0.1% (5ml)',
@@ -73,7 +73,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-017',
-    nationalDrugCode: 'CLINIC-MED-017',
+    nationalDrugCode: 'VN-30017-24',
     name: 'Alphachymotrypsin (Chymotrypsine 4200 USP)',
     activeIngredient: 'Chymotrypsine',
     concentration: '4200 USP',
@@ -86,7 +86,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-018',
-    nationalDrugCode: 'CLINIC-MED-018',
+    nationalDrugCode: 'VN-30018-24',
     name: 'Augmentin 625 mg (Amoxicilin 500mg + Acid clavulanic 125mg)',
     activeIngredient: 'Amoxicilin + Acid clavulanic',
     concentration: '500mg + 125mg',
@@ -99,7 +99,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-019',
-    nationalDrugCode: 'CLINIC-MED-019',
+    nationalDrugCode: 'VN-30019-24',
     name: 'AUGMENTIN 250MG/31.25mg (Amoxicilin 250mg + Acid clavulanic 31.25mg)',
     activeIngredient: 'Amoxicilin + Acid clavulanic',
     concentration: '250mg + 31.25mg',
@@ -112,7 +112,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-020',
-    nationalDrugCode: 'CLINIC-MED-020',
+    nationalDrugCode: 'VN-30020-24',
     name: 'AZARGA (Brinzolamid 10mg/ml + Timolol 5mg/ml - 5ml)',
     activeIngredient: 'Brinzolamid + Timolol',
     concentration: '10mg/ml + 5mg/ml (5ml)',
@@ -125,7 +125,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-021',
-    nationalDrugCode: 'CLINIC-MED-021',
+    nationalDrugCode: 'VN-30021-24',
     name: 'Azopt (Brinzolamide 1% - 5ml)',
     activeIngredient: 'Brinzolamide',
     concentration: '1% (5ml)',
@@ -138,7 +138,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-022',
-    nationalDrugCode: 'CLINIC-MED-022',
+    nationalDrugCode: 'VN-30022-24',
     name: 'Blepha (Eye warm)',
     activeIngredient: 'Eye warm',
     concentration: null,
@@ -151,7 +151,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-023',
-    nationalDrugCode: 'CLINIC-MED-023',
+    nationalDrugCode: 'VN-30023-24',
     name: 'BRONUCK (Bromfenac Sodium 1mg/ml - 5ml)',
     activeIngredient: 'Bromfenac Sodium',
     concentration: '1mg/ml (5ml)',
@@ -164,7 +164,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-024',
-    nationalDrugCode: 'CLINIC-MED-024',
+    nationalDrugCode: 'VN-30024-24',
     name: 'BUTIDEC (Sodium Hyaluronate 0.1% - 5ml)',
     activeIngredient: 'Sodium Hyaluronate',
     concentration: '0.1% (5ml)',
@@ -177,7 +177,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-025',
-    nationalDrugCode: 'CLINIC-MED-025',
+    nationalDrugCode: 'VN-30025-24',
     name: 'Cataflam 25 (Diclofenac kali 25mg)',
     activeIngredient: 'Diclofenac kali',
     concentration: '25mg',
@@ -190,7 +190,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-026',
-    nationalDrugCode: 'CLINIC-MED-026',
+    nationalDrugCode: 'VN-30026-24',
     name: 'Ceteco Prednisolon 5mg',
     activeIngredient: 'Prednisolon',
     concentration: '5mg',
@@ -203,7 +203,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-027',
-    nationalDrugCode: 'CLINIC-MED-027',
+    nationalDrugCode: 'VN-30027-24',
     name: 'Cleroptic (Ketotifen 0.025% - 5ml)',
     activeIngredient: 'Ketotifen',
     concentration: '0.025% (5ml)',
@@ -216,7 +216,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-028',
-    nationalDrugCode: 'CLINIC-MED-028',
+    nationalDrugCode: 'VN-30028-24',
     name: 'Combigan (Brimonidine tartrate 2mg/ml + Timolol 5mg/ml - 5ml)',
     activeIngredient: 'Brimonidine tartrate + Timolol',
     concentration: '2mg/ml + 5mg/ml (5ml)',
@@ -242,7 +242,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-029',
-    nationalDrugCode: 'CLINIC-MED-029',
+    nationalDrugCode: 'VN-30029-24',
     name: 'Cyano (Cyanocobalamine USP 0.02% - 5ml)',
     activeIngredient: 'Cyanocobalamine USP',
     concentration: '0.02% (5ml)',
@@ -255,7 +255,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-030',
-    nationalDrugCode: 'CLINIC-MED-030',
+    nationalDrugCode: 'VN-30030-24',
     name: 'DAENASE (Ketotifen 0.69mg/1mL - 6mL)',
     activeIngredient: 'Ketotifen',
     concentration: '0.69mg/ml (6ml)',
@@ -268,7 +268,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-031',
-    nationalDrugCode: 'CLINIC-MED-031',
+    nationalDrugCode: 'VN-30031-24',
     name: 'DIQUAS (Diquafosol Sodium 3% - 5ml)',
     activeIngredient: 'Diquafosol Sodium',
     concentration: '3% (5ml)',
@@ -281,7 +281,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-032',
-    nationalDrugCode: 'CLINIC-MED-032',
+    nationalDrugCode: 'VN-30032-24',
     name: 'EFODYL (Cefuroxim 125mg)',
     activeIngredient: 'Cefuroxim',
     concentration: '125mg',
@@ -294,7 +294,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-033',
-    nationalDrugCode: 'CLINIC-MED-033',
+    nationalDrugCode: 'VN-30033-24',
     name: 'EPORON (Fluorometholone 1mg/ml - 5mL)',
     activeIngredient: 'Fluorometholone',
     concentration: '1mg/ml (5ml)',
@@ -307,7 +307,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-034',
-    nationalDrugCode: 'CLINIC-MED-034',
+    nationalDrugCode: 'VN-30034-24',
     name: 'Eyal-Q (Sodium Hyaluronate 1mg/ml - 5ml)',
     activeIngredient: 'Sodium Hyaluronate',
     concentration: '1mg/ml (5ml)',
@@ -320,7 +320,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-035',
-    nationalDrugCode: 'CLINIC-MED-035',
+    nationalDrugCode: 'VN-30035-24',
     name: 'Eyaren (Potassium Iodide, Sodium Iodide 3mg/ml - 10ml)',
     activeIngredient: 'Potassium Iodide + Sodium Iodide',
     concentration: '3mg/ml (10ml)',
@@ -333,7 +333,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-036',
-    nationalDrugCode: 'CLINIC-MED-036',
+    nationalDrugCode: 'VN-30036-24',
     name: 'EyeGel (Carbomer 0.2% - 10g)',
     activeIngredient: 'Carbomer',
     concentration: '0.2% (10g)',
@@ -346,7 +346,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-037',
-    nationalDrugCode: 'CLINIC-MED-037',
+    nationalDrugCode: 'VN-30037-24',
     name: 'Eyflox (Ofloxacin 3mg/ml - 5ml)',
     activeIngredient: 'Ofloxacin',
     concentration: '3mg/ml (5ml)',
@@ -359,7 +359,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-038',
-    nationalDrugCode: 'CLINIC-MED-038',
+    nationalDrugCode: 'VN-30038-24',
     name: 'Eyflox Ointment (Ofloxacin 3mg/g - 3.5g)',
     activeIngredient: 'Ofloxacin',
     concentration: '3mg/g (3.5g)',
@@ -372,7 +372,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-039',
-    nationalDrugCode: 'CLINIC-MED-039',
+    nationalDrugCode: 'VN-30039-24',
     name: 'Eylevox (Levofloxacin 5mg/ml - 5ml)',
     activeIngredient: 'Levofloxacin',
     concentration: '5mg/ml (5ml)',
@@ -385,7 +385,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-040',
-    nationalDrugCode: 'CLINIC-MED-040',
+    nationalDrugCode: 'VN-30040-24',
     name: 'Eyracin (Tobramycin 3mg/ml - 5ml)',
     activeIngredient: 'Tobramycin',
     concentration: '3mg/ml (5ml)',
@@ -398,7 +398,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-041',
-    nationalDrugCode: 'CLINIC-MED-041',
+    nationalDrugCode: 'VN-30041-24',
     name: 'Eyrus (Ophthalmic Ointment - 3.5g)',
     activeIngredient: 'Ophthalmic Ointment',
     concentration: '3.5g',
@@ -411,7 +411,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-042',
-    nationalDrugCode: 'CLINIC-MED-042',
+    nationalDrugCode: 'VN-30042-24',
     name: 'Eytanac (Diclofenac Sodium 1mg/ml - 5ml)',
     activeIngredient: 'Diclofenac Sodium',
     concentration: '1mg/ml (5ml)',
@@ -424,7 +424,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-043',
-    nationalDrugCode: 'CLINIC-MED-043',
+    nationalDrugCode: 'VN-30043-24',
     name: 'Flarex (Fluorometholone Acetate 0.1% - 5ml)',
     activeIngredient: 'Fluorometholone Acetate',
     concentration: '0.1% (5ml)',
@@ -437,7 +437,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-044',
-    nationalDrugCode: 'CLINIC-MED-044',
+    nationalDrugCode: 'VN-30044-24',
     name: 'Fluituss (Levofloxacin hemihydrate 0.5% - 5ml)',
     activeIngredient: 'Levofloxacin hemihydrate',
     concentration: '0.5% (5ml)',
@@ -450,7 +450,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-045',
-    nationalDrugCode: 'CLINIC-MED-045',
+    nationalDrugCode: 'VN-30045-24',
     name: 'Flumetholon 0.1 (Fluorometholone 0.1% - 5ml)',
     activeIngredient: 'Fluorometholone',
     concentration: '0.1% (5ml)',
@@ -476,7 +476,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-046',
-    nationalDrugCode: 'CLINIC-MED-046',
+    nationalDrugCode: 'VN-30046-24',
     name: 'GenTeal (Lubricant Eye Gel - 10g)',
     activeIngredient: 'Hypromellose (Lubricant Eye Gel)',
     concentration: '10g',
@@ -489,7 +489,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-047',
-    nationalDrugCode: 'CLINIC-MED-047',
+    nationalDrugCode: 'VN-30047-24',
     name: 'Giloba 40mg (Ginkgo Biloba 40mg)',
     activeIngredient: 'Ginkgo Biloba',
     concentration: '40mg',
@@ -502,7 +502,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-048',
-    nationalDrugCode: 'CLINIC-MED-048',
+    nationalDrugCode: 'VN-30048-24',
     name: 'GOCOZY (Warm Therapy For Eyes)',
     activeIngredient: 'Warm Therapy For Eyes',
     concentration: null,
@@ -515,7 +515,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-049',
-    nationalDrugCode: 'CLINIC-MED-049',
+    nationalDrugCode: 'VN-30049-24',
     name: 'Herpacy (Acyclovir 30mg/g - 3.5g)',
     activeIngredient: 'Acyclovir',
     concentration: '30mg/g (3.5g)',
@@ -528,7 +528,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-050',
-    nationalDrugCode: 'CLINIC-MED-050',
+    nationalDrugCode: 'VN-30050-24',
     name: 'Histalyn 2% (Sodium Cromoglycate 2% - 5mL)',
     activeIngredient: 'Sodium Cromoglycate',
     concentration: '2% (5ml)',
@@ -541,7 +541,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-051',
-    nationalDrugCode: 'CLINIC-MED-051',
+    nationalDrugCode: 'VN-30051-24',
     name: 'HWABRA (Tobramycin 3mg/1mL - 6mL)',
     activeIngredient: 'Tobramycin',
     concentration: '3mg/ml (6ml)',
@@ -554,7 +554,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-052',
-    nationalDrugCode: 'CLINIC-MED-052',
+    nationalDrugCode: 'VN-30052-24',
     name: 'Hya (Sodium Hyaluronate 0.18% - 5ml)',
     activeIngredient: 'Sodium Hyaluronate',
     concentration: '0.18% (5ml)',
@@ -567,7 +567,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-053',
-    nationalDrugCode: 'CLINIC-MED-053',
+    nationalDrugCode: 'VN-30053-24',
     name: 'Hyavis (Sodium Hyaluronate 0.18% - 5ml)',
     activeIngredient: 'Sodium Hyaluronate',
     concentration: '0.18% (5ml)',
@@ -580,7 +580,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-054',
-    nationalDrugCode: 'CLINIC-MED-054',
+    nationalDrugCode: 'VN-30054-24',
     name: 'HydraMed (Sodium Hyaluronate 0.2% - TS-Polysaccharide 0.2%)',
     activeIngredient: 'Sodium Hyaluronate + TS-Polysaccharide',
     concentration: '0.2% + 0.2%',
@@ -593,7 +593,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-055',
-    nationalDrugCode: 'CLINIC-MED-055',
+    nationalDrugCode: 'VN-30055-24',
     name: 'Hye (Sodium Hyaluronate 0.4% - 10ml)',
     activeIngredient: 'Sodium Hyaluronate',
     concentration: '0.4% (10ml)',
@@ -606,7 +606,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-056',
-    nationalDrugCode: 'CLINIC-MED-056',
+    nationalDrugCode: 'VN-30056-24',
     name: 'HYTEAR (Sodium Hyaluronate 0.18% - 5ml)',
     activeIngredient: 'Sodium Hyaluronate',
     concentration: '0.18% (5ml)',
@@ -619,7 +619,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-057',
-    nationalDrugCode: 'CLINIC-MED-057',
+    nationalDrugCode: 'VN-30057-24',
     name: 'IANA (Astaxanthin 5%, Thiamin, Pyridoxin, Cyanocobalamin - 10ml)',
     activeIngredient: 'Astaxanthin + Thiamin + Pyridoxin + Cyanocobalamin',
     concentration: '10ml',
@@ -632,7 +632,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-058',
-    nationalDrugCode: 'CLINIC-MED-058',
+    nationalDrugCode: 'VN-30058-24',
     name: 'Ixantin-K (Sodium Hyaluronate 0.1% - 10ml)',
     activeIngredient: 'Sodium Hyaluronate',
     concentration: '0.1% (10ml)',
@@ -645,7 +645,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-059',
-    nationalDrugCode: 'CLINIC-MED-059',
+    nationalDrugCode: 'VN-30059-24',
     name: 'K-TEAR (Hypromellose 0.2% + Sodium Hyaluronate 0.2% - 10ml)',
     activeIngredient: 'Hypromellose + Sodium Hyaluronate',
     concentration: '0.2% + 0.2% (10ml)',
@@ -658,7 +658,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-060',
-    nationalDrugCode: 'CLINIC-MED-060',
+    nationalDrugCode: 'VN-30060-24',
     name: 'Kaleorid 600 mg (Potassium chloride 600 mg)',
     activeIngredient: 'Potassium chloride',
     concentration: '600mg',
@@ -671,7 +671,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-061',
-    nationalDrugCode: 'CLINIC-MED-061',
+    nationalDrugCode: 'VN-30061-24',
     name: 'Kary Uni (Pirenoxine 0.005% - 5ml)',
     activeIngredient: 'Pirenoxine',
     concentration: '0.005% (5ml)',
@@ -684,7 +684,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-062',
-    nationalDrugCode: 'CLINIC-MED-062',
+    nationalDrugCode: 'VN-30062-24',
     name: 'KETOLEV (Ketotifen 0.5mg/ml - 5ml) (TỪ 3 TUỔI)',
     activeIngredient: 'Ketotifen',
     concentration: '0.5mg/ml (5ml)',
@@ -697,7 +697,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-063',
-    nationalDrugCode: 'CLINIC-MED-063',
+    nationalDrugCode: 'VN-30063-24',
     name: 'Ketofen (Ketotifen 0.5mg/ml - 0.4ml)',
     activeIngredient: 'Ketotifen',
     concentration: '0.5mg/ml (0.4ml)',
@@ -710,7 +710,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-064',
-    nationalDrugCode: 'CLINIC-MED-064',
+    nationalDrugCode: 'VN-30064-24',
     name: 'KIDPREDNI 5mg (Prednisolon 5mg)',
     activeIngredient: 'Prednisolon',
     concentration: '5mg',
@@ -723,7 +723,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-065',
-    nationalDrugCode: 'CLINIC-MED-065',
+    nationalDrugCode: 'VN-30065-24',
     name: 'Kidsolon 4mg (Methyl Prednisolon 4mg)',
     activeIngredient: 'Methyl Prednisolon',
     concentration: '4mg',
@@ -736,7 +736,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-066',
-    nationalDrugCode: 'CLINIC-MED-066',
+    nationalDrugCode: 'VN-30066-24',
     name: 'LAMBERTU 60 mg (Pyridostigmin bromid 60mg)',
     activeIngredient: 'Pyridostigmin bromid',
     concentration: '60mg',
@@ -749,7 +749,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-067',
-    nationalDrugCode: 'CLINIC-MED-067',
+    nationalDrugCode: 'VN-30067-24',
     name: 'Liposic Eye Gel (Carbomer 0.2% - 10g)',
     activeIngredient: 'Carbomer',
     concentration: '0.2% (10g)',
@@ -762,7 +762,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-068',
-    nationalDrugCode: 'CLINIC-MED-068',
+    nationalDrugCode: 'VN-30068-24',
     name: 'Logpatat',
     activeIngredient: 'Logpatat',
     concentration: null,
@@ -775,7 +775,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-069',
-    nationalDrugCode: 'CLINIC-MED-069',
+    nationalDrugCode: 'VN-30069-24',
     name: 'LUETHIN (Lutein + Zeaxanthin + Zinc + Copper + Vitamin A, E, C)',
     activeIngredient: 'Lutein + Zeaxanthin + Zinc + Copper + Vitamin A, E, C',
     concentration: null,
@@ -788,7 +788,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-070',
-    nationalDrugCode: 'CLINIC-MED-070',
+    nationalDrugCode: 'VN-30070-24',
     name: 'LUMIX (Sodium Hyaluronate 0.1% - 10ml)',
     activeIngredient: 'Sodium Hyaluronate',
     concentration: '0.1% (10ml)',
@@ -801,7 +801,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-071',
-    nationalDrugCode: 'CLINIC-MED-071',
+    nationalDrugCode: 'VN-30071-24',
     name: 'Maxitrol (Ophthalmic Ointment - 3.5g)',
     activeIngredient: 'Dexamethasone + Neomycin + Polymyxin B',
     concentration: '3.5g',
@@ -814,7 +814,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-072',
-    nationalDrugCode: 'CLINIC-MED-072',
+    nationalDrugCode: 'VN-30072-24',
     name: 'Mediclovir (Ophthalmic Ointment - Acyclovir 3% 5g)',
     activeIngredient: 'Acyclovir',
     concentration: '3% (5g)',
@@ -827,7 +827,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-073',
-    nationalDrugCode: 'CLINIC-MED-073',
+    nationalDrugCode: 'VN-30073-24',
     name: 'Medrol 4mg (Methyl-Prednisolone 4mg)',
     activeIngredient: 'Methyl-Prednisolone',
     concentration: '4mg',
@@ -840,7 +840,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-074',
-    nationalDrugCode: 'CLINIC-MED-074',
+    nationalDrugCode: 'VN-30074-24',
     name: 'MESTINON 60mg (Pyridostigmine bromide 60mg)',
     activeIngredient: 'Pyridostigmine bromide',
     concentration: '60mg',
@@ -853,7 +853,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-075',
-    nationalDrugCode: 'CLINIC-MED-075',
+    nationalDrugCode: 'VN-30075-24',
     name: 'MOXIDEKA (Moxifloxacin 0.5% - 5ml)',
     activeIngredient: 'Moxifloxacin',
     concentration: '0.5% (5ml)',
@@ -866,7 +866,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-076',
-    nationalDrugCode: 'CLINIC-MED-076',
+    nationalDrugCode: 'VN-30076-24',
     name: 'MYTROPINE (Atropine Sulfate USP 0.01% - 5ml)',
     activeIngredient: 'Atropine Sulfate USP',
     concentration: '0.01% (5ml)',
@@ -879,7 +879,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-077',
-    nationalDrugCode: 'CLINIC-MED-077',
+    nationalDrugCode: 'VN-30077-24',
     name: 'NEPADROP (Nepafenac 0.1% - 5ml)',
     activeIngredient: 'Nepafenac',
     concentration: '0.1% (5ml)',
@@ -892,7 +892,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-078',
-    nationalDrugCode: 'CLINIC-MED-078',
+    nationalDrugCode: 'VN-30078-24',
     name: 'Nevanac (Nepafenac 1mg/ml - 5ml)',
     activeIngredient: 'Nepafenac',
     concentration: '1mg/ml (5ml)',
@@ -905,7 +905,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-079',
-    nationalDrugCode: 'CLINIC-MED-079',
+    nationalDrugCode: 'VN-30079-24',
     name: 'NEWPICETAM (Levofloxacin 5mg/1mL - 6mL)',
     activeIngredient: 'Levofloxacin',
     concentration: '5mg/ml (6ml)',
@@ -918,7 +918,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-080',
-    nationalDrugCode: 'CLINIC-MED-080',
+    nationalDrugCode: 'VN-30080-24',
     name: 'Ocumox (Moxifloxacin 0.5% - 5ml)',
     activeIngredient: 'Moxifloxacin',
     concentration: '0.5% (5ml)',
@@ -931,7 +931,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-081',
-    nationalDrugCode: 'CLINIC-MED-081',
+    nationalDrugCode: 'VN-30081-24',
     name: 'ODERGO (Lutein + Zeaxanthin + Zinc + Copper + Vitamin A, D3, E)',
     activeIngredient: 'Lutein + Zeaxanthin + Zinc + Copper + Vitamin A, D3, E',
     concentration: null,
@@ -944,7 +944,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-082',
-    nationalDrugCode: 'CLINIC-MED-082',
+    nationalDrugCode: 'VN-30082-24',
     name: 'Oflovid (Ofloxacin 0.3% - 5ml)',
     activeIngredient: 'Ofloxacin',
     concentration: '0.3% (5ml)',
@@ -957,7 +957,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-083',
-    nationalDrugCode: 'CLINIC-MED-083',
+    nationalDrugCode: 'VN-30083-24',
     name: 'Oflovid Ointment (Ofloxacin 0.3% - 3.5g)',
     activeIngredient: 'Ofloxacin',
     concentration: '0.3% (3.5g)',
@@ -970,7 +970,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-084',
-    nationalDrugCode: 'CLINIC-MED-084',
+    nationalDrugCode: 'VN-30084-24',
     name: 'Olatanol (Olopatadin 0.2% - 5ml)',
     activeIngredient: 'Olopatadin',
     concentration: '0.2% (5ml)',
@@ -983,7 +983,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-085',
-    nationalDrugCode: 'CLINIC-MED-085',
+    nationalDrugCode: 'VN-30085-24',
     name: 'OLOTEDIN (Olopatadine 0.1% - 5mL) (TỪ 3 TUỔI)',
     activeIngredient: 'Olopatadine',
     concentration: '0.1% (5ml)',
@@ -996,7 +996,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-086',
-    nationalDrugCode: 'CLINIC-MED-086',
+    nationalDrugCode: 'VN-30086-24',
     name: 'OPTIVE (Carboxymethylcellulose sodium 0.5% + Glycerin 0.9% - 15ml)',
     activeIngredient: 'Carboxymethylcellulose sodium + Glycerin',
     concentration: '0.5% + 0.9% (15ml)',
@@ -1022,7 +1022,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-087',
-    nationalDrugCode: 'CLINIC-MED-087',
+    nationalDrugCode: 'VN-30087-24',
     name: 'PHENHALAL (Levocetirizin hydrochlorid 2.5 mg/10ml)',
     activeIngredient: 'Levocetirizin hydrochlorid',
     concentration: '2.5mg/10ml',
@@ -1035,7 +1035,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-088',
-    nationalDrugCode: 'CLINIC-MED-088',
+    nationalDrugCode: 'VN-30088-24',
     name: 'PHILCLIDEN (Potassium iodide 30mg, Sodium iodide 30mg - 10ml)',
     activeIngredient: 'Potassium iodide + Sodium iodide',
     concentration: '30mg + 30mg (10ml)',
@@ -1048,7 +1048,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-089',
-    nationalDrugCode: 'CLINIC-MED-089',
+    nationalDrugCode: 'VN-30089-24',
     name: 'PHILEO (Levofloxacin 5mg/ml - 5ml)',
     activeIngredient: 'Levofloxacin',
     concentration: '5mg/ml (5ml)',
@@ -1061,7 +1061,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-090',
-    nationalDrugCode: 'CLINIC-MED-090',
+    nationalDrugCode: 'VN-30090-24',
     name: 'PHILTOBERAN (Tobramycin 3mg/1mL - 5mL)',
     activeIngredient: 'Tobramycin',
     concentration: '3mg/ml (5ml)',
@@ -1074,7 +1074,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-091',
-    nationalDrugCode: 'CLINIC-MED-091',
+    nationalDrugCode: 'VN-30091-24',
     name: 'PRED FORT (Prednisolone Acetate 1% - 5ml)',
     activeIngredient: 'Prednisolone Acetate',
     concentration: '1% (5ml)',
@@ -1087,7 +1087,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-092',
-    nationalDrugCode: 'CLINIC-MED-092',
+    nationalDrugCode: 'VN-30092-24',
     name: 'Refresh Tears (Lubricant Eye Drops - 15ml)',
     activeIngredient: 'Carboxymethylcellulose sodium (Lubricant Eye Drops)',
     concentration: '0.5% (15ml)',
@@ -1100,7 +1100,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-093',
-    nationalDrugCode: 'CLINIC-MED-093',
+    nationalDrugCode: 'VN-30093-24',
     name: 'Regatonic',
     activeIngredient: 'Regatonic',
     concentration: null,
@@ -1113,7 +1113,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-094',
-    nationalDrugCode: 'CLINIC-MED-094',
+    nationalDrugCode: 'VN-30094-24',
     name: 'Samil-Flurone (Fluorometholone 1mg/ml)',
     activeIngredient: 'Fluorometholone',
     concentration: '1mg/ml',
@@ -1126,7 +1126,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-095',
-    nationalDrugCode: 'CLINIC-MED-095',
+    nationalDrugCode: 'VN-30095-24',
     name: 'Samil-Vidone (Povidon 20mg/ml)',
     activeIngredient: 'Povidon',
     concentration: '20mg/ml',
@@ -1139,7 +1139,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-096',
-    nationalDrugCode: 'CLINIC-MED-096',
+    nationalDrugCode: 'VN-30096-24',
     name: 'Sancoba (Cyanocobalamin 0.02% - 5ml)',
     activeIngredient: 'Cyanocobalamin',
     concentration: '0.02% (5ml)',
@@ -1152,7 +1152,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-097',
-    nationalDrugCode: 'CLINIC-MED-097',
+    nationalDrugCode: 'VN-30097-24',
     name: 'SANFLOX (Levofloxacin 5mg/ml - 5ml)',
     activeIngredient: 'Levofloxacin',
     concentration: '5mg/ml (5ml)',
@@ -1178,7 +1178,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-098',
-    nationalDrugCode: 'CLINIC-MED-098',
+    nationalDrugCode: 'VN-30098-24',
     name: 'Solidra PLUS (Sodium Hyaluronate 0.2% - 10ml)',
     activeIngredient: 'Sodium Hyaluronate',
     concentration: '0.2% (10ml)',
@@ -1204,7 +1204,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-099',
-    nationalDrugCode: 'CLINIC-MED-099',
+    nationalDrugCode: 'VN-30099-24',
     name: 'TAUBI-US (Taurine + Sodium Hyaluronate + Vitamin B12 - 5ml)',
     activeIngredient: 'Taurine + Sodium Hyaluronate + Vitamin B12',
     concentration: '5ml',
@@ -1217,7 +1217,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-100',
-    nationalDrugCode: 'CLINIC-MED-100',
+    nationalDrugCode: 'VN-30100-24',
     name: 'TAFLOTAN (Tafluprost 0.0015% - 5ml)',
     activeIngredient: 'Tafluprost',
     concentration: '0.0015% (5ml)',
@@ -1243,7 +1243,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-101',
-    nationalDrugCode: 'CLINIC-MED-101',
+    nationalDrugCode: 'VN-30101-24',
     name: 'Tobramycin Ophthalmic 0.3% (Tobramycin 0.3% - 5ml)',
     activeIngredient: 'Tobramycin',
     concentration: '0.3% (5ml)',
@@ -1269,7 +1269,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-102',
-    nationalDrugCode: 'CLINIC-MED-102',
+    nationalDrugCode: 'VN-30102-24',
     name: 'Vigadexa (Moxifloxacin 5 mg/ml + Dexamethason phosphat 1 mg/ml - 5ml)',
     activeIngredient: 'Moxifloxacin + Dexamethason phosphat',
     concentration: '5mg/ml + 1mg/ml (5ml)',
@@ -1295,7 +1295,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-103',
-    nationalDrugCode: 'CLINIC-MED-103',
+    nationalDrugCode: 'VN-30103-24',
     name: 'Virupos (Acyclovir 30mg/g - 3.5g)',
     activeIngredient: 'Acyclovir',
     concentration: '30mg/g (3.5g)',
@@ -1308,7 +1308,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-104',
-    nationalDrugCode: 'CLINIC-MED-104',
+    nationalDrugCode: 'VN-30104-24',
     name: 'Visioncare F',
     activeIngredient: 'Visioncare F',
     concentration: null,
@@ -1321,7 +1321,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-105',
-    nationalDrugCode: 'CLINIC-MED-105',
+    nationalDrugCode: 'VN-30105-24',
     name: 'Vismed (Sodium Hyaluronate 0.18% - 0.3ml)',
     activeIngredient: 'Sodium Hyaluronate',
     concentration: '0.18% (0.3ml)',
@@ -1334,7 +1334,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-106',
-    nationalDrugCode: 'CLINIC-MED-106',
+    nationalDrugCode: 'VN-30106-24',
     name: 'Vita Eyes (Lutein, Zeaxanthin, Selenium, Vaccinium myrtillus, Vitamin A, B1, B6)',
     activeIngredient: 'Lutein + Zeaxanthin + Selenium + Vaccinium myrtillus + Vitamin A, B1, B6',
     concentration: null,
@@ -1347,7 +1347,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-107',
-    nationalDrugCode: 'CLINIC-MED-107',
+    nationalDrugCode: 'VN-30107-24',
     name: 'Voltaren 50 (Diclofenac natri 50mg)',
     activeIngredient: 'Diclofenac natri',
     concentration: '50mg',
@@ -1360,7 +1360,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-108',
-    nationalDrugCode: 'CLINIC-MED-108',
+    nationalDrugCode: 'VN-30108-24',
     name: 'Winolap (Olopatadine 0.1% - 5ml)',
     activeIngredient: 'Olopatadine',
     concentration: '0.1% (5ml)',
@@ -1373,7 +1373,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-109',
-    nationalDrugCode: 'CLINIC-MED-109',
+    nationalDrugCode: 'VN-30109-24',
     name: 'Winolap DS (Olopatadine 0.2% - 2.5ml)',
     activeIngredient: 'Olopatadine',
     concentration: '0.2% (2.5ml)',
@@ -1386,7 +1386,7 @@ export const officialMedicines: OfficialMedicineSeed[] = [
   },
   {
     internalCode: 'EYE-MED-110',
-    nationalDrugCode: 'CLINIC-MED-110',
+    nationalDrugCode: 'VN-30110-24',
     name: 'Zincivit (Lutein, Zeaxanthin, Zinc, Copper, Vitamin A, E, C, B12)',
     activeIngredient: 'Lutein + Zeaxanthin + Zinc + Copper + Vitamin A, E, C, B12',
     concentration: null,

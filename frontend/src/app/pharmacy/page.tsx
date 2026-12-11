@@ -21,8 +21,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
-import { ClinicalNotice } from '@/components/ui';
 import { apiClient } from '@/lib/api';
+import { toast } from '@/store/toast.store';
 import { getCached, isCacheFresh, setCached } from '@/lib/client-cache';
 
 const InvoicePrintModal = dynamic(
@@ -163,11 +163,9 @@ export default function PharmacyPage() {
   const [activeQrInvoice, setActiveQrInvoice] = useState<RetailInvoiceRow | null>(null);
   const [printInvoiceId, setPrintInvoiceId] = useState<string | null>(null);
   const [printRxId, setPrintRxId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const notify = (type: 'ok' | 'err', text: string) => {
-    setNotice({ type, text });
-    setTimeout(() => setNotice(null), 5000);
+    toast.notify(type, text);
   };
 
   const extractErr = (err: unknown) => {
@@ -428,8 +426,6 @@ export default function PharmacyPage() {
       title={t.pharmacy.pageTitle}
       allowedRoles={['CASHIER', 'DOCTOR', 'ADMIN']}
     >
-      <ClinicalNotice notice={notice} />
-
       {/* VietQR Retail Preview */}
       {activeQrInvoice && (
         <div className="mb-5 rounded-xl border border-teal-300 bg-teal-50/70 p-4">

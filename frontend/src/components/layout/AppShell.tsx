@@ -94,7 +94,7 @@ const NAV_ITEMS: NavItem[] = [
     href: '/reports',
     labelKey: 'reports',
     group: 'admin',
-    roles: ['ADMIN', 'CASHIER', 'DOCTOR'],
+    roles: ['ADMIN'],
     icon: LayoutDashboard,
   },
   {

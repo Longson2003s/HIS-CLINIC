@@ -17,8 +17,8 @@ import {
   Wrench,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
-import { ClinicalNotice } from '@/components/ui';
 import type { OphthalmologyPrintData } from '@/components/doctor/OphthalmologyPrintModal';
+import { toast } from '@/store/toast.store';
 import { apiClient } from '@/lib/api';
 import { getCached, isCacheFresh, setCached } from '@/lib/client-cache';
 
@@ -58,7 +58,6 @@ interface OpticalCartItem {
 
 export default function OpticalShopPage() {
   const [tab, setTab] = useState<'orders' | 'retail'>('orders');
-  const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Orders state
   const [orders, setOrders] = useState<OpticalPrescriptionItem[]>(
@@ -84,8 +83,7 @@ export default function OpticalShopPage() {
   const [printInvoiceId, setPrintInvoiceId] = useState<string | null>(null);
 
   const notify = (type: 'ok' | 'err', text: string) => {
-    setNotice({ type, text });
-    setTimeout(() => setNotice(null), 5000);
+    toast.notify(type, text);
   };
 
   const extractErr = (err: unknown) => {
@@ -262,8 +260,6 @@ export default function OpticalShopPage() {
       title="Quầy Kính Thuốc (Đơn Kính Bác Sĩ • Mài Lắp • Bán Lẻ Tròng & Gọng)"
       allowedRoles={['CASHIER', 'DOCTOR', 'ADMIN']}
     >
-      <ClinicalNotice notice={notice} />
-
       {/* Top KPI + Mode Switch */}
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DCEBF0] bg-white p-4 shadow-xs">
         <div className="flex flex-wrap gap-2">

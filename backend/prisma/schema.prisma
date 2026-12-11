@@ -201,6 +201,8 @@ model ClinicConfig {
   clinicToken                      String   @map("clinic_token") @db.Text
   /// Cấu hình luồng thu phí khám: true -> WAITING_PAYMENT_EXAM, false -> WAITING_FOR_DOCTOR
   requireExamPaymentBeforeConsult  Boolean  @default(true) @map("require_exam_payment_before_consult")
+  /// Bật/tắt chế độ đẩy đơn thuốc lên Cổng đơn thuốc quốc gia (donthuocquocgia.vn)
+  enableNationalPrescriptionSync   Boolean  @default(true) @map("enable_national_prescription_sync")
   /// Thông tin tài khoản nhận thanh toán VietQR
   vietqrBankBin                    String?  @map("vietqr_bank_bin") @db.VarChar(20)
   vietqrAccountNo                  String?  @map("vietqr_account_no") @db.VarChar(50)

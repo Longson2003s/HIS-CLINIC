@@ -18,10 +18,10 @@ import {
   Users,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
-import { ClinicalNotice } from '@/components/ui';
 import { apiClient } from '@/lib/api';
+import { toast } from '@/store/toast.store';
 import { useT } from '@/lib/i18n';
-import { hasAnyRole, hasRole, useAuthStore } from '@/store/auth.store';
+import { hasRole, useAuthStore } from '@/store/auth.store';
 import { NationalSyncStatus, ServiceCategory, ServiceOrderStatus } from '@/types/his.types';
 
 type ReportTab =
@@ -293,7 +293,7 @@ export default function ReportsDashboardPage() {
   const { t } = useT();
   const user = useAuthStore((s) => s.user);
   const isAdmin = hasRole(user, 'ADMIN');
-  const canViewRevenue = hasAnyRole(user, ['ADMIN', 'CASHIER']);
+  const canViewRevenue = isAdmin;
 
   const today = new Date();
   const [fromDate, setFromDate] = useState(
@@ -317,11 +317,9 @@ export default function ReportsDashboardPage() {
 
   const [loading, setLoading] = useState(false);
   const [exportingKey, setExportingKey] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const notify = (type: 'ok' | 'err', text: string) => {
-    setNotice({ type, text });
-    setTimeout(() => setNotice(null), 5000);
+    toast.notify(type, text);
   };
 
   const extractErr = (err: unknown) => {
@@ -349,6 +347,7 @@ export default function ReportsDashboardPage() {
   }
 
   const loadDashboardData = useCallback(async () => {
+    if (!isAdmin) return;
     setLoading(true);
     try {
       const params = { from: fromDate, to: toDate };
@@ -497,7 +496,7 @@ export default function ReportsDashboardPage() {
   return (
     <AppShell
       title={t.reports.pageTitle}
-      allowedRoles={['ADMIN', 'CASHIER', 'DOCTOR']}
+      allowedRoles={['ADMIN']}
     >
       {/* Top Date Range & Presets Bar */}
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DCEBF0] bg-white p-4 shadow-xs">
@@ -542,8 +541,6 @@ export default function ReportsDashboardPage() {
           {t.common.updateMetrics}
         </button>
       </div>
-
-      <ClinicalNotice notice={notice} />
 
       {/* Executive KPI Cards */}
       <div className="mb-6 grid gap-4 md:grid-cols-2 lg:grid-cols-4">

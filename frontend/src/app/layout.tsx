@@ -1,12 +1,13 @@
 import type { Metadata } from 'next';
 import { PersistentAppShell } from '@/components/layout/AppShell';
 import { PreferencesHydrator } from '@/components/ui/PreferencesHydrator';
+import { ToastViewport } from '@/components/ui/ToastViewport';
 import './globals.css';
 
 export const metadata: Metadata = {
   title: 'Phòng Khám Mắt Bác Sĩ Thoại | HIS Quản Lý Khám Chữa Bệnh & Liên Thông BYT',
   description:
-    'Hệ thống quản lý Phòng khám Mắt Bác sĩ Thoại — 2/4 Đường 79, phường Tân Hưng, TP.HCM (Quận 7 cũ) — ĐT: 0866 123 168',
+    'Hệ thống quản lý Phòng khám Mắt Bác sĩ Thoại — 2/4 Đường 79, phường Tân Hưng, TP.HCM — ĐT: 0909 997 989',
   icons: {
     icon: '/clinic-logo.jpg',
   },
@@ -33,6 +34,7 @@ export default function RootLayout({
       <body className="min-h-screen bg-[var(--color-background)] text-[var(--color-ink)] antialiased selection:bg-cyan-100 selection:text-cyan-950 dark:selection:bg-cyan-900 dark:selection:text-cyan-100">
         <PreferencesHydrator />
         <PersistentAppShell>{children}</PersistentAppShell>
+        <ToastViewport />
       </body>
     </html>
   );

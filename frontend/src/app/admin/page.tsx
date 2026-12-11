@@ -27,8 +27,9 @@ import {
   X,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
-import { ClinicalNotice } from '@/components/ui';
 import { XlsxImportReportBanner } from '@/components/admin/XlsxImportReportBanner';
+import { hasRole, useAuthStore } from '@/store/auth.store';
+import { toast } from '@/store/toast.store';
 import { ROOM_TYPE_BADGES, ROOM_TYPE_LABELS } from '@/lib/room-meta';
 import { apiClient } from '@/lib/api';
 import { invalidateCache } from '@/lib/client-cache';
@@ -109,8 +110,9 @@ const DRUG_TYPE_BADGE: Record<DrugType, string> = {
 
 export default function AdminCatalogsPage() {
   const { t } = useT();
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = hasRole(user, 'ADMIN');
   const [activeTab, setActiveTab] = useState<AdminTab>('clinic');
-  const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Data states
   const [clinic, setClinic] = useState<ClinicConfig | null>(null);
@@ -162,31 +164,33 @@ export default function AdminCatalogsPage() {
     healthDepartment: 'Sở Y tế TP. Hồ Chí Minh',
     organizationForm: 'Phòng khám chuyên khoa Mắt',
     province: 'TP.HCM',
-    ward: 'Phường Tân Hưng (Quận 7 cũ)',
-    address: '2/4 Đường 79, phường Tân Hưng, TP.HCM (Quận 7 cũ)',
-    phone: '0866 123 168',
-    secondaryPhone: '',
+    ward: 'Phường Tân Hưng',
+    address: '2/4 Đường 79, phường Tân Hưng, TP.HCM',
+    phone: '0909 997 989',
+    secondaryPhone: '0866 123 168',
     email: '',
     contactEmailPortal: '',
     website: '',
-    taxCode: '',
-    businessLicenseDate: '',
+    taxCode: '41G8041059',
+    businessLicenseDate: '13/06/2019',
     insuranceCode: '',
-    operatingLicenseNo: '',
-    operatingLicenseDate: '',
-    operatingLicenseIssuer: '',
-    representativeName: '',
-    representativeCccd: '',
-    representativeCchnNo: '',
-    representativeCchnDate: '',
-    representativeCchnIssuer: '',
-    workingHours: '',
-    professionalScope: '',
-    invoiceEntityName: '',
-    invoiceAddress: '',
+    operatingLicenseNo: '07746/HCM-GPHĐ',
+    operatingLicenseDate: '18/09/2019',
+    operatingLicenseIssuer: 'Sở Y tế TP. Hồ Chí Minh',
+    representativeName: 'Bác sĩ Nguyễn Thanh Thoại',
+    representativeCccd: '082073000270',
+    representativeCchnNo: '012368/HCM-CCHN',
+    representativeCchnDate: '04/12/2013',
+    representativeCchnIssuer: 'Sở Y tế TP.HCM',
+    workingHours: 'Thứ 2 - Thứ 6: 17g00 - 20g00; Thứ 7: 08g00 - 12g00',
+    professionalScope:
+      'Thực hiện kỹ thuật chuyên môn được Giám đốc Sở Y tế phê duyệt ban hành kèm theo Giấy phép hoạt động.',
+    invoiceEntityName: 'HỘ KINH DOANH PHÒNG KHÁM MẮT BÁC SĨ THOẠI',
+    invoiceAddress: '2/4 Đường 79, phường Tân Hưng, TP.HCM',
     apiEndpoint: 'https://donthuocquocgia.vn/api/v1',
     clinicToken: '',
     requireExamPaymentBeforeConsult: true,
+    enableNationalPrescriptionSync: true,
     vietqrBankBin: '',
     vietqrAccountNo: '',
     vietqrAccountName: '',
@@ -269,8 +273,7 @@ export default function AdminCatalogsPage() {
     if (type === 'ok') {
       invalidateCache('catalog:');
     }
-    setNotice({ type, text });
-    setTimeout(() => setNotice(null), 5000);
+    toast.notify(type, text);
   };
 
   const extractErr = (err: unknown) => {
@@ -280,6 +283,7 @@ export default function AdminCatalogsPage() {
   };
 
   const loadTabData = useCallback(async (tab: AdminTab) => {
+    if (!isAdmin) return;
     try {
       if (tab === 'clinic') {
         const { data } = await apiClient.get<ClinicConfig | null>('/catalogs/clinic-config');
@@ -316,6 +320,7 @@ export default function AdminCatalogsPage() {
             apiEndpoint: data.apiEndpoint,
             clinicToken: '',
             requireExamPaymentBeforeConsult: data.requireExamPaymentBeforeConsult,
+            enableNationalPrescriptionSync: data.enableNationalPrescriptionSync ?? true,
             vietqrBankBin: data.vietqrBankBin || '',
             vietqrAccountNo: data.vietqrAccountNo || '',
             vietqrAccountName: data.vietqrAccountName || '',
@@ -368,7 +373,7 @@ export default function AdminCatalogsPage() {
     } catch (err) {
       notify('err', extractErr(err));
     }
-  }, [svcSearch, stdSearch, medSearch, icdSearch]);
+  }, [isAdmin, svcSearch, stdSearch, medSearch, icdSearch]);
 
   useEffect(() => {
     void loadTabData(activeTab);
@@ -753,8 +758,6 @@ export default function AdminCatalogsPage() {
 
   return (
     <AppShell title={t.admin.pageTitle} allowedRoles={['ADMIN']}>
-      <ClinicalNotice notice={notice} />
-
       {importReport && (
         <XlsxImportReportBanner
           title={importReport.title}
@@ -1208,20 +1211,42 @@ export default function AdminCatalogsPage() {
             </div>
           </div>
 
-          <label className="flex items-center gap-2.5 text-sm font-medium text-slate-700">
-            <input
-              type="checkbox"
-              checked={clinicForm.requireExamPaymentBeforeConsult}
-              onChange={(e) =>
-                setClinicForm({
-                  ...clinicForm,
-                  requireExamPaymentBeforeConsult: e.target.checked,
-                })
-              }
-              className="h-4 w-4 accent-teal-600"
-            />
-            Bắt buộc thu tiền công khám (WAITING_PAYMENT_EXAM) trước khi đẩy vào hàng đợi bác sĩ
-          </label>
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+            <label className="flex items-center gap-2.5 text-sm font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={clinicForm.requireExamPaymentBeforeConsult}
+                onChange={(e) =>
+                  setClinicForm({
+                    ...clinicForm,
+                    requireExamPaymentBeforeConsult: e.target.checked,
+                  })
+                }
+                className="h-4 w-4 accent-teal-600"
+              />
+              Bắt buộc thu tiền công khám (WAITING_PAYMENT_EXAM) trước khi đẩy vào hàng đợi bác sĩ
+            </label>
+
+            <label className="flex items-start gap-2.5 text-sm font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={clinicForm.enableNationalPrescriptionSync}
+                onChange={(e) =>
+                  setClinicForm({
+                    ...clinicForm,
+                    enableNationalPrescriptionSync: e.target.checked,
+                  })
+                }
+                className="mt-0.5 h-4 w-4 accent-teal-600"
+              />
+              <span>
+                Bật chế độ đẩy đơn thuốc lên Cổng đơn thuốc quốc gia (donthuocquocgia.vn)
+                <span className="mt-0.5 block text-xs font-normal text-slate-500">
+                  Khi tắt, đơn thuốc vẫn được kê, in và thu tiền bình thường tại phòng khám nhưng sẽ không tự động đẩy lên cổng Bộ Y tế.
+                </span>
+              </span>
+            </label>
+          </div>
 
           <button
             type="submit"

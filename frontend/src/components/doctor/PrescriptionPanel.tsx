@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import dynamic from 'next/dynamic';
 import {
   AlertCircle,
   AlertTriangle,
@@ -67,10 +66,7 @@ import {
   summarizeCourseSlots,
   todayIsoDate,
 } from '@/lib/prescription-builder';
-const PrescriptionPrintModal = dynamic(
-  () => import('./PrescriptionPrintModal').then((m) => m.PrescriptionPrintModal),
-  { ssr: false },
-);
+import { PrescriptionPrintModal } from './PrescriptionPrintModal';
 
 export interface ExistingPrescription {
   id: string;
@@ -731,10 +727,6 @@ export function PrescriptionPanel({
     if (draftItems.length === 0) {
       errors.push('Chưa có thuốc nào trong Đơn thuốc mới');
     }
-    const missingDrugCode = draftItems.find((i) => !i.nationalDrugCode?.trim());
-    if (missingDrugCode) {
-      errors.push(`Thuốc "${missingDrugCode.medicineName}" thiếu mã dược quốc gia`);
-    }
     if (patient.isUnder72Months) {
       if (!guardian.full_name.trim() || !guardian.cccd.trim() || !guardian.phone.trim()) {
         errors.push(
@@ -804,7 +796,9 @@ export function PrescriptionPanel({
         createdPrescriptionId = data.newPrescription?.id || null;
         onNotify(
           'ok',
-          `Đã hủy đơn cũ ${data.cancelledCode} trên cổng BYT & sinh đơn mới ${data.newPrescription.nationalPrescriptionCode}!`,
+          data.nationalSyncEnabled === false
+            ? `Đã hủy đơn cũ ${data.cancelledCode} & tạo đơn mới ${data.newPrescription.nationalPrescriptionCode} (chế độ đẩy đơn QG đang TẮT)`
+            : `Đã hủy đơn cũ ${data.cancelledCode} trên cổng BYT & sinh đơn mới ${data.newPrescription.nationalPrescriptionCode}!`,
         );
         setRecreateTarget(null);
         setCancelReason('');
@@ -816,7 +810,9 @@ export function PrescriptionPanel({
         createdPrescriptionId = data.id || null;
         onNotify(
           'ok',
-          `Cho thuốc thành công! Mã đơn quốc gia: ${data.nationalPrescriptionCode} (đang đẩy ngầm lên donthuocquocgia.vn)`,
+          data.nationalSyncEnabled === false
+            ? `Cho thuốc thành công! Mã đơn: ${data.nationalPrescriptionCode} (chế độ đẩy đơn QG đang TẮT — chỉ lưu nội bộ)`
+            : `Cho thuốc thành công! Mã đơn quốc gia: ${data.nationalPrescriptionCode} (đang đẩy ngầm lên donthuocquocgia.vn)`,
         );
       }
 
@@ -2072,22 +2068,31 @@ export function PrescriptionPanel({
               </button>
             </div>
 
-            {/* Lời dặn + Tạo toa mẫu card */}
+            {/* Chú ý / Lời dặn của bác sĩ + Tạo toa mẫu card */}
             <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-2xs">
               <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0 flex-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setEditingAdvice((prev) => !prev)}
+                  className="min-w-0 flex-1 text-left text-xs"
+                >
                   {advice.trim() ? (
-                    <span className="font-medium text-slate-800">{advice}</span>
+                    <span className="font-medium text-slate-800">
+                      <span className="font-semibold text-[#0F5156]">Chú ý của bác sĩ: </span>
+                      {advice}
+                    </span>
                   ) : (
-                    <span className="text-slate-400">Không có lời dặn</span>
+                    <span className="text-slate-400">
+                      Chưa có chú ý của bác sĩ (nhấn để nhập lời dặn in trên toa thuốc)
+                    </span>
                   )}
-                </div>
+                </button>
 
                 <div className="flex shrink-0 items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setEditingAdvice((prev) => !prev)}
-                    title="Chỉnh sửa lời dặn bác sĩ"
+                    title="Chỉnh sửa chú ý / lời dặn bác sĩ"
                     className="rounded p-1 text-slate-500 transition hover:bg-slate-100 hover:text-teal-700"
                   >
                     <Pencil className="h-3.5 w-3.5" />

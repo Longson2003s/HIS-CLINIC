@@ -18,8 +18,8 @@ import {
   X,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
-import { ClinicalNotice } from '@/components/ui';
 import { apiClient } from '@/lib/api';
+import { toast } from '@/store/toast.store';
 import { getCached, setCached } from '@/lib/client-cache';
 
 const PrescriptionPrintModal = dynamic(
@@ -194,11 +194,9 @@ export default function CashierPage() {
   const [activeQrInvoice, setActiveQrInvoice] = useState<InvoiceRow | null>(null);
   const [printInvoiceId, setPrintInvoiceId] = useState<string | null>(null);
   const [printRxId, setPrintRxId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const notify = (type: 'ok' | 'err', text: string) => {
-    setNotice({ type, text });
-    setTimeout(() => setNotice(null), 5000);
+    toast.notify(type, text);
   };
 
   const extractErr = (err: unknown) => {
@@ -457,8 +455,6 @@ export default function CashierPage() {
       title={t.cashier.pageTitle}
       allowedRoles={['CASHIER', 'ADMIN']}
     >
-      <ClinicalNotice notice={notice} />
-
       {/* KPI SUMMARY: CHỈ HIỂN THỊ TỔNG DOANH THU TRONG NGÀY & KHOẢN CHỜ THU */}
       <div className="mb-6 grid gap-4 md:grid-cols-2">
         {/* NGÀY */}

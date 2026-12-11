@@ -191,6 +191,14 @@ export class UpsertClinicConfigDto {
   @IsBoolean()
   requireExamPaymentBeforeConsult?: boolean;
 
+  @ApiPropertyOptional({
+    default: true,
+    description: 'Bật/tắt chế độ đẩy đơn thuốc lên Cổng đơn thuốc quốc gia (donthuocquocgia.vn)',
+  })
+  @IsOptional()
+  @IsBoolean()
+  enableNationalPrescriptionSync?: boolean;
+
   @ApiPropertyOptional({ example: '970436' })
   @IsOptional()
   @IsString()
@@ -208,4 +216,13 @@ export class UpsertClinicConfigDto {
   @IsString()
   @MaxLength(150)
   vietqrAccountName?: string;
+}
+
+export class ToggleNationalSyncModeDto {
+  @ApiProperty({
+    example: true,
+    description: 'Bật (true) hoặc tắt (false) chế độ đẩy đơn thuốc quốc gia',
+  })
+  @IsBoolean()
+  enableNationalPrescriptionSync!: boolean;
 }

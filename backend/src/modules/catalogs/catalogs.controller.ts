@@ -22,7 +22,7 @@ import type { Response } from 'express';
 import { AuthenticatedUser, CurrentUser, Roles } from '../../common/decorators';
 import { CatalogsService } from './catalogs.service';
 import { CatalogsImportService } from './catalogs-import.service';
-import { UpsertClinicConfigDto } from './dto/clinic-config.dto';
+import { ToggleNationalSyncModeDto, UpsertClinicConfigDto } from './dto/clinic-config.dto';
 import { UpdatePrintFormTemplatesDto } from './dto/print-form-templates.dto';
 import { CreateRoomDto, UpdateRoomDto } from './dto/room.dto';
 import { CreateDoctorDto, UpdateDoctorDto } from './dto/doctor.dto';
@@ -60,6 +60,23 @@ export class CatalogsController {
     @Ip() ip: string,
   ) {
     return this.catalogsService.upsertClinicConfig(dto, actor.id, ip);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Patch('clinic-config/national-sync-mode')
+  @ApiOperation({
+    summary: '[ADMIN] Bật/tắt nhanh chế độ đẩy đơn thuốc lên Cổng đơn thuốc quốc gia',
+  })
+  toggleNationalSyncMode(
+    @Body() dto: ToggleNationalSyncModeDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Ip() ip: string,
+  ) {
+    return this.catalogsService.updateNationalSyncMode(
+      dto.enableNationalPrescriptionSync,
+      actor.id,
+      ip,
+    );
   }
 
   // --- Print Form Templates (Cấu hình nhãn & trường trên các form phiếu in) ---

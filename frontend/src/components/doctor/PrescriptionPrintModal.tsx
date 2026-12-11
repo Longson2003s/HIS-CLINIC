@@ -258,11 +258,6 @@ export function PrescriptionPrintModal({
         ? 'Nữ'
         : 'Khác';
 
-  const contactPhone = data?.guardianInfo?.phone || data?.patient.phone || '';
-  const guardianDisplay = data?.guardianInfo?.full_name
-    ? `${data.guardianInfo.full_name}${data.guardianInfo.cccd ? ` - CCCD: ${data.guardianInfo.cccd}` : ''}`
-    : '';
-
   const tpl = resolvePrintFormTemplates(data?.clinic?.printFormTemplates);
   const hdr = tpl.header;
   const rxTpl = tpl.prescription;
@@ -272,10 +267,7 @@ export function PrescriptionPrintModal({
     CLINIC_DEFAULTS.name;
   const clinicAddress =
     hdr.addressOverride.trim() || data?.clinic?.address || CLINIC_DEFAULTS.address;
-  const footerNoteLines = rxTpl.footerNotes
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const doctorNote = data?.advice?.trim() || '';
 
   return (
     <PrintModalPortal className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 p-4">
@@ -477,12 +469,12 @@ export function PrescriptionPrintModal({
               })}
             </div>
 
-            {/* Advice & Follow-up */}
-            {(data.advice || data.followUpDate) && (
+            {/* Follow-up (and Advice fallback if Doctor Note Box is hidden) */}
+            {(data.followUpDate || (!rxTpl.showFooterBox && doctorNote)) && (
               <div className="his-print-avoid-break mb-3 space-y-1 text-[13.5px]">
-                {data.advice && (
+                {!rxTpl.showFooterBox && doctorNote && (
                   <div>
-                    {rxTpl.adviceLabel} {data.advice}
+                    {rxTpl.adviceLabel} {doctorNote}
                   </div>
                 )}
                 {data.followUpDate && (
@@ -493,33 +485,33 @@ export function PrescriptionPrintModal({
               </div>
             )}
 
-            {/* Date & Doctor Signature */}
-            <div className="his-print-avoid-break mt-3 mb-10 flex justify-end print:mb-12">
-              <div className="w-64 text-center text-[13px]">
+            {/* Bottom Row: Compact Doctor Note Box (bottom-left) + Date & Doctor Signature (bottom-right) */}
+            <div
+              className={`his-print-avoid-break mt-6 flex items-end gap-6 print:mt-5 ${
+                rxTpl.showFooterBox ? 'justify-between' : 'justify-end'
+              }`}
+            >
+              {rxTpl.showFooterBox && (
+                <div className="min-h-[52px] w-[48%] max-w-[330px] rounded-[3px] border border-black/50 px-2.5 py-1.5 text-[11.5px] leading-[1.4] text-black">
+                  <div className="mb-0.5 text-[11px] font-bold">
+                    {rxTpl.doctorNoteBoxTitle || 'Chú ý của bác sĩ:'}
+                  </div>
+                  {doctorNote && (
+                    <div className="whitespace-pre-line break-words italic">{doctorNote}</div>
+                  )}
+                </div>
+              )}
+
+              <div className="w-60 shrink-0 text-center text-[13px]">
                 <div>{formatDateVi(data.createdAt)}</div>
                 {rxTpl.signatureTitle && (
                   <div className="mt-0.5 font-bold">{rxTpl.signatureTitle}</div>
                 )}
-                <div className="mt-16 font-bold print:mt-14">
+                <div className="mt-14 font-bold print:mt-12">
                   {formatDoctorSignatureName(data.doctor.fullName, rxTpl.doctorPrefix)}
                 </div>
               </div>
             </div>
-
-            {/* Footer Legal Notice Box (Standard OP004_BYT) */}
-            {rxTpl.showFooterBox && (
-              <div className="his-print-avoid-break border border-black/50 px-3 py-2 text-[11px] italic leading-[1.55] text-black">
-                {footerNoteLines.map((line, i) => (
-                  <div key={i}>{line}</div>
-                ))}
-                <div>
-                  {rxTpl.footerPhoneLabel} {contactPhone}
-                </div>
-                <div>
-                  {rxTpl.footerGuardianLabel} {guardianDisplay}
-                </div>
-              </div>
-            )}
           </div>
         )}
       </div>

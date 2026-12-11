@@ -76,7 +76,7 @@ const TRANSLATIONS = {
         pharmacyDesc:
           'Tra cứu danh mục thuốc nhỏ mắt/tra mắt chuẩn BYT, phát thuốc theo đơn bác sĩ và bán lẻ có kiểm soát tồn kho.',
         reportsTitle: 'Tổng quan & Báo cáo',
-        reportsRole: 'Quản lý / Kế toán',
+        reportsRole: 'Quản trị hệ thống',
         reportsDesc:
           'Theo dõi KPI lượt khám mắt, doanh thu viện phí & kính thuốc, mặt bệnh ICD-10 (H00-H59) và xuất Excel.',
         adminTitle: 'Quản trị & Master Data',
@@ -309,7 +309,7 @@ const TRANSLATIONS = {
         pharmacyDesc:
           'MoH-standardized ophthalmic drug catalog, prescription dispensing, and retail counter sales with stock control.',
         reportsTitle: 'Executive Dashboard & Reports',
-        reportsRole: 'Management / Finance',
+        reportsRole: 'System Admin',
         reportsDesc:
           'Track eye visits, clinical & optical revenue, ICD-10 (H00-H59) morbidity trends, MoH sync status, and Excel exports.',
         adminTitle: 'Administration & Master Data',

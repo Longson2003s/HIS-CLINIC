@@ -1,8 +1,8 @@
 'use client';
 
-import React from 'react';
-import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import React, { useEffect, useRef } from 'react';
 import { useT } from '@/lib/i18n';
+import { toast } from '@/store/toast.store';
 import { ServiceOrderStatus, VisitStatus } from '@/types/his.types';
 
 export const VISIT_STATUS_UI: Record<
@@ -106,27 +106,15 @@ export function ClinicalNotice({
 }: {
   notice: { type: 'ok' | 'err'; text: string } | null;
 }) {
-  if (!notice) return null;
-  const isOk = notice.type === 'ok';
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      aria-atomic="true"
-      className={`mb-4 flex items-center gap-2.5 rounded-xl border border-l-4 px-4 py-3 text-sm font-medium shadow-xs ${
-        isOk
-          ? 'border-emerald-200 border-l-emerald-600 bg-emerald-50/90 text-emerald-900'
-          : 'border-rose-200 border-l-rose-600 bg-rose-50/95 text-rose-900'
-      }`}
-    >
-      {isOk ? (
-        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
-      ) : (
-        <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />
-      )}
-      <span>{notice.text}</span>
-    </div>
-  );
+  const lastRef = useRef<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!notice || notice === lastRef.current) return;
+    lastRef.current = notice;
+    toast.notify(notice.type, notice.text);
+  }, [notice]);
+
+  return null;
 }
 
 export function KbdKey({ children }: { children: React.ReactNode }) {

@@ -68,6 +68,21 @@ export class NationalSyncProcessor extends WorkerHost {
       throw new Error('Chưa cấu hình ClinicConfig (ma_cskcb & clinic_token)');
     }
 
+    if (!clinicConfig.enableNationalPrescriptionSync) {
+      this.logger.log(
+        `National prescription sync mode is DISABLED — skipping push for ${prescription.nationalPrescriptionCode}`,
+      );
+      await this.prisma.nationalSyncLog.update({
+        where: { id: syncLogId },
+        data: {
+          syncStatus: NationalSyncStatus.PENDING,
+          errorMessage: 'Đã tạm dừng đẩy do chế độ liên thông đơn thuốc quốc gia đang TẮT',
+          nextRetryAt: null,
+        },
+      });
+      return;
+    }
+
     const requestPayload = this.gatewayClient.buildSubmitPayload({
       clinicConfig,
       doctor: prescription.doctor,

@@ -186,8 +186,14 @@ export class PrescriptionFormTemplateDto {
   @IsBoolean()
   showFooterBox?: boolean;
 
+  @ApiPropertyOptional({ example: 'Chú ý của bác sĩ:' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  doctorNoteBoxTitle?: string;
+
   @ApiPropertyOptional({
-    description: 'Các dòng lưu ý cố định trong khung chân trang (mỗi dòng cách nhau bởi ký tự xuống dòng)',
+    description: 'Các dòng lưu ý cố định trong khung chân trang (legacy)',
   })
   @IsOptional()
   @IsString()

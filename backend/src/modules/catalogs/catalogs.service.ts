@@ -95,6 +95,8 @@ export class CatalogsService {
       clinicToken: encryptedToken,
       requireExamPaymentBeforeConsult:
         dto.requireExamPaymentBeforeConsult ?? existing?.requireExamPaymentBeforeConsult ?? true,
+      enableNationalPrescriptionSync:
+        dto.enableNationalPrescriptionSync ?? existing?.enableNationalPrescriptionSync ?? true,
       vietqrBankBin: dto.vietqrBankBin?.trim() || null,
       vietqrAccountNo: dto.vietqrAccountNo?.trim() || null,
       vietqrAccountName: dto.vietqrAccountName?.trim() || null,
@@ -119,6 +121,7 @@ export class CatalogsService {
         clinicName: saved.clinicName,
         apiEndpoint: saved.apiEndpoint,
         requireExamPaymentBeforeConsult: saved.requireExamPaymentBeforeConsult,
+        enableNationalPrescriptionSync: saved.enableNationalPrescriptionSync,
         tokenRotated: Boolean(dto.clinicToken?.trim()),
       },
       ipAddress,
@@ -128,6 +131,46 @@ export class CatalogsService {
     return {
       ...safeResult,
       hasClinicToken: true,
+    };
+  }
+
+  async updateNationalSyncMode(
+    enableNationalPrescriptionSync: boolean,
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const existing = await this.prisma.clinicConfig.findFirst({
+      where: { isActive: true },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!existing) {
+      throw new BadRequestException(
+        'Chưa có cấu hình Cơ sở KCB. Vui lòng thiết lập tab "Cấu hình CSKCB" trước.',
+      );
+    }
+
+    const updated = await this.prisma.clinicConfig.update({
+      where: { id: existing.id },
+      data: { enableNationalPrescriptionSync },
+    });
+
+    await this.auditLog.record({
+      userId: actorId,
+      action: 'NATIONAL_RX_SYNC_MODE_TOGGLE',
+      entityType: 'ClinicConfig',
+      entityId: updated.id,
+      oldValues: {
+        enableNationalPrescriptionSync: existing.enableNationalPrescriptionSync,
+      },
+      newValues: {
+        enableNationalPrescriptionSync: updated.enableNationalPrescriptionSync,
+      },
+      ipAddress,
+    });
+
+    return {
+      enableNationalPrescriptionSync: updated.enableNationalPrescriptionSync,
     };
   }
 
@@ -1188,24 +1231,50 @@ export class CatalogsService {
   async searchIcd10(params: { search?: string; isActive?: boolean; limit?: number }) {
     const q = params.search?.trim();
     const limit = params.limit && params.limit > 0 ? Math.min(params.limit, 100) : 30;
+    const isActiveFilter = typeof params.isActive === 'boolean' ? params.isActive : true;
 
-    return this.prisma.icd10Catalog.findMany({
+    if (!q) {
+      return this.prisma.icd10Catalog.findMany({
+        where: { isActive: isActiveFilter },
+        take: limit,
+        orderBy: { code: 'asc' },
+      });
+    }
+
+    const directMatches = await this.prisma.icd10Catalog.findMany({
       where: {
-        ...(typeof params.isActive === 'boolean' ? { isActive: params.isActive } : { isActive: true }),
-        ...(q
-          ? {
-              OR: [
-                { code: { startsWith: q, mode: 'insensitive' } },
-                { code: { contains: q, mode: 'insensitive' } },
-                { nameVi: { contains: q, mode: 'insensitive' } },
-                { nameEn: { contains: q, mode: 'insensitive' } },
-              ],
-            }
-          : {}),
+        isActive: isActiveFilter,
+        OR: [
+          { code: { startsWith: q, mode: 'insensitive' } },
+          { code: { contains: q, mode: 'insensitive' } },
+          { nameVi: { contains: q, mode: 'insensitive' } },
+          { nameEn: { contains: q, mode: 'insensitive' } },
+        ],
       },
       take: limit,
       orderBy: { code: 'asc' },
     });
+
+    const normQ = normalizeVietnameseKey(q);
+    if (!normQ || directMatches.length >= limit) {
+      return directMatches;
+    }
+
+    const allActive = await this.prisma.icd10Catalog.findMany({
+      where: { isActive: isActiveFilter },
+      orderBy: { code: 'asc' },
+    });
+
+    const seen = new Set(directMatches.map((item) => item.code));
+    const accentMatches = allActive.filter((item) => {
+      if (seen.has(item.code)) return false;
+      const codeNorm = normalizeVietnameseKey(item.code);
+      const viNorm = normalizeVietnameseKey(item.nameVi);
+      const enNorm = item.nameEn ? normalizeVietnameseKey(item.nameEn) : '';
+      return codeNorm.includes(normQ) || viNorm.includes(normQ) || enNorm.includes(normQ);
+    });
+
+    return [...directMatches, ...accentMatches].slice(0, limit);
   }
 
   async createIcd10(dto: CreateIcd10Dto, actorId: string, ipAddress?: string) {

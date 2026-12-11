@@ -32,6 +32,7 @@ export interface PrescriptionFormTemplate {
   signatureTitle: string;
   doctorPrefix: string;
   showFooterBox: boolean;
+  doctorNoteBoxTitle: string;
   footerNotes: string;
   footerPhoneLabel: string;
   footerGuardianLabel: string;
@@ -134,12 +135,10 @@ export const DEFAULT_PRINT_FORM_TEMPLATES: ResolvedPrintFormTemplates = {
     signatureTitle: '',
     doctorPrefix: 'BS',
     showFooterBox: true,
-    footerNotes: [
-      'Xin vui lòng mang theo toa thuốc khi tái khám.',
-      'Đơn thuốc này có giá trị mua, lĩnh trong vòng 5 ngày kể từ khi kê đơn.',
-    ].join('\n'),
-    footerPhoneLabel: 'Số điện thoại liên hệ:',
-    footerGuardianLabel: 'Họ và tên người đưa trẻ đến khám bệnh, chữa bệnh:',
+    doctorNoteBoxTitle: 'Chú ý của bác sĩ:',
+    footerNotes: '',
+    footerPhoneLabel: '',
+    footerGuardianLabel: '',
   },
   ophthalmology: {
     formCode: 'OP002_BYT',

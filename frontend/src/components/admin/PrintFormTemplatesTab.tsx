@@ -587,36 +587,17 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
 
               <div className="space-y-3 border-t border-slate-100 pt-3">
                 <FieldToggle
-                  label="Hiển thị khung lưu ý pháp lý cuối đơn thuốc"
+                  label="Hiển thị ô chú ý của bác sĩ (góc dưới bên trái)"
                   checked={form.prescription.showFooterBox}
                   onChange={(v) => updatePrescription('showFooterBox', v)}
                 />
                 {form.prescription.showFooterBox && (
-                  <div className="space-y-3">
-                    <label className="block space-y-1">
-                      <span className="block text-xs font-semibold text-slate-700">
-                        Các dòng lưu ý cố định (mỗi dòng 1 ý)
-                      </span>
-                      <textarea
-                        rows={3}
-                        value={form.prescription.footerNotes}
-                        onChange={(e) => updatePrescription('footerNotes', e.target.value)}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0E7490] focus:ring-1 focus:ring-[#0E7490] focus:outline-none"
-                      />
-                    </label>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <FieldInput
-                        label="Nhãn SĐT liên hệ cuối đơn"
-                        value={form.prescription.footerPhoneLabel}
-                        onChange={(v) => updatePrescription('footerPhoneLabel', v)}
-                      />
-                      <FieldInput
-                        label="Nhãn người đưa trẻ đến khám"
-                        value={form.prescription.footerGuardianLabel}
-                        onChange={(v) => updatePrescription('footerGuardianLabel', v)}
-                      />
-                    </div>
-                  </div>
+                  <FieldInput
+                    label="Tiêu đề ô chú ý của bác sĩ"
+                    value={form.prescription.doctorNoteBoxTitle}
+                    onChange={(v) => updatePrescription('doctorNoteBoxTitle', v)}
+                    placeholder="Chú ý của bác sĩ:"
+                  />
                 )}
               </div>
             </div>
@@ -1025,37 +1006,37 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
                 </div>
 
                 <div className="text-[10.5px]">
-                  <div>{form.prescription.adviceLabel} Tránh dụi mắt, vệ sinh tay trước khi nhỏ.</div>
+                  {!form.prescription.showFooterBox && (
+                    <div>{form.prescription.adviceLabel} Tránh dụi mắt, vệ sinh tay trước khi nhỏ.</div>
+                  )}
                   <div>{form.prescription.followUpLabel} 11/12/2026</div>
                 </div>
 
-                <div className="flex justify-end pt-1">
-                  <div className="w-40 text-center text-[10px]">
+                <div
+                  className={`flex items-end gap-3 pt-2 ${
+                    form.prescription.showFooterBox ? 'justify-between' : 'justify-end'
+                  }`}
+                >
+                  {form.prescription.showFooterBox && (
+                    <div className="min-h-[40px] w-[48%] rounded-[2px] border border-black/50 px-2 py-1 text-[9px] leading-snug">
+                      <div className="font-bold">
+                        {form.prescription.doctorNoteBoxTitle || 'Chú ý của bác sĩ:'}
+                      </div>
+                      <div className="italic">Tránh dụi mắt, vệ sinh tay trước khi nhỏ.</div>
+                    </div>
+                  )}
+                  <div className="w-40 shrink-0 text-center text-[10px]">
                     <div>Ngày 04 tháng 12 năm 2026</div>
                     {form.prescription.signatureTitle && (
                       <div className="font-bold">{form.prescription.signatureTitle}</div>
                     )}
                     <div className="mt-7 font-bold">
                       {form.prescription.doctorPrefix
-                        ? `${form.prescription.doctorPrefix} Trần Minh Khôi`
-                        : 'Trần Minh Khôi'}
+                        ? `${form.prescription.doctorPrefix} Nguyễn Thanh Thoại`
+                        : 'Nguyễn Thanh Thoại'}
                     </div>
                   </div>
                 </div>
-
-                {form.prescription.showFooterBox && (
-                  <div className="border border-black/50 px-2 py-1.5 text-[9px] italic leading-relaxed">
-                    {form.prescription.footerNotes
-                      .split('\n')
-                      .map((line) => line.trim())
-                      .filter(Boolean)
-                      .map((line, i) => (
-                        <div key={i}>{line}</div>
-                      ))}
-                    <div>{form.prescription.footerPhoneLabel} 0901234567</div>
-                    <div>{form.prescription.footerGuardianLabel}</div>
-                  </div>
-                )}
               </div>
             )}
 
@@ -1129,7 +1110,7 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
                     {form.ophthalmology.signatureTitle && (
                       <div className="font-bold">{form.ophthalmology.signatureTitle}</div>
                     )}
-                    <div className="mt-6 font-bold">BS.CKII Trần Minh Khôi</div>
+                    <div className="mt-6 font-bold">BS. Nguyễn Thanh Thoại</div>
                   </div>
                 </div>
 

@@ -96,7 +96,8 @@ export class PrescriptionsService {
     if (!doctor || !doctor.isActive) {
       throw new BadRequestException('Hồ sơ bác sĩ không tồn tại hoặc đã ngừng hoạt động');
     }
-    if (!doctor.maLienThongBacSi?.trim() || !doctor.doctorToken?.trim()) {
+    const nationalSyncEnabled = clinicConfig.enableNationalPrescriptionSync ?? true;
+    if (nationalSyncEnabled && (!doctor.maLienThongBacSi?.trim() || !doctor.doctorToken?.trim())) {
       throw new BadRequestException(
         `Bác sĩ ${doctor.fullName} chưa cấu hình mã liên thông hoặc doctor_token BYT`,
       );
@@ -125,6 +126,7 @@ export class PrescriptionsService {
     });
     const medMap = new Map(medicines.map((m) => [m.id, m]));
 
+    const warnings: string[] = [];
     const preparedItems = params.items.map((item) => {
       const med = medMap.get(item.medicineId);
       if (!med) {
@@ -132,16 +134,18 @@ export class PrescriptionsService {
       }
       const drugCodeCheck = validateVietnamNationalDrugCode(med.nationalDrugCode);
       if (!drugCodeCheck.valid) {
-        throw new BadRequestException(
-          `PRE-VALIDATION FAILED: Thuốc "${med.name}" có Mã dược quốc gia "${med.nationalDrugCode || ''}" chưa đúng chuẩn Bộ Y tế (${drugCodeCheck.reason}), không thể liên thông donthuocquocgia.vn`,
-        );
+        const warningMsg = `Thuốc "${med.name}" có Mã dược quốc gia "${med.nationalDrugCode || ''}" chưa đúng chuẩn Bộ Y tế (${drugCodeCheck.reason})`;
+        warnings.push(warningMsg);
+        this.logger.warn(`Prescription drug code warning (bypassed): ${warningMsg}`);
       }
+      const resolvedDrugCode =
+        drugCodeCheck.normalized || med.nationalDrugCode?.trim() || med.internalCode;
       const unitPrice = Number(med.unitPrice);
       const totalPrice = Number((unitPrice * item.quantity).toFixed(2));
       return {
         medicine: med,
         medicineId: med.id,
-        nationalDrugCode: drugCodeCheck.normalized,
+        nationalDrugCode: resolvedDrugCode,
         medicineName: med.name,
         unit: med.unit,
         quantity: item.quantity,
@@ -218,6 +222,7 @@ export class PrescriptionsService {
       doctor,
       normalizedIcd10,
       preparedItems,
+      warnings,
       resolvedGuardian,
       resolvedWeight,
       prescriptionType,
@@ -243,6 +248,8 @@ export class PrescriptionsService {
       guardianInfo: dto.guardianInfo,
       patientWeightKg: dto.patientWeightKg,
     });
+
+    const nationalSyncEnabled = prep.clinicConfig.enableNationalPrescriptionSync ?? true;
 
     const initialPayload = this.gatewayClient.buildSubmitPayload({
       clinicConfig: prep.clinicConfig,
@@ -289,15 +296,17 @@ export class PrescriptionsService {
         },
       });
 
-      const createdLog = await tx.nationalSyncLog.create({
-        data: {
-          prescriptionId: createdRx.id,
-          action: NationalSyncAction.SUBMIT,
-          syncStatus: NationalSyncStatus.PENDING,
-          retryCount: 0,
-          requestPayload: initialPayload as Prisma.InputJsonValue,
-        },
-      });
+      const createdLog = nationalSyncEnabled
+        ? await tx.nationalSyncLog.create({
+            data: {
+              prescriptionId: createdRx.id,
+              action: NationalSyncAction.SUBMIT,
+              syncStatus: NationalSyncStatus.PENDING,
+              retryCount: 0,
+              requestPayload: initialPayload as Prisma.InputJsonValue,
+            },
+          })
+        : null;
 
       // Transition visit -> COMPLETED & persist final ICD-10
       await tx.visit.update({
@@ -315,27 +324,29 @@ export class PrescriptionsService {
       return { prescription: createdRx, syncLog: createdLog };
     });
 
-    // Push async BullMQ sync job (non-blocking for doctor!)
+    // Push async BullMQ sync job only when national sync mode is enabled
     let jobId: string | null = null;
-    try {
-      jobId = await this.nationalSyncService.enqueuePrescriptionSync(prescription.id, syncLog.id);
-    } catch (err) {
-      this.logger.error(
-        `Failed to enqueue BullMQ job for ${prescription.nationalPrescriptionCode} (Redis offline?): ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
-      await this.prisma.nationalSyncLog.update({
-        where: { id: syncLog.id },
-        data: {
-          syncStatus: NationalSyncStatus.FAILED,
-          errorMessage: 'Không thể kết nối Redis Queue để đẩy đơn thuốc quốc gia — vui lòng bấm Retry',
-        },
-      });
-      await this.prisma.prescription.update({
-        where: { id: prescription.id },
-        data: { syncStatus: NationalSyncStatus.FAILED },
-      });
+    if (nationalSyncEnabled && syncLog) {
+      try {
+        jobId = await this.nationalSyncService.enqueuePrescriptionSync(prescription.id, syncLog.id);
+      } catch (err) {
+        this.logger.error(
+          `Failed to enqueue BullMQ job for ${prescription.nationalPrescriptionCode} (Redis offline?): ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+        await this.prisma.nationalSyncLog.update({
+          where: { id: syncLog.id },
+          data: {
+            syncStatus: NationalSyncStatus.FAILED,
+            errorMessage: 'Không thể kết nối Redis Queue để đẩy đơn thuốc quốc gia — vui lòng bấm Retry',
+          },
+        });
+        await this.prisma.prescription.update({
+          where: { id: prescription.id },
+          data: { syncStatus: NationalSyncStatus.FAILED },
+        });
+      }
     }
 
     await this.auditLog.record({
@@ -347,6 +358,7 @@ export class PrescriptionsService {
         nationalPrescriptionCode: prescription.nationalPrescriptionCode,
         prescriptionType: prescription.prescriptionType,
         itemCount: prescription.items.length,
+        nationalSyncEnabled,
         bullmqJobId: jobId,
       },
       ipAddress,
@@ -354,6 +366,7 @@ export class PrescriptionsService {
 
     return {
       ...prescription,
+      nationalSyncEnabled,
       queuedJobId: jobId,
     };
   }
@@ -385,11 +398,16 @@ export class PrescriptionsService {
       orderBy: { createdAt: 'desc' },
     });
 
-    // Nếu đơn đã đồng bộ SUCCESS lên cổng BYT -> bắt buộc gọi API Hủy đơn trên cổng BYT trước!
-    let cancelGatewayRes: Record<string, unknown> = { skipped: 'Prescription not yet synced to BYT' };
+    // Nếu đơn đã đồng bộ SUCCESS lên cổng BYT và chế độ đẩy đơn QG đang bật -> gọi API Hủy trên cổng BYT
+    const nationalSyncEnabled = clinicConfig?.enableNationalPrescriptionSync ?? true;
+    let cancelGatewayRes: Record<string, unknown> = {
+      skipped: nationalSyncEnabled
+        ? 'Prescription not yet synced to BYT'
+        : 'National prescription sync mode is disabled',
+    };
     let cancelHttpStatus: number | null = null;
 
-    if (existing.syncStatus === NationalSyncStatus.SUCCESS) {
+    if (existing.syncStatus === NationalSyncStatus.SUCCESS && nationalSyncEnabled) {
       if (!clinicConfig) {
         throw new BadRequestException('Thiếu cấu hình CSKCB để gọi API hủy đơn cổng BYT');
       }
@@ -486,13 +504,17 @@ export class PrescriptionsService {
       patientWeightKg: dto.patientWeightKg,
     });
 
-    // Step 1: Call BYT Cancel API for old prescription if already SUCCESS
+    const nationalSyncEnabled = prep.clinicConfig.enableNationalPrescriptionSync ?? true;
+
+    // Step 1: Call BYT Cancel API for old prescription if already SUCCESS and national sync is enabled
     let cancelHttpStatus: number | null = null;
     let cancelGatewayRes: Record<string, unknown> = {
-      note: 'Old prescription was not SUCCESS on BYT yet',
+      note: nationalSyncEnabled
+        ? 'Old prescription was not SUCCESS on BYT yet'
+        : 'National prescription sync mode is disabled',
     };
 
-    if (oldRx.syncStatus === NationalSyncStatus.SUCCESS) {
+    if (oldRx.syncStatus === NationalSyncStatus.SUCCESS && nationalSyncEnabled) {
       const res = await this.gatewayClient.cancelPrescription({
         apiEndpoint: prep.clinicConfig.apiEndpoint,
         maCskcb: prep.clinicConfig.maCskcb,
@@ -580,15 +602,17 @@ export class PrescriptionsService {
         },
       });
 
-      const createdNewLog = await tx.nationalSyncLog.create({
-        data: {
-          prescriptionId: createdNew.id,
-          action: NationalSyncAction.SUBMIT,
-          syncStatus: NationalSyncStatus.PENDING,
-          retryCount: 0,
-          requestPayload: newInitialPayload as Prisma.InputJsonValue,
-        },
-      });
+      const createdNewLog = nationalSyncEnabled
+        ? await tx.nationalSyncLog.create({
+            data: {
+              prescriptionId: createdNew.id,
+              action: NationalSyncAction.SUBMIT,
+              syncStatus: NationalSyncStatus.PENDING,
+              retryCount: 0,
+              requestPayload: newInitialPayload as Prisma.InputJsonValue,
+            },
+          })
+        : null;
 
       await tx.visit.update({
         where: { id: prep.visit.id },
@@ -601,30 +625,32 @@ export class PrescriptionsService {
       return { newPrescription: createdNew, newSyncLog: createdNewLog };
     });
 
-    // Step 4: Enqueue new prescription to BullMQ
+    // Step 4: Enqueue new prescription to BullMQ only when national sync mode is enabled
     let jobId: string | null = null;
-    try {
-      jobId = await this.nationalSyncService.enqueuePrescriptionSync(
-        newPrescription.id,
-        newSyncLog.id,
-      );
-    } catch (err) {
-      this.logger.error(
-        `Failed to enqueue BullMQ job for replacement Rx ${newPrescription.nationalPrescriptionCode}: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
-      await this.prisma.nationalSyncLog.update({
-        where: { id: newSyncLog.id },
-        data: {
-          syncStatus: NationalSyncStatus.FAILED,
-          errorMessage: 'Không thể kết nối Redis Queue — vui lòng bấm Retry',
-        },
-      });
-      await this.prisma.prescription.update({
-        where: { id: newPrescription.id },
-        data: { syncStatus: NationalSyncStatus.FAILED },
-      });
+    if (nationalSyncEnabled && newSyncLog) {
+      try {
+        jobId = await this.nationalSyncService.enqueuePrescriptionSync(
+          newPrescription.id,
+          newSyncLog.id,
+        );
+      } catch (err) {
+        this.logger.error(
+          `Failed to enqueue BullMQ job for replacement Rx ${newPrescription.nationalPrescriptionCode}: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+        await this.prisma.nationalSyncLog.update({
+          where: { id: newSyncLog.id },
+          data: {
+            syncStatus: NationalSyncStatus.FAILED,
+            errorMessage: 'Không thể kết nối Redis Queue — vui lòng bấm Retry',
+          },
+        });
+        await this.prisma.prescription.update({
+          where: { id: newPrescription.id },
+          data: { syncStatus: NationalSyncStatus.FAILED },
+        });
+      }
     }
 
     await this.auditLog.record({
@@ -640,6 +666,7 @@ export class PrescriptionsService {
         newPrescriptionId: newPrescription.id,
         newCode: newPrescription.nationalPrescriptionCode,
         cancelReason: dto.cancelReason.trim(),
+        nationalSyncEnabled,
         bullmqJobId: jobId,
       },
       ipAddress,
@@ -648,6 +675,7 @@ export class PrescriptionsService {
     return {
       cancelledCode: oldRx.nationalPrescriptionCode,
       newPrescription,
+      nationalSyncEnabled,
       queuedJobId: jobId,
     };
   }
@@ -674,6 +702,11 @@ export class PrescriptionsService {
       orderBy: { createdAt: 'desc' },
     });
     if (!clinicConfig) throw new BadRequestException('Thiếu cấu hình CSKCB');
+    if (!clinicConfig.enableNationalPrescriptionSync) {
+      throw new BadRequestException(
+        'Chế độ đẩy đơn thuốc quốc gia đang TẮT. Vui lòng bật lại trong Quản trị > Liên thông Đơn QG trước khi đẩy đơn.',
+      );
+    }
 
     const payload = this.gatewayClient.buildSubmitPayload({
       clinicConfig,
@@ -1011,6 +1044,7 @@ export class PrescriptionsService {
     return {
       gateway: {
         configured: Boolean(clinicConfig && clinicConfig.maCskcb && clinicConfig.clinicToken),
+        enabled: clinicConfig?.enableNationalPrescriptionSync ?? true,
         maCskcb: clinicConfig?.maCskcb || null,
         clinicName: clinicConfig?.clinicName || null,
         apiEndpoint: clinicConfig?.apiEndpoint || 'https://donthuocquocgia.vn/api/v1',
@@ -1037,6 +1071,11 @@ export class PrescriptionsService {
     if (!clinicConfig || !/^[A-Za-z0-9]{5}$/.test(clinicConfig.maCskcb)) {
       throw new BadRequestException(
         'Chưa cấu hình Mã CSKCB 5 ký tự (clinic_configs) để liên thông Cổng đơn thuốc quốc gia',
+      );
+    }
+    if (!clinicConfig.enableNationalPrescriptionSync) {
+      throw new BadRequestException(
+        'Chế độ đẩy đơn thuốc quốc gia đang TẮT. Vui lòng bật lại trước khi liên thông hàng loạt.',
       );
     }
 
@@ -1290,7 +1329,7 @@ export class PrescriptionsService {
           }
         }
 
-        if (rx.status === PrescriptionStatus.ACTIVE) {
+        if (rx.status === PrescriptionStatus.ACTIVE && clinicConfig.enableNationalPrescriptionSync) {
           return tx.nationalSyncLog.create({
             data: {
               prescriptionId: rx.id,

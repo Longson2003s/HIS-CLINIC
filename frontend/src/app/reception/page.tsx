@@ -14,11 +14,11 @@ import {
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
 import {
-  ClinicalNotice,
   KbdKey,
   VISIT_STATUS_UI,
   VisitStatusBadge,
 } from '@/components/ui';
+import { toast } from '@/store/toast.store';
 import { apiClient } from '@/lib/api';
 import { getCached, isCacheFresh, setCached } from '@/lib/client-cache';
 import { useT } from '@/lib/i18n';
@@ -49,7 +49,6 @@ export default function ReceptionPage() {
   const { t, visitStatusLabel } = useT();
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [clinicConfig, setClinicConfig] = useState<ClinicConfig | null>(
     () => getCached<ClinicConfig | null>('catalog:clinic-config') ?? null,
   );
@@ -123,8 +122,7 @@ export default function ReceptionPage() {
   );
 
   const notify = (type: 'ok' | 'err', text: string) => {
-    setNotice({ type, text });
-    setTimeout(() => setNotice(null), 5000);
+    toast.notify(type, text);
   };
 
   const extractErr = (err: unknown) => {
@@ -411,8 +409,6 @@ export default function ReceptionPage() {
           </div>
         )}
       </div>
-
-      <ClinicalNotice notice={notice} />
 
       {/* TOP GRID: Patient Search + Visit Intake */}
       <div className="mb-6 grid gap-5 lg:grid-cols-12">

@@ -12,9 +12,9 @@ import {
 import { AppShell } from '@/components/layout';
 import {
   ClinicalEmptyState,
-  ClinicalNotice,
   ServiceOrderStatusBadge,
 } from '@/components/ui';
+import { toast } from '@/store/toast.store';
 import { apiClient } from '@/lib/api';
 import { getCached, setCached } from '@/lib/client-cache';
 import { useT } from '@/lib/i18n';
@@ -52,7 +52,6 @@ export default function ClsRoomPage() {
   const [resultSummary, setResultSummary] = useState('');
   const [metricsText, setMetricsText] = useState('');
   const [isAbnormal, setIsAbnormal] = useState(false);
-  const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const EYE_CLS_TEMPLATES = [
     {
@@ -78,8 +77,7 @@ export default function ClsRoomPage() {
   ];
 
   const notify = (type: 'ok' | 'err', text: string) => {
-    setNotice({ type, text });
-    setTimeout(() => setNotice(null), 5000);
+    toast.notify(type, text);
   };
 
   const extractErr = (err: unknown) => {
@@ -156,8 +154,6 @@ export default function ClsRoomPage() {
       title={t.cls.pageTitle}
       allowedRoles={['DOCTOR', 'ADMIN']}
     >
-      <ClinicalNotice notice={notice} />
-
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DCEBF0] bg-white p-4 shadow-xs">
         <div className="flex items-center gap-2.5 text-xs text-slate-600">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-600 ring-1 ring-rose-200/80">

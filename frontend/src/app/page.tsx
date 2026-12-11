@@ -19,15 +19,26 @@ import {
 import { PreferencesControls } from '@/components/ui/PreferencesControls';
 import { CLINIC_DEFAULTS } from '@/lib/clinic-defaults';
 import { useT } from '@/lib/i18n';
+import { hasAnyRole, useAuthStore } from '@/store/auth.store';
+import { UserRole } from '@/types/his.types';
 
 export default function HomePage() {
   const { t } = useT();
+  const { user, hydrated } = useAuthStore();
 
-  const modules = [
+  const modules: Array<{
+    title: string;
+    role: string;
+    href: string;
+    roles: UserRole[];
+    icon: React.ComponentType<{ className?: string }>;
+    desc: string;
+  }> = [
     {
       title: t.home.modules.receptionTitle,
       role: t.home.modules.receptionRole,
       href: '/reception',
+      roles: ['RECEPTIONIST', 'ADMIN'],
       icon: ClipboardList,
       desc: t.home.modules.receptionDesc,
     },
@@ -35,6 +46,7 @@ export default function HomePage() {
       title: t.home.modules.doctorTitle,
       role: t.home.modules.doctorRole,
       href: '/doctor',
+      roles: ['DOCTOR', 'ADMIN'],
       icon: Stethoscope,
       desc: t.home.modules.doctorDesc,
     },
@@ -42,6 +54,7 @@ export default function HomePage() {
       title: t.home.modules.clsTitle,
       role: t.home.modules.clsRole,
       href: '/cls',
+      roles: ['DOCTOR', 'ADMIN'],
       icon: FlaskConical,
       desc: t.home.modules.clsDesc,
     },
@@ -49,6 +62,7 @@ export default function HomePage() {
       title: t.home.modules.cashierTitle,
       role: t.home.modules.cashierRole,
       href: '/cashier',
+      roles: ['CASHIER', 'ADMIN'],
       icon: Receipt,
       desc: t.home.modules.cashierDesc,
     },
@@ -56,6 +70,7 @@ export default function HomePage() {
       title: t.home.modules.opticalTitle,
       role: t.home.modules.opticalRole,
       href: '/optical',
+      roles: ['CASHIER', 'DOCTOR', 'ADMIN'],
       icon: Glasses,
       desc: t.home.modules.opticalDesc,
     },
@@ -63,6 +78,7 @@ export default function HomePage() {
       title: t.home.modules.pharmacyTitle,
       role: t.home.modules.pharmacyRole,
       href: '/pharmacy',
+      roles: ['CASHIER', 'DOCTOR', 'ADMIN'],
       icon: Pill,
       desc: t.home.modules.pharmacyDesc,
     },
@@ -70,6 +86,7 @@ export default function HomePage() {
       title: t.home.modules.reportsTitle,
       role: t.home.modules.reportsRole,
       href: '/reports',
+      roles: ['ADMIN'],
       icon: LayoutDashboard,
       desc: t.home.modules.reportsDesc,
     },
@@ -77,10 +94,14 @@ export default function HomePage() {
       title: t.home.modules.adminTitle,
       role: t.home.modules.adminRole,
       href: '/admin',
+      roles: ['ADMIN'],
       icon: Settings,
       desc: t.home.modules.adminDesc,
     },
   ];
+
+  const visibleModules =
+    hydrated && user ? modules.filter((item) => hasAnyRole(user, item.roles)) : modules;
 
   return (
     <div className="min-h-screen bg-[#F3FAFC]">
@@ -193,7 +214,7 @@ export default function HomePage() {
           </div>
 
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {modules.map((item) => {
+            {visibleModules.map((item) => {
               const Icon = item.icon;
               return (
                 <Link

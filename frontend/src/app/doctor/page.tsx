@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
   Activity,
@@ -28,11 +28,11 @@ import {
 import { AppShell } from '@/components/layout';
 import {
   ClinicalEmptyState,
-  ClinicalNotice,
   KbdKey,
   ServiceOrderStatusBadge,
   VisitStatusBadge,
 } from '@/components/ui';
+import { toast } from '@/store/toast.store';
 import { ClinicalSectionBar } from '@/components/doctor/ClinicalSectionBar';
 import type { ExistingPrescription } from '@/components/doctor/PrescriptionPanel';
 import type { OphthalmologyPrintData } from '@/components/doctor/OphthalmologyPrintModal';
@@ -158,7 +158,6 @@ function defaultEyeExamState(): EyeExamRecord {
 
 export default function DoctorConsultationPage() {
   const { t } = useT();
-  const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [queue, setQueue] = useState<DoctorQueueRow[]>(
     () => getCached<DoctorQueueRow[]>('doctor:queue') ?? [],
   );
@@ -220,6 +219,9 @@ export default function DoctorConsultationPage() {
   // ICD-10 fast search
   const [icdQuery, setIcdQuery] = useState('');
   const [icdSuggestions, setIcdSuggestions] = useState<Icd10Item[]>([]);
+  const [icdDropdownOpen, setIcdDropdownOpen] = useState(false);
+  const [icdLoading, setIcdLoading] = useState(false);
+  const icdContainerRef = useRef<HTMLDivElement>(null);
 
   // CLS Order selector
   const [selectedClsServiceId, setSelectedClsServiceId] = useState(
@@ -228,8 +230,7 @@ export default function DoctorConsultationPage() {
   const [clsIndication, setClsIndication] = useState('');
 
   const notify = (type: 'ok' | 'err', text: string) => {
-    setNotice({ type, text });
-    setTimeout(() => setNotice(null), 5000);
+    toast.notify(type, text);
   };
 
   const extractErr = (err: unknown) => {
@@ -294,24 +295,44 @@ export default function DoctorConsultationPage() {
     void loadClsServices();
   }, [loadQueue]);
 
-  // Debounced ICD-10 autocomplete
+  // Close ICD-10 dropdown on outside click (keeps scrollbar dragging inside container working)
   useEffect(() => {
-    if (!icdQuery.trim()) {
-      setIcdSuggestions([]);
-      return;
-    }
+    if (!icdDropdownOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (icdContainerRef.current && !icdContainerRef.current.contains(e.target as Node)) {
+        setIcdDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => document.removeEventListener('mousedown', handlePointerDown);
+  }, [icdDropdownOpen]);
+
+  // Debounced ICD-10 autocomplete (also loads browsable list when input is focused)
+  useEffect(() => {
+    if (!icdDropdownOpen) return;
+    let cancelled = false;
+    const q = icdQuery.trim();
     const timer = setTimeout(async () => {
+      setIcdLoading(true);
       try {
         const { data } = await apiClient.get<Icd10Item[]>('/catalogs/icd10', {
-          params: { search: icdQuery.trim(), limit: 10 },
+          params: {
+            ...(q ? { search: q } : {}),
+            limit: 50,
+          },
         });
-        setIcdSuggestions(data);
+        if (!cancelled) setIcdSuggestions(data);
       } catch {
         // ignore
+      } finally {
+        if (!cancelled) setIcdLoading(false);
       }
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [icdQuery]);
+    }, q ? 150 : 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [icdQuery, icdDropdownOpen]);
 
   const handleOpenVisit = useCallback(async (visitId: string, autoStart = true) => {
     try {
@@ -323,6 +344,8 @@ export default function DoctorConsultationPage() {
         : await apiClient.get<VisitDetail>(endpoint);
       if (visit?.id !== data.id) {
         collapseAllSections();
+        setIcdQuery('');
+        setIcdDropdownOpen(false);
       }
       hydrateChart(data);
       void loadQueue();
@@ -409,14 +432,17 @@ export default function DoctorConsultationPage() {
   }, [handleSaveClinical, handleOpenVisit, queue, visit]);
 
   function addIcd10(item: Icd10Item) {
-    if (icd10Selected.some((x) => x.code === item.code)) return;
+    if (icd10Selected.some((x) => x.code === item.code)) {
+      setIcdDropdownOpen(false);
+      return;
+    }
     const next: Icd10Entry[] = [
       ...icd10Selected,
       { code: item.code, name: item.nameVi, is_primary: icd10Selected.length === 0 },
     ];
     setIcd10Selected(next);
     setIcdQuery('');
-    setIcdSuggestions([]);
+    setIcdDropdownOpen(false);
   }
 
   function updateIcd10Name(code: string, name: string) {
@@ -550,8 +576,6 @@ export default function DoctorConsultationPage() {
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> {t.common.refreshQueue}
         </button>
       </div>
-
-      <ClinicalNotice notice={notice} />
 
       <div className="grid gap-5 lg:grid-cols-12">
         {/* LEFT: Doctor Room Queue */}
@@ -1144,7 +1168,7 @@ export default function DoctorConsultationPage() {
                     </div>
 
                     {/* ICD-10 Autocomplete Selector */}
-                    <div>
+                    <div ref={icdContainerRef}>
                       <label className="mb-1 block text-xs font-semibold text-[#164E63]">
                         Chẩn đoán chuẩn ICD-10 (Bệnh chính &amp; Bệnh kèm)
                       </label>
@@ -1155,26 +1179,83 @@ export default function DoctorConsultationPage() {
                         />
                         <input
                           value={icdQuery}
-                          onChange={(e) => setIcdQuery(e.target.value)}
+                          onFocus={() => setIcdDropdownOpen(true)}
+                          onChange={(e) => {
+                            setIcdQuery(e.target.value);
+                            setIcdDropdownOpen(true);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') {
+                              setIcdDropdownOpen(false);
+                            }
+                          }}
                           placeholder="Gõ mã ICD-10 (VD: H52.1, H10.9) hoặc tên bệnh..."
-                          className="w-full rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] py-2 pr-3 pl-9 text-sm"
+                          className="w-full rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] py-2 pr-9 pl-9 text-sm outline-none focus:border-[#0E7490] focus:ring-2 focus:ring-cyan-100"
                         />
-                        {icdSuggestions.length > 0 && (
-                          <div className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-xl border border-[#CBE4EC] bg-white shadow-lg">
-                            {icdSuggestions.map((s) => (
-                              <button
-                                key={s.code}
-                                type="button"
-                                onClick={() => addIcd10(s)}
-                                className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs transition hover:bg-[#ECFEFF]"
-                              >
-                                <span className="font-mono font-bold text-[#0E7490]">{s.code}</span>
-                                <span className="text-slate-800">{s.nameVi}</span>
-                              </button>
-                            ))}
-                          </div>
+                        {icdQuery && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIcdQuery('');
+                              setIcdDropdownOpen(true);
+                            }}
+                            aria-label="Xóa từ khóa tìm kiếm ICD-10"
+                            className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
                         )}
                       </div>
+                      {icdDropdownOpen && (
+                        <div
+                          role="listbox"
+                          aria-label="Danh sách mã bệnh ICD-10"
+                          className="mt-1.5 max-h-64 overflow-y-auto overscroll-contain rounded-xl border border-[#CBE4EC] bg-white py-1 shadow-md"
+                        >
+                          {icdLoading && icdSuggestions.length === 0 ? (
+                            <div className="px-3.5 py-3 text-center text-xs text-slate-400">
+                              Đang tìm mã bệnh ICD-10...
+                            </div>
+                          ) : icdSuggestions.length === 0 ? (
+                            <div className="px-3.5 py-3 text-center text-xs text-slate-500">
+                              Không tìm thấy mã bệnh ICD-10 phù hợp
+                              {icdQuery.trim() ? ` cho "${icdQuery.trim()}"` : ''}.
+                            </div>
+                          ) : (
+                            icdSuggestions.map((s) => {
+                              const alreadySelected = icd10Selected.some(
+                                (x) => x.code === s.code,
+                              );
+                              return (
+                                <button
+                                  key={s.code}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={alreadySelected}
+                                  onClick={() => addIcd10(s)}
+                                  className={`flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs transition ${
+                                    alreadySelected
+                                      ? 'bg-[#ECFEFF]/60 text-slate-500'
+                                      : 'hover:bg-[#ECFEFF]'
+                                  }`}
+                                >
+                                  <span className="flex min-w-0 items-center gap-2">
+                                    <span className="shrink-0 font-mono font-bold text-[#0E7490]">
+                                      {s.code}
+                                    </span>
+                                    <span className="truncate text-slate-800">{s.nameVi}</span>
+                                  </span>
+                                  {alreadySelected && (
+                                    <span className="shrink-0 rounded-md bg-[#ECFEFF] px-1.5 py-0.5 text-[10px] font-semibold text-[#0E7490]">
+                                      Đã chọn
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      )}
 
                       {icd10Selected.length > 0 && (
                         <div className="mt-2.5 space-y-2">

@@ -4,13 +4,16 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  CloudOff,
   CloudUpload,
+  Power,
   RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
+import { invalidateCache } from '@/lib/client-cache';
 import { NationalSyncOverviewResponse, NationalSyncStatus } from '@/types/his.types';
 
 interface Props {
@@ -35,6 +38,7 @@ export function NationalRxSyncTab({ onNotify }: Props) {
   const [loading, setLoading] = useState(false);
   const [syncingAll, setSyncingAll] = useState(false);
   const [standardizing, setStandardizing] = useState(false);
+  const [togglingMode, setTogglingMode] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [search, setSearch] = useState('');
   const [batchResult, setBatchResult] = useState<{
@@ -109,6 +113,41 @@ export function NationalRxSyncTab({ onNotify }: Props) {
     }
   }
 
+  async function handleToggleSyncMode() {
+    if (!data || togglingMode) return;
+    const nextEnabled = !data.gateway.enabled;
+    setTogglingMode(true);
+    try {
+      const { data: res } = await apiClient.patch<{ enableNationalPrescriptionSync: boolean }>(
+        '/catalogs/clinic-config/national-sync-mode',
+        { enableNationalPrescriptionSync: nextEnabled },
+      );
+      invalidateCache('catalog:');
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              gateway: {
+                ...prev.gateway,
+                enabled: res.enableNationalPrescriptionSync,
+              },
+            }
+          : prev,
+      );
+      onNotify(
+        'ok',
+        res.enableNationalPrescriptionSync
+          ? 'Đã BẬT chế độ đẩy đơn thuốc quốc gia tự động (donthuocquocgia.vn)'
+          : 'Đã TẮT chế độ đẩy đơn thuốc quốc gia — đơn thuốc mới sẽ chỉ lưu nội bộ',
+      );
+    } catch (err) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      onNotify('err', msg || 'Không thể cập nhật chế độ đẩy đơn thuốc quốc gia');
+    } finally {
+      setTogglingMode(false);
+    }
+  }
+
   async function handleRetrySingle(prescriptionId: string, code: string) {
     try {
       await apiClient.post(`/prescriptions/${prescriptionId}/retry-sync`);
@@ -122,17 +161,37 @@ export function NationalRxSyncTab({ onNotify }: Props) {
 
   const summary = data?.summary;
   const gateway = data?.gateway;
+  const syncEnabled = gateway?.enabled ?? true;
 
   return (
     <div className="space-y-5">
-      {/* Gateway Status + Action Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-teal-200 bg-teal-50/50 p-4">
+      {/* Gateway Status + Mode Toggle + Action Header */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border p-4 transition-colors ${
+          syncEnabled
+            ? 'border-teal-200 bg-teal-50/50'
+            : 'border-amber-200 bg-amber-50/60'
+        }`}
+      >
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <ShieldCheck className="h-5 w-5 text-teal-700" />
+            {syncEnabled ? (
+              <ShieldCheck className="h-5 w-5 text-teal-700" />
+            ) : (
+              <CloudOff className="h-5 w-5 text-amber-700" />
+            )}
             <h2 className="text-sm font-bold text-slate-900">
               Cổng Liên thông Đơn thuốc Quốc gia (donthuocquocgia.vn — TT 27/2021/TT-BYT)
             </h2>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                syncEnabled
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : 'bg-slate-200 text-slate-700'
+              }`}
+            >
+              {syncEnabled ? 'ĐANG BẬT ĐẨY ĐƠN QG' : 'ĐANG TẮT (CHỈ LƯU NỘI BỘ)'}
+            </span>
             <span
               className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                 gateway?.mockMode
@@ -151,6 +210,34 @@ export function NationalRxSyncTab({ onNotify }: Props) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Interactive ON/OFF Switch for National Prescription Push Mode */}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={syncEnabled}
+            disabled={togglingMode || !data}
+            onClick={() => void handleToggleSyncMode()}
+            className={`inline-flex items-center gap-2.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:opacity-60 ${
+              syncEnabled
+                ? 'border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50'
+                : 'border-amber-300 bg-white text-amber-800 hover:bg-amber-50'
+            }`}
+          >
+            <Power className="h-3.5 w-3.5" />
+            <span>{togglingMode ? 'Đang cập nhật...' : syncEnabled ? 'Đẩy đơn QG: BẬT' : 'Đẩy đơn QG: TẮT'}</span>
+            <span
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                syncEnabled ? 'bg-emerald-600' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                  syncEnabled ? 'translate-x-4.5' : 'translate-x-1'
+                }`}
+              />
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={() => void loadOverview()}
@@ -176,8 +263,13 @@ export function NationalRxSyncTab({ onNotify }: Props) {
           <button
             type="button"
             onClick={() => void handleSyncAll()}
-            disabled={syncingAll}
-            className="flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-teal-700 disabled:opacity-60"
+            disabled={syncingAll || !syncEnabled}
+            title={
+              !syncEnabled
+                ? 'Chế độ đẩy đơn thuốc quốc gia đang TẮT — hãy bật lại trước khi liên thông hàng loạt'
+                : undefined
+            }
+            className="flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <CloudUpload className="h-4 w-4" />
             {syncingAll
@@ -186,6 +278,18 @@ export function NationalRxSyncTab({ onNotify }: Props) {
           </button>
         </div>
       </div>
+
+      {!syncEnabled && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-900">
+          <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+          <div>
+            <strong>Chế độ đẩy đơn thuốc quốc gia đang TẮT.</strong> Khi bác sĩ kê đơn hoặc hủy/kê lại đơn,
+            hệ thống chỉ lưu đơn thuốc nội bộ tại phòng khám và không gửi dữ liệu lên{' '}
+            <span className="font-mono">donthuocquocgia.vn</span>. Khi bật lại chế độ này, bạn có thể bấm{' '}
+            <strong>Liên thông tất cả đơn thuốc quốc gia chuẩn BYT</strong> để đẩy bổ sung các đơn đang chờ.
+          </div>
+        </div>
+      )}
 
       {/* KPI Cards */}
       {summary && (
@@ -350,8 +454,14 @@ export function NationalRxSyncTab({ onNotify }: Props) {
                   {rx.status === 'ACTIVE' && rx.syncStatus !== 'SUCCESS' && (
                     <button
                       type="button"
+                      disabled={!syncEnabled}
+                      title={
+                        !syncEnabled
+                          ? 'Chế độ đẩy đơn thuốc quốc gia đang TẮT'
+                          : undefined
+                      }
                       onClick={() => void handleRetrySingle(rx.id, rx.nationalPrescriptionCode)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+                      className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <RotateCcw className="h-3 w-3" /> Đẩy cổng BYT
                     </button>

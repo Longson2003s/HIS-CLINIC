@@ -60,13 +60,13 @@ export function ClinicalSectionBar({
 
   return (
     <section
-      className={`overflow-hidden rounded-xl border bg-white shadow-xs transition-colors ${
+      className={`rounded-xl border bg-white shadow-xs transition-colors ${
         open ? styles.containerOpen : styles.containerClosed
       }`}
     >
       <div
         className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 transition-colors ${
-          open ? 'border-b border-[#E8F1F6] bg-[#F8FCFD]' : 'bg-white'
+          open ? 'rounded-t-xl border-b border-[#E8F1F6] bg-[#F8FCFD]' : 'rounded-xl bg-white'
         }`}
       >
         <button

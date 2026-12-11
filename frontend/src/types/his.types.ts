@@ -93,6 +93,7 @@ export interface ClinicConfig {
   apiEndpoint: string;
   hasClinicToken: boolean;
   requireExamPaymentBeforeConsult: boolean;
+  enableNationalPrescriptionSync: boolean;
   vietqrBankBin?: string | null;
   vietqrAccountNo?: string | null;
   vietqrAccountName?: string | null;
@@ -218,6 +219,7 @@ export interface DavDrugLookupItem {
 export interface NationalSyncOverviewResponse {
   gateway: {
     configured: boolean;
+    enabled: boolean;
     maCskcb: string | null;
     clinicName: string | null;
     apiEndpoint: string;
