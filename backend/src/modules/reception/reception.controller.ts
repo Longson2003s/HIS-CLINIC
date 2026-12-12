@@ -13,7 +13,11 @@ import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger'
 import { UserRole, VisitStatus } from '@prisma/client';
 import { AuthenticatedUser, CurrentUser, Roles } from '../../common/decorators';
 import { ReceptionService } from './reception.service';
-import { CreatePatientDto, UpdatePatientDto } from './dto/patient.dto';
+import {
+  CreatePatientDto,
+  CreatePatientWithVisitDto,
+  UpdatePatientDto,
+} from './dto/patient.dto';
 import { CancelVisitDto, CreateVisitDto, ReassignRoomDto } from './dto/visit.dto';
 
 @ApiTags('Reception & Queue')
@@ -37,15 +41,33 @@ export class ReceptionController {
     return this.receptionService.getPatientById(id);
   }
 
-  @Roles(UserRole.RECEPTIONIST, UserRole.ADMIN)
+  @Roles(UserRole.RECEPTIONIST, UserRole.DOCTOR, UserRole.ADMIN)
   @Post('patients')
-  @ApiOperation({ summary: '[RECEPTIONIST/ADMIN] Tạo mới hồ sơ bệnh nhân' })
+  @ApiOperation({ summary: '[RECEPTIONIST/DOCTOR/ADMIN] Tạo mới hồ sơ bệnh nhân' })
   createPatient(
     @Body() dto: CreatePatientDto,
     @CurrentUser() actor: AuthenticatedUser,
     @Ip() ip: string,
   ) {
     return this.receptionService.createPatient(dto, actor.id, ip);
+  }
+
+  @Roles(UserRole.RECEPTIONIST, UserRole.DOCTOR, UserRole.ADMIN)
+  @Post('patients/with-visit')
+  @ApiOperation({
+    summary:
+      '[RECEPTIONIST/DOCTOR/ADMIN] Tạo bệnh nhân mới và tự động tạo lượt khám + cấp số thứ tự trong 1 giao dịch',
+  })
+  createPatientWithVisit(
+    @Body() dto: CreatePatientWithVisitDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Ip() ip: string,
+  ) {
+    return this.receptionService.createPatientWithVisit(
+      dto,
+      { id: actor.id, doctorId: actor.doctorId },
+      ip,
+    );
   }
 
   @Roles(UserRole.RECEPTIONIST, UserRole.DOCTOR, UserRole.ADMIN)
@@ -61,11 +83,11 @@ export class ReceptionController {
   }
 
   // --- Visits & Queue ---
-  @Roles(UserRole.RECEPTIONIST, UserRole.ADMIN)
+  @Roles(UserRole.RECEPTIONIST, UserRole.DOCTOR, UserRole.ADMIN)
   @Post('visits')
   @ApiOperation({
     summary:
-      '[RECEPTIONIST/ADMIN] Tạo lượt khám & phân luồng phòng (tự sinh STT và WAITING_PAYMENT_EXAM / WAITING_FOR_DOCTOR)',
+      '[RECEPTIONIST/DOCTOR/ADMIN] Tạo lượt khám & phân luồng phòng (tự sinh STT và WAITING_PAYMENT_EXAM / WAITING_FOR_DOCTOR)',
   })
   createVisit(
     @Body() dto: CreateVisitDto,

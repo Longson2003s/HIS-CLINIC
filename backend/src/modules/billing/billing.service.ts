@@ -116,68 +116,247 @@ export class BillingService {
     const clsOrders = unpaidOrders.filter(
       (o) => o.service.category !== ServiceCategory.EXAMINATION,
     );
+    const mappedPrescriptions = unpaidPrescriptions.map((rx) => ({
+      ...rx,
+      totalMedicineAmount: rx.items.reduce((sum, item) => sum + Number(item.totalPrice), 0),
+    }));
+
+    type PatientSummaryEntry = {
+      patient: { id: string; patientCode: string; fullName: string; phone: string };
+      visitsMap: Map<
+        string,
+        { id: string; visitCode: string; queueNumber?: number; roomName?: string }
+      >;
+      examinationOrders: typeof examinationOrders;
+      clsOrders: typeof clsOrders;
+      prescriptions: typeof mappedPrescriptions;
+      opticalPrescriptions: typeof unpaidOpticalPrescriptions;
+      totals: {
+        examination: number;
+        cls: number;
+        medicine: number;
+        optical: number;
+        grandTotal: number;
+        itemCount: number;
+      };
+    };
+
+    const patientMap = new Map<string, PatientSummaryEntry>();
+
+    const ensurePatient = (patient: {
+      id: string;
+      patientCode: string;
+      fullName: string;
+      phone: string;
+    }) => {
+      let entry = patientMap.get(patient.id);
+      if (!entry) {
+        entry = {
+          patient,
+          visitsMap: new Map(),
+          examinationOrders: [],
+          clsOrders: [],
+          prescriptions: [],
+          opticalPrescriptions: [],
+          totals: {
+            examination: 0,
+            cls: 0,
+            medicine: 0,
+            optical: 0,
+            grandTotal: 0,
+            itemCount: 0,
+          },
+        };
+        patientMap.set(patient.id, entry);
+      }
+      return entry;
+    };
+
+    const registerVisit = (
+      entry: PatientSummaryEntry,
+      visit: { id: string; visitCode: string; queueNumber?: number; roomName?: string },
+    ) => {
+      const existing = entry.visitsMap.get(visit.id);
+      if (!existing) {
+        entry.visitsMap.set(visit.id, { ...visit });
+      } else {
+        if (existing.queueNumber === undefined && visit.queueNumber !== undefined) {
+          existing.queueNumber = visit.queueNumber;
+        }
+        if (!existing.roomName && visit.roomName) {
+          existing.roomName = visit.roomName;
+        }
+      }
+    };
+
+    for (const order of examinationOrders) {
+      const entry = ensurePatient(order.visit.patient);
+      registerVisit(entry, {
+        id: order.visit.id,
+        visitCode: order.visit.visitCode,
+        queueNumber: order.visit.queueNumber,
+        roomName: order.visit.room?.name,
+      });
+      entry.examinationOrders.push(order);
+      const amt = Number(order.totalPrice);
+      entry.totals.examination += amt;
+      entry.totals.grandTotal += amt;
+      entry.totals.itemCount += 1;
+    }
+
+    for (const order of clsOrders) {
+      const entry = ensurePatient(order.visit.patient);
+      registerVisit(entry, {
+        id: order.visit.id,
+        visitCode: order.visit.visitCode,
+        queueNumber: order.visit.queueNumber,
+        roomName: order.visit.room?.name,
+      });
+      entry.clsOrders.push(order);
+      const amt = Number(order.totalPrice);
+      entry.totals.cls += amt;
+      entry.totals.grandTotal += amt;
+      entry.totals.itemCount += 1;
+    }
+
+    for (const rx of mappedPrescriptions) {
+      const entry = ensurePatient(rx.patient);
+      registerVisit(entry, {
+        id: rx.visit.id,
+        visitCode: rx.visit.visitCode,
+      });
+      entry.prescriptions.push(rx);
+      const amt = Number(rx.totalMedicineAmount);
+      entry.totals.medicine += amt;
+      entry.totals.grandTotal += amt;
+      entry.totals.itemCount += 1;
+    }
+
+    for (const opt of unpaidOpticalPrescriptions) {
+      const entry = ensurePatient(opt.patient);
+      registerVisit(entry, {
+        id: opt.visit.id,
+        visitCode: opt.visit.visitCode,
+      });
+      entry.opticalPrescriptions.push(opt);
+      const amt = Number(opt.totalAmount);
+      entry.totals.optical += amt;
+      entry.totals.grandTotal += amt;
+      entry.totals.itemCount += 1;
+    }
+
+    const pendingByPatient = Array.from(patientMap.values()).map((entry) => ({
+      patient: entry.patient,
+      visits: Array.from(entry.visitsMap.values()),
+      examinationOrders: entry.examinationOrders,
+      clsOrders: entry.clsOrders,
+      prescriptions: entry.prescriptions,
+      opticalPrescriptions: entry.opticalPrescriptions,
+      totals: entry.totals,
+    }));
 
     return {
       date: targetDate.toISOString().slice(0, 10),
       examinationOrders,
       clsOrders,
-      unpaidPrescriptions: unpaidPrescriptions.map((rx) => ({
-        ...rx,
-        totalMedicineAmount: rx.items.reduce((sum, item) => sum + Number(item.totalPrice), 0),
-      })),
+      unpaidPrescriptions: mappedPrescriptions,
       unpaidOpticalPrescriptions,
+      pendingByPatient,
       pendingVietQrInvoices,
     };
   }
 
   /**
-   * Tạo phiếu thu (tách biệt theo đợt Công khám / CLS / Thuốc).
+   * Tạo phiếu thu (tách biệt theo đợt Công khám / CLS / Thuốc / Kính hoặc thu gộp tổng tiền theo Bệnh nhân).
    * - Nếu CASH/CARD/BANK_TRANSFER: thanh toán ngay, cập nhật is_paid = true & chuyển trạng thái lượt khám.
    * - Nếu VIETQR: sinh mã QR + trạng thái PENDING chờ webhook hoặc xác nhận đối soát.
    */
   async createInvoice(dto: CreateInvoiceDto, cashierId: string, ipAddress?: string) {
-    const visit = await this.prisma.visit.findUnique({
-      where: { id: dto.visitId },
-      include: { patient: true },
-    });
-    if (!visit) throw new NotFoundException('Không tìm thấy lượt khám');
+    if (!dto.visitId && !dto.patientId) {
+      throw new BadRequestException('Phải cung cấp lượt khám (visitId) hoặc bệnh nhân (patientId)');
+    }
 
-    const orderIds = dto.serviceOrderIds ?? [];
-    const rxIds = dto.prescriptionIds ?? [];
-    const opticalRxIds = dto.opticalPrescriptionIds ?? [];
+    const visit = dto.visitId
+      ? await this.prisma.visit.findUnique({
+          where: { id: dto.visitId },
+          include: { patient: true },
+        })
+      : null;
+
+    if (dto.visitId && !visit) {
+      throw new NotFoundException('Không tìm thấy lượt khám');
+    }
+
+    if (visit && dto.patientId && visit.patientId !== dto.patientId) {
+      throw new BadRequestException('Lượt khám không thuộc bệnh nhân đã chọn');
+    }
+
+    const patient =
+      visit?.patient ??
+      (dto.patientId
+        ? await this.prisma.patient.findUnique({ where: { id: dto.patientId } })
+        : null);
+
+    if (!patient) {
+      throw new NotFoundException('Không tìm thấy hồ sơ bệnh nhân');
+    }
+
+    const orderIds = [...new Set(dto.serviceOrderIds ?? [])];
+    const rxIds = [...new Set(dto.prescriptionIds ?? [])];
+    const opticalRxIds = [...new Set(dto.opticalPrescriptionIds ?? [])];
     if (orderIds.length === 0 && rxIds.length === 0 && opticalRxIds.length === 0) {
       throw new BadRequestException(
         'Phải chọn ít nhất 1 dịch vụ, đơn thuốc hoặc đơn kính để lập phiếu thu',
       );
     }
 
+    const allowCrossVisitForPatient =
+      Boolean(dto.patientId) || dto.invoiceType === InvoiceType.COMBINED;
+
     const [orders, prescriptions, opticalPrescriptions, clinicConfig] = await Promise.all([
       orderIds.length > 0
         ? this.prisma.serviceOrder.findMany({
-            where: { id: { in: orderIds }, visitId: visit.id },
+            where: allowCrossVisitForPatient
+              ? {
+                  id: { in: orderIds },
+                  visit: { patientId: patient.id, status: { not: VisitStatus.CANCELLED } },
+                }
+              : { id: { in: orderIds }, visitId: visit!.id },
             include: { service: true },
           })
         : Promise.resolve([]),
       rxIds.length > 0
         ? this.prisma.prescription.findMany({
-            where: { id: { in: rxIds }, visitId: visit.id, status: 'ACTIVE' },
+            where: allowCrossVisitForPatient
+              ? { id: { in: rxIds }, patientId: patient.id, status: 'ACTIVE' }
+              : { id: { in: rxIds }, visitId: visit!.id, status: 'ACTIVE' },
             include: { items: true },
           })
         : Promise.resolve([]),
       opticalRxIds.length > 0
         ? this.prisma.opticalPrescription.findMany({
-            where: {
-              id: { in: opticalRxIds },
-              visitId: visit.id,
-              status: { not: OpticalOrderStatus.CANCELLED },
-            },
+            where: allowCrossVisitForPatient
+              ? {
+                  id: { in: opticalRxIds },
+                  patientId: patient.id,
+                  status: { not: OpticalOrderStatus.CANCELLED },
+                }
+              : {
+                  id: { in: opticalRxIds },
+                  visitId: visit!.id,
+                  status: { not: OpticalOrderStatus.CANCELLED },
+                },
           })
         : Promise.resolve([]),
       this.prisma.clinicConfig.findFirst({ where: { isActive: true } }),
     ]);
 
     if (orders.length !== orderIds.length) {
-      throw new BadRequestException('Một số chỉ định dịch vụ không tồn tại hoặc không thuộc lượt khám này');
+      throw new BadRequestException(
+        allowCrossVisitForPatient
+          ? 'Một số chỉ định dịch vụ không tồn tại hoặc không thuộc bệnh nhân này'
+          : 'Một số chỉ định dịch vụ không tồn tại hoặc không thuộc lượt khám này',
+      );
     }
     if (orders.some((o) => o.isPaid || o.status === 'CANCELLED')) {
       throw new BadRequestException('Có dịch vụ đã được thanh toán hoặc đã hủy');
@@ -194,6 +373,18 @@ export class BillingService {
     if (opticalPrescriptions.some((o) => o.isPaid)) {
       throw new BadRequestException('Đơn kính đã được thanh toán trước đó');
     }
+
+    const uniqueVisitIds = new Set<string>([
+      ...orders.map((o) => o.visitId),
+      ...prescriptions.map((p) => p.visitId),
+      ...opticalPrescriptions.map((o) => o.visitId),
+    ]);
+    const resolvedVisitId =
+      uniqueVisitIds.size === 1
+        ? [...uniqueVisitIds][0]
+        : visit && uniqueVisitIds.has(visit.id)
+          ? visit.id
+          : null;
 
     const invoiceItemsData: {
       itemType: InvoiceItemType;
@@ -331,10 +522,10 @@ export class BillingService {
       const created = await tx.invoice.create({
         data: {
           invoiceCode,
-          visitId: visit.id,
-          patientId: visit.patientId,
-          customerName: visit.patient.fullName,
-          customerPhone: visit.patient.phone,
+          visitId: resolvedVisitId,
+          patientId: patient.id,
+          customerName: patient.fullName,
+          customerPhone: patient.phone,
           isRetailPharmacy: false,
           notes: dto.notes?.trim() || null,
           cashierId,
@@ -361,7 +552,7 @@ export class BillingService {
       });
 
       if (isInstantPaid) {
-        await this.applyPaidEffectsTx(tx, created.id, visit.id, false);
+        await this.applyPaidEffectsTx(tx, created.id, resolvedVisitId, false);
       }
 
       return created;
@@ -398,7 +589,12 @@ export class BillingService {
     isRetailPharmacy: boolean,
   ) {
     const now = new Date();
-    const items = await tx.invoiceItem.findMany({ where: { invoiceId } });
+    const items = await tx.invoiceItem.findMany({
+      where: { invoiceId },
+      include: {
+        serviceOrder: { select: { visitId: true } },
+      },
+    });
 
     const serviceOrderIds = items
       .map((i) => i.serviceOrderId)
@@ -464,12 +660,18 @@ export class BillingService {
       }
     }
 
-    const hasExamination = items.some((i) => i.itemType === InvoiceItemType.EXAMINATION);
-    if (hasExamination && visitId) {
-      const visit = await tx.visit.findUnique({ where: { id: visitId } });
+    const examVisitIds = new Set<string>();
+    for (const item of items) {
+      if (item.itemType === InvoiceItemType.EXAMINATION) {
+        const targetVisitId = item.serviceOrder?.visitId || visitId;
+        if (targetVisitId) examVisitIds.add(targetVisitId);
+      }
+    }
+    for (const targetVisitId of examVisitIds) {
+      const visit = await tx.visit.findUnique({ where: { id: targetVisitId } });
       if (visit) {
         await tx.visit.update({
-          where: { id: visitId },
+          where: { id: targetVisitId },
           data: {
             isExamPaid: true,
             ...(visit.status === VisitStatus.WAITING_PAYMENT_EXAM

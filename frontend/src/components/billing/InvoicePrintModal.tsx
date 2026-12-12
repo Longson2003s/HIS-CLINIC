@@ -52,6 +52,7 @@ interface InvoiceDetailResponse {
   } | null;
   items: {
     id: string;
+    itemType?: 'EXAMINATION' | 'CLS_SERVICE' | 'MEDICINE' | 'OPTICAL_PRODUCT';
     description: string;
     usageInstruction?: string | null;
     quantity: number | string;
@@ -76,7 +77,17 @@ const INVOICE_TYPE_LABEL: Record<InvoiceType, string> = {
   CLS: 'Thu phí Cận lâm sàng',
   MEDICINE: 'Thu tiền Thuốc',
   OPTICAL: 'Thu tiền Kính thuốc',
-  COMBINED: 'Thu gộp Viện phí',
+  COMBINED: 'Thu gộp tổng Viện phí (Khám / CLS / Kính / Thuốc)',
+};
+
+const ITEM_TYPE_LABEL: Record<
+  'EXAMINATION' | 'CLS_SERVICE' | 'MEDICINE' | 'OPTICAL_PRODUCT',
+  string
+> = {
+  EXAMINATION: 'Tiền khám',
+  CLS_SERVICE: 'Cận lâm sàng',
+  MEDICINE: 'Tiền thuốc',
+  OPTICAL_PRODUCT: 'Đơn kính',
 };
 
 function readNumberVi(amount: number): string {
@@ -316,7 +327,14 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
                   <tr key={item.id}>
                     <td className="px-2 py-2 text-center text-slate-500">{idx + 1}</td>
                     <td className="px-2 py-2">
-                      <div className="font-semibold text-slate-900">{item.description}</div>
+                      <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900">
+                        {data.invoiceType === 'COMBINED' && item.itemType && (
+                          <span className="rounded border border-slate-300 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                            {ITEM_TYPE_LABEL[item.itemType]}
+                          </span>
+                        )}
+                        <span>{item.description}</span>
+                      </div>
                       {item.medicine?.nationalDrugCode && (
                         <div className="text-[10px] text-slate-500">
                           SĐK: <span className="font-mono">{item.medicine.nationalDrugCode}</span>
@@ -339,6 +357,28 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
                 ))}
               </tbody>
             </table>
+
+            {/* Combined Breakdown (if COMBINED invoice) */}
+            {data.invoiceType === 'COMBINED' && (
+              <div className="his-print-avoid-break mt-3 flex flex-wrap gap-x-4 gap-y-1 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-700">
+                {(
+                  ['EXAMINATION', 'CLS_SERVICE', 'OPTICAL_PRODUCT', 'MEDICINE'] as const
+                ).map((type) => {
+                  const sum = data.items
+                    .filter((it) => it.itemType === type)
+                    .reduce((acc, it) => acc + Number(it.totalPrice), 0);
+                  if (sum <= 0) return null;
+                  return (
+                    <span key={type}>
+                      {ITEM_TYPE_LABEL[type]}:{' '}
+                      <strong className="font-mono text-slate-900">
+                        {sum.toLocaleString('vi-VN')} đ
+                      </strong>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
 
             {/* Totals */}
             <div className="his-print-avoid-break mt-4 space-y-1.5 border-t border-slate-800 pt-3 text-xs">

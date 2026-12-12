@@ -7,13 +7,18 @@ import {
   Banknote,
   CheckCircle2,
   CreditCard,
+  Glasses,
   History,
+  Layers,
+  Pill,
   Printer,
   QrCode,
   Receipt,
   RefreshCw,
   Search,
   ShieldAlert,
+  Stethoscope,
+  UserRound,
   Wallet,
   X,
 } from 'lucide-react';
@@ -44,7 +49,7 @@ interface PendingOrder {
     visitCode: string;
     queueNumber: number;
     status: string;
-    patient: { patientCode: string; fullName: string; phone: string };
+    patient: { id?: string; patientCode: string; fullName: string; phone: string };
     room: { name: string };
   };
 }
@@ -53,7 +58,7 @@ interface PendingPrescription {
   id: string;
   nationalPrescriptionCode: string;
   totalMedicineAmount: number;
-  patient: { patientCode: string; fullName: string; phone: string };
+  patient: { id?: string; patientCode: string; fullName: string; phone: string };
   visit: { id: string; visitCode: string };
   items: { id: string; medicineName: string; quantity: number | string; totalPrice: number | string }[];
 }
@@ -91,8 +96,25 @@ interface PendingOpticalOrder {
   frameUnitPrice: number | string;
   assemblyFee: number | string;
   totalAmount: number | string;
-  patient: { patientCode: string; fullName: string; phone: string };
+  patient: { id?: string; patientCode: string; fullName: string; phone: string };
   visit: { id: string; visitCode: string };
+}
+
+interface PendingPatientSummary {
+  patient: { id: string; patientCode: string; fullName: string; phone: string };
+  visits: { id: string; visitCode: string; queueNumber?: number; roomName?: string }[];
+  examinationOrders: PendingOrder[];
+  clsOrders: PendingOrder[];
+  prescriptions: PendingPrescription[];
+  opticalPrescriptions: PendingOpticalOrder[];
+  totals: {
+    examination: number;
+    cls: number;
+    medicine: number;
+    optical: number;
+    grandTotal: number;
+    itemCount: number;
+  };
 }
 
 interface PendingResponse {
@@ -101,6 +123,7 @@ interface PendingResponse {
   clsOrders: PendingOrder[];
   unpaidPrescriptions: PendingPrescription[];
   unpaidOpticalPrescriptions?: PendingOpticalOrder[];
+  pendingByPatient?: PendingPatientSummary[];
   pendingVietQrInvoices: InvoiceRow[];
 }
 
@@ -125,19 +148,35 @@ interface CashierSummary {
   voidPendingCount: number;
 }
 
+type ChargeCategory = 'EXAM' | 'CLS' | 'OPTICAL' | 'MEDICINE';
+
 interface CollectModalTarget {
   title: string;
   subtitle: string;
-  visitId: string;
+  visitId?: string;
+  patientId?: string;
   invoiceType: InvoiceType;
   serviceOrderIds?: string[];
   prescriptionIds?: string[];
   opticalPrescriptionIds?: string[];
   subtotal: number;
-  itemsPreview: { label: string; amount: number }[];
+  itemsPreview: { label: string; amount: number; category?: ChargeCategory }[];
+  categoryTotals?: {
+    exam: number;
+    cls: number;
+    optical: number;
+    medicine: number;
+  };
 }
 
-type CashierTab = 'exam' | 'cls' | 'optical' | 'medicine' | 'vietqr' | 'invoices';
+type CashierTab = 'patient' | 'exam' | 'cls' | 'optical' | 'medicine' | 'vietqr' | 'invoices';
+
+const CHARGE_CATEGORY_META: Record<ChargeCategory, { label: string; badgeCls: string }> = {
+  EXAM: { label: 'Tiền khám', badgeCls: 'bg-cyan-50 text-[#0E7490] border-cyan-200' },
+  CLS: { label: 'Cận lâm sàng', badgeCls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  OPTICAL: { label: 'Đơn kính', badgeCls: 'bg-sky-50 text-sky-800 border-sky-200' },
+  MEDICINE: { label: 'Tiền thuốc', badgeCls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+};
 
 const PAYMENT_LABEL: Record<PaymentMethod, string> = {
   CASH: 'Tiền mặt',
@@ -159,7 +198,8 @@ export default function CashierPage() {
   const user = useAuthStore((s) => s.user);
   const isAdmin = hasRole(user, 'ADMIN');
 
-  const [tab, setTab] = useState<CashierTab>('exam');
+  const [tab, setTab] = useState<CashierTab>('patient');
+  const [excludedChargeKeys, setExcludedChargeKeys] = useState<Record<string, true>>({});
   const [summary, setSummary] = useState<CashierSummary | null>(
     () => getCached<CashierSummary>('cashier:summary') ?? null,
   );
@@ -263,16 +303,178 @@ export default function CashierPage() {
     return () => clearTimeout(timer);
   }, [loadHistory, historySearch]);
 
+  function toggleChargeKey(key: string) {
+    setExcludedChargeKeys((prev) => {
+      if (prev[key]) {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      }
+      return { ...prev, [key]: true };
+    });
+  }
+
+  function getPatientChargeKeys(group: PendingPatientSummary): string[] {
+    return [
+      ...group.examinationOrders.map((o) => `exam:${o.id}`),
+      ...group.clsOrders.map((o) => `cls:${o.id}`),
+      ...group.opticalPrescriptions.map((o) => `opt:${o.id}`),
+      ...group.prescriptions.map((r) => `rx:${r.id}`),
+    ];
+  }
+
+  function setPatientAllSelected(group: PendingPatientSummary, selectAll: boolean) {
+    const keys = getPatientChargeKeys(group);
+    setExcludedChargeKeys((prev) => {
+      const next = { ...prev };
+      for (const k of keys) {
+        if (selectAll) delete next[k];
+        else next[k] = true;
+      }
+      return next;
+    });
+  }
+
+  function openCollectPatientCombinedModal(group: PendingPatientSummary) {
+    const selectedExam = group.examinationOrders.filter((o) => !excludedChargeKeys[`exam:${o.id}`]);
+    const selectedCls = group.clsOrders.filter((o) => !excludedChargeKeys[`cls:${o.id}`]);
+    const selectedOpt = group.opticalPrescriptions.filter((o) => !excludedChargeKeys[`opt:${o.id}`]);
+    const selectedRx = group.prescriptions.filter((r) => !excludedChargeKeys[`rx:${r.id}`]);
+
+    const serviceOrderIds = [...selectedExam, ...selectedCls].map((o) => o.id);
+    const opticalPrescriptionIds = selectedOpt.map((o) => o.id);
+    const prescriptionIds = selectedRx.map((r) => r.id);
+
+    if (
+      serviceOrderIds.length === 0 &&
+      opticalPrescriptionIds.length === 0 &&
+      prescriptionIds.length === 0
+    ) {
+      notify('err', 'Vui lòng chọn ít nhất 1 khoản cần thu của bệnh nhân');
+      return;
+    }
+
+    const itemsPreview: { label: string; amount: number; category?: ChargeCategory }[] = [];
+    let examTotal = 0;
+    let clsTotal = 0;
+    let opticalTotal = 0;
+    let medicineTotal = 0;
+
+    for (const o of selectedExam) {
+      const amt = Number(o.totalPrice);
+      examTotal += amt;
+      itemsPreview.push({
+        label: `${o.service.name} (${o.visit.visitCode})`,
+        amount: amt,
+        category: 'EXAM',
+      });
+    }
+    for (const o of selectedCls) {
+      const amt = Number(o.totalPrice);
+      clsTotal += amt;
+      itemsPreview.push({
+        label: `${o.service.name} (${o.orderCode})`,
+        amount: amt,
+        category: 'CLS',
+      });
+    }
+    for (const opt of selectedOpt) {
+      const amt = Number(opt.totalAmount);
+      opticalTotal += amt;
+      const parts: string[] = [];
+      if (opt.lensProductName) parts.push(`Tròng: ${opt.lensProductName}`);
+      if (opt.frameProductName) parts.push(`Gọng: ${opt.frameProductName}`);
+      if (Number(opt.assemblyFee) > 0) parts.push('Công mài lắp');
+      itemsPreview.push({
+        label: `Đơn kính ${opt.code}${parts.length ? ` — ${parts.join(' + ')}` : ''}`,
+        amount: amt,
+        category: 'OPTICAL',
+      });
+    }
+    for (const rx of selectedRx) {
+      const amt = Number(rx.totalMedicineAmount);
+      medicineTotal += amt;
+      itemsPreview.push({
+        label: `Đơn thuốc ${rx.nationalPrescriptionCode} (${rx.items.length} thuốc)`,
+        amount: amt,
+        category: 'MEDICINE',
+      });
+    }
+
+    const activeCategoryCount = [
+      selectedExam.length > 0,
+      selectedCls.length > 0,
+      selectedOpt.length > 0,
+      selectedRx.length > 0,
+    ].filter(Boolean).length;
+
+    const invoiceType: InvoiceType =
+      activeCategoryCount > 1
+        ? 'COMBINED'
+        : selectedExam.length > 0
+          ? 'EXAMINATION'
+          : selectedCls.length > 0
+            ? 'CLS'
+            : selectedOpt.length > 0
+              ? 'OPTICAL'
+              : 'MEDICINE';
+
+    const visitIdSet = new Set<string>([
+      ...selectedExam.map((o) => o.visit.id),
+      ...selectedCls.map((o) => o.visit.id),
+      ...selectedOpt.map((o) => o.visit.id),
+      ...selectedRx.map((r) => r.visit.id),
+    ]);
+    const singleVisitId = visitIdSet.size === 1 ? [...visitIdSet][0] : undefined;
+
+    const subtotal = examTotal + clsTotal + opticalTotal + medicineTotal;
+    const summaryParts: string[] = [];
+    if (selectedExam.length) summaryParts.push(`${selectedExam.length} công khám`);
+    if (selectedCls.length) summaryParts.push(`${selectedCls.length} CLS`);
+    if (selectedOpt.length) summaryParts.push(`${selectedOpt.length} đơn kính`);
+    if (selectedRx.length) summaryParts.push(`${selectedRx.length} đơn thuốc`);
+
+    setCollectTarget({
+      title: `${group.patient.fullName} (${group.patient.patientCode})`,
+      subtitle: `Thu tổng: ${summaryParts.join(' + ')} · SĐT: ${group.patient.phone}`,
+      visitId: singleVisitId,
+      patientId: group.patient.id,
+      invoiceType,
+      serviceOrderIds: serviceOrderIds.length > 0 ? serviceOrderIds : undefined,
+      prescriptionIds: prescriptionIds.length > 0 ? prescriptionIds : undefined,
+      opticalPrescriptionIds: opticalPrescriptionIds.length > 0 ? opticalPrescriptionIds : undefined,
+      subtotal,
+      itemsPreview,
+      categoryTotals: {
+        exam: examTotal,
+        cls: clsTotal,
+        optical: opticalTotal,
+        medicine: medicineTotal,
+      },
+    });
+    setCollectMethod('CASH');
+    setCollectDiscount('0');
+    setCollectCashGiven(String(subtotal));
+    setCollectNotes('');
+  }
+
   function openCollectOrderModal(order: PendingOrder, invoiceType: InvoiceType) {
     const amount = Number(order.totalPrice);
     setCollectTarget({
       title: `${order.visit.patient.fullName} (${order.visit.visitCode})`,
       subtitle: `${order.service.name} · Mã CĐ: ${order.orderCode}`,
       visitId: order.visit.id,
+      patientId: order.visit.patient.id,
       invoiceType,
       serviceOrderIds: [order.id],
       subtotal: amount,
-      itemsPreview: [{ label: order.service.name, amount }],
+      itemsPreview: [
+        {
+          label: order.service.name,
+          amount,
+          category: invoiceType === 'EXAMINATION' ? 'EXAM' : 'CLS',
+        },
+      ],
     });
     setCollectMethod('CASH');
     setCollectDiscount('0');
@@ -285,12 +487,14 @@ export default function CashierPage() {
       title: `${rx.patient.fullName} (${rx.visit.visitCode})`,
       subtitle: `Đơn thuốc QG: ${rx.nationalPrescriptionCode} (${rx.items.length} thuốc)`,
       visitId: rx.visit.id,
+      patientId: rx.patient.id,
       invoiceType: 'MEDICINE',
       prescriptionIds: [rx.id],
       subtotal: rx.totalMedicineAmount,
       itemsPreview: rx.items.map((it) => ({
         label: `${it.medicineName} × ${Number(it.quantity)}`,
         amount: Number(it.totalPrice),
+        category: 'MEDICINE' as const,
       })),
     });
     setCollectMethod('CASH');
@@ -301,32 +505,36 @@ export default function CashierPage() {
 
   function openCollectOpticalModal(opt: PendingOpticalOrder) {
     const subtotal = Number(opt.totalAmount);
-    const itemsPreview: { label: string; amount: number }[] = [];
+    const itemsPreview: { label: string; amount: number; category?: ChargeCategory }[] = [];
     if (opt.lensProductName && Number(opt.lensUnitPrice) > 0) {
       itemsPreview.push({
         label: `Tròng: ${opt.lensProductName} × ${opt.lensQuantity || 1}`,
         amount: Number(opt.lensUnitPrice) * (opt.lensQuantity || 1),
+        category: 'OPTICAL',
       });
     }
     if (opt.frameProductName && Number(opt.frameUnitPrice) > 0) {
       itemsPreview.push({
         label: `Gọng: ${opt.frameProductName}`,
         amount: Number(opt.frameUnitPrice),
+        category: 'OPTICAL',
       });
     }
     if (Number(opt.assemblyFee) > 0) {
       itemsPreview.push({
         label: 'Công mài lắp gia công kính',
         amount: Number(opt.assemblyFee),
+        category: 'OPTICAL',
       });
     }
     if (itemsPreview.length === 0) {
-      itemsPreview.push({ label: `Đơn kính ${opt.code}`, amount: subtotal });
+      itemsPreview.push({ label: `Đơn kính ${opt.code}`, amount: subtotal, category: 'OPTICAL' });
     }
     setCollectTarget({
       title: `${opt.patient.fullName} (${opt.visit.visitCode})`,
       subtitle: `Đơn kính mắt: ${opt.code}`,
       visitId: opt.visit.id,
+      patientId: opt.patient.id,
       invoiceType: 'OPTICAL',
       opticalPrescriptionIds: [opt.id],
       subtotal,
@@ -345,6 +553,7 @@ export default function CashierPage() {
       const discount = Math.max(0, Number(collectDiscount) || 0);
       const { data } = await apiClient.post<InvoiceRow>('/billing/invoices', {
         visitId: collectTarget.visitId,
+        patientId: collectTarget.patientId,
         invoiceType: collectTarget.invoiceType,
         paymentMethod: collectMethod,
         serviceOrderIds: collectTarget.serviceOrderIds,
@@ -423,6 +632,108 @@ export default function CashierPage() {
     );
   };
 
+  const patientSummaries = useMemo<PendingPatientSummary[]>(() => {
+    if (pending?.pendingByPatient) return pending.pendingByPatient;
+    if (!pending) return [];
+    const map = new Map<string, PendingPatientSummary>();
+    const ensure = (p: { id?: string; patientCode: string; fullName: string; phone: string }) => {
+      const key = p.id || p.patientCode;
+      let entry = map.get(key);
+      if (!entry) {
+        entry = {
+          patient: {
+            id: p.id || p.patientCode,
+            patientCode: p.patientCode,
+            fullName: p.fullName,
+            phone: p.phone,
+          },
+          visits: [],
+          examinationOrders: [],
+          clsOrders: [],
+          prescriptions: [],
+          opticalPrescriptions: [],
+          totals: { examination: 0, cls: 0, medicine: 0, optical: 0, grandTotal: 0, itemCount: 0 },
+        };
+        map.set(key, entry);
+      }
+      return entry;
+    };
+    const addVisit = (
+      entry: PendingPatientSummary,
+      visit: { id: string; visitCode: string; queueNumber?: number; roomName?: string },
+    ) => {
+      if (!entry.visits.some((v) => v.id === visit.id)) entry.visits.push(visit);
+    };
+    for (const o of pending.examinationOrders || []) {
+      const e = ensure(o.visit.patient);
+      addVisit(e, {
+        id: o.visit.id,
+        visitCode: o.visit.visitCode,
+        queueNumber: o.visit.queueNumber,
+        roomName: o.visit.room?.name,
+      });
+      e.examinationOrders.push(o);
+      const amt = Number(o.totalPrice);
+      e.totals.examination += amt;
+      e.totals.grandTotal += amt;
+      e.totals.itemCount += 1;
+    }
+    for (const o of pending.clsOrders || []) {
+      const e = ensure(o.visit.patient);
+      addVisit(e, {
+        id: o.visit.id,
+        visitCode: o.visit.visitCode,
+        queueNumber: o.visit.queueNumber,
+        roomName: o.visit.room?.name,
+      });
+      e.clsOrders.push(o);
+      const amt = Number(o.totalPrice);
+      e.totals.cls += amt;
+      e.totals.grandTotal += amt;
+      e.totals.itemCount += 1;
+    }
+    for (const rx of pending.unpaidPrescriptions || []) {
+      const e = ensure(rx.patient);
+      addVisit(e, { id: rx.visit.id, visitCode: rx.visit.visitCode });
+      e.prescriptions.push(rx);
+      const amt = Number(rx.totalMedicineAmount);
+      e.totals.medicine += amt;
+      e.totals.grandTotal += amt;
+      e.totals.itemCount += 1;
+    }
+    for (const opt of pending.unpaidOpticalPrescriptions || []) {
+      const e = ensure(opt.patient);
+      addVisit(e, { id: opt.visit.id, visitCode: opt.visit.visitCode });
+      e.opticalPrescriptions.push(opt);
+      const amt = Number(opt.totalAmount);
+      e.totals.optical += amt;
+      e.totals.grandTotal += amt;
+      e.totals.itemCount += 1;
+    }
+    return Array.from(map.values());
+  }, [pending]);
+
+  const filteredPatientSummaries = useMemo(() => {
+    const q = pendingSearch.trim().toLowerCase();
+    if (!q) return patientSummaries;
+    return patientSummaries.filter(
+      (g) =>
+        g.patient.fullName.toLowerCase().includes(q) ||
+        g.patient.phone.toLowerCase().includes(q) ||
+        g.patient.patientCode.toLowerCase().includes(q) ||
+        g.visits.some((v) => v.visitCode.toLowerCase().includes(q)) ||
+        g.examinationOrders.some((o) => o.service.name.toLowerCase().includes(q)) ||
+        g.clsOrders.some((o) => o.service.name.toLowerCase().includes(q)) ||
+        g.prescriptions.some((r) => r.nationalPrescriptionCode.toLowerCase().includes(q)) ||
+        g.opticalPrescriptions.some(
+          (o) =>
+            o.code.toLowerCase().includes(q) ||
+            (o.lensProductName || '').toLowerCase().includes(q) ||
+            (o.frameProductName || '').toLowerCase().includes(q),
+        ),
+    );
+  }, [patientSummaries, pendingSearch]);
+
   const filteredExamOrders = (pending?.examinationOrders || []).filter(filterPendingOrder);
   const filteredClsOrders = (pending?.clsOrders || []).filter(filterPendingOrder);
   const filteredPrescriptions = (pending?.unpaidPrescriptions || []).filter((rx) => {
@@ -432,6 +743,17 @@ export default function CashierPage() {
       rx.patient.fullName.toLowerCase().includes(q) ||
       rx.patient.phone.toLowerCase().includes(q) ||
       rx.nationalPrescriptionCode.toLowerCase().includes(q)
+    );
+  });
+  const filteredOpticalOrders = (pending?.unpaidOpticalPrescriptions || []).filter((opt) => {
+    const q = pendingSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      opt.patient.fullName.toLowerCase().includes(q) ||
+      opt.patient.phone.toLowerCase().includes(q) ||
+      opt.code.toLowerCase().includes(q) ||
+      (opt.lensProductName || '').toLowerCase().includes(q) ||
+      (opt.frameProductName || '').toLowerCase().includes(q)
     );
   });
 
@@ -487,12 +809,15 @@ export default function CashierPage() {
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-extrabold text-[#0F172A] tabular-nums">
-              {(pending?.examinationOrders.length ?? 0) +
+              {patientSummaries.length}
+            </span>
+            <span className="text-xs text-slate-500">
+              bệnh nhân ({(pending?.examinationOrders.length ?? 0) +
                 (pending?.clsOrders.length ?? 0) +
                 (pending?.unpaidOpticalPrescriptions?.length ?? 0) +
-                (pending?.unpaidPrescriptions.length ?? 0)}
+                (pending?.unpaidPrescriptions.length ?? 0)}{' '}
+              khoản chờ thu)
             </span>
-            <span className="text-xs text-slate-500">khoản chờ thu hôm nay</span>
           </div>
           <div className="mt-1.5 flex flex-wrap gap-x-3 text-[11px] text-amber-800 tabular-nums">
             <span>VietQR chờ: <strong>{summary?.pendingVietQrCount ?? 0}</strong></span>
@@ -548,6 +873,11 @@ export default function CashierPage() {
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
         <div className="flex flex-wrap gap-2">
           {[
+            {
+              id: 'patient' as CashierTab,
+              label: `Thu tổng theo BN (${patientSummaries.length})`,
+              highlight: true,
+            },
             { id: 'exam' as CashierTab, label: `Công khám (${pending?.examinationOrders.length ?? 0})` },
             { id: 'cls' as CashierTab, label: `Cận lâm sàng (${pending?.clsOrders.length ?? 0})` },
             {
@@ -570,18 +900,21 @@ export default function CashierPage() {
                   : ''
               }`,
             },
-          ].map((t) => (
+          ].map((item) => (
             <button
-              key={t.id}
+              key={item.id}
               type="button"
-              onClick={() => setTab(t.id)}
-              className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${
-                tab === t.id
+              onClick={() => setTab(item.id)}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition ${
+                tab === item.id
                   ? 'bg-teal-600 text-white shadow-xs'
-                  : 'bg-white text-slate-600 hover:bg-slate-100'
+                  : item.highlight
+                    ? 'border border-teal-200 bg-teal-50/70 text-teal-800 hover:bg-teal-100'
+                    : 'bg-white text-slate-600 hover:bg-slate-100'
               }`}
             >
-              {t.label}
+              {item.highlight && <Layers className="h-3.5 w-3.5" aria-hidden="true" />}
+              {item.label}
             </button>
           ))}
         </div>
@@ -594,16 +927,359 @@ export default function CashierPage() {
         </button>
       </div>
 
-      {/* Pending search bar for Exam / CLS / Medicine */}
-      {(tab === 'exam' || tab === 'cls' || tab === 'medicine') && (
-        <div className="relative mb-4 max-w-md">
-          <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
-          <input
-            placeholder="Tìm bệnh nhân, SĐT, mã lượt khám, dịch vụ..."
-            value={pendingSearch}
-            onChange={(e) => setPendingSearch(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm"
-          />
+      {/* Pending search bar for Patient Combined / Exam / CLS / Optical / Medicine */}
+      {(tab === 'patient' ||
+        tab === 'exam' ||
+        tab === 'cls' ||
+        tab === 'optical' ||
+        tab === 'medicine') && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="relative w-full max-w-md">
+            <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+            <input
+              placeholder="Tìm bệnh nhân, SĐT, mã BN, mã lượt khám, dịch vụ, đơn kính, đơn thuốc..."
+              value={pendingSearch}
+              onChange={(e) => setPendingSearch(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm"
+            />
+          </div>
+          {tab === 'patient' && filteredPatientSummaries.length > 0 && (
+            <div className="rounded-lg border border-[#CBE4EC] bg-[#ECFEFF] px-3 py-1.5 text-xs font-semibold text-[#164E63] tabular-nums">
+              Tổng chờ thu:{' '}
+              <span className="font-mono text-sm font-extrabold text-[#0E7490]">
+                {filteredPatientSummaries
+                  .reduce((sum, g) => sum + g.totals.grandTotal, 0)
+                  .toLocaleString('vi-VN')}{' '}
+                đ
+              </span>{' '}
+              ({filteredPatientSummaries.length} bệnh nhân)
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB: COMBINED COLLECTION BY PATIENT (THU TỔNG THEO BỆNH NHÂN) */}
+      {tab === 'patient' && (
+        <div className="space-y-4">
+          {filteredPatientSummaries.length === 0 ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-xs text-slate-500">
+              Không có bệnh nhân nào đang chờ thanh toán viện phí.
+            </div>
+          ) : (
+            filteredPatientSummaries.map((group) => {
+              const allKeys = getPatientChargeKeys(group);
+              const selectedExam = group.examinationOrders.filter(
+                (o) => !excludedChargeKeys[`exam:${o.id}`],
+              );
+              const selectedCls = group.clsOrders.filter((o) => !excludedChargeKeys[`cls:${o.id}`]);
+              const selectedOpt = group.opticalPrescriptions.filter(
+                (o) => !excludedChargeKeys[`opt:${o.id}`],
+              );
+              const selectedRx = group.prescriptions.filter(
+                (r) => !excludedChargeKeys[`rx:${r.id}`],
+              );
+
+              const selExamAmt = selectedExam.reduce((s, o) => s + Number(o.totalPrice), 0);
+              const selClsAmt = selectedCls.reduce((s, o) => s + Number(o.totalPrice), 0);
+              const selOptAmt = selectedOpt.reduce((s, o) => s + Number(o.totalAmount), 0);
+              const selRxAmt = selectedRx.reduce((s, r) => s + Number(r.totalMedicineAmount), 0);
+              const selectedTotal = selExamAmt + selClsAmt + selOptAmt + selRxAmt;
+              const selectedCount =
+                selectedExam.length + selectedCls.length + selectedOpt.length + selectedRx.length;
+              const allSelected = selectedCount === allKeys.length && allKeys.length > 0;
+
+              return (
+                <div
+                  key={group.patient.id}
+                  className="overflow-hidden rounded-2xl border border-[#CBE4EC] bg-white shadow-xs"
+                >
+                  {/* Patient Header & Grand Total CTA */}
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-gradient-to-r from-[#F4FAFC] to-white px-5 py-4">
+                    <div className="flex items-start gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#ECFEFF] text-[#0E7490] border border-[#CBE4EC]">
+                        <UserRound className="h-5 w-5" aria-hidden="true" />
+                      </div>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-base font-bold text-slate-900">
+                            {group.patient.fullName}
+                          </h3>
+                          <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                            {group.patient.patientCode}
+                          </span>
+                          {group.visits.map((v) => (
+                            <span
+                              key={v.id}
+                              className="rounded-md border border-[#CBE4EC] bg-[#ECFEFF] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0E7490]"
+                            >
+                              {v.visitCode}
+                              {v.roomName ? ` · ${v.roomName}` : ''}
+                            </span>
+                          ))}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                          <span>SĐT: {group.patient.phone}</span>
+                          <span>•</span>
+                          <span>
+                            Đang chọn <strong className="text-slate-800">{selectedCount}/{allKeys.length}</strong> khoản phí
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-4">
+                      <div className="text-right">
+                        <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                          {allSelected ? 'Tổng tiền cần thu' : `Tổng ${selectedCount} khoản đã chọn`}
+                        </div>
+                        <div className="text-xl font-extrabold text-[#0E7490] tabular-nums">
+                          {selectedTotal.toLocaleString('vi-VN')} đ
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={selectedCount === 0}
+                        onClick={() => openCollectPatientCombinedModal(group)}
+                        className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <Banknote className="h-4 w-4" />
+                        {allSelected
+                          ? 'Thu tổng tiền & In phiếu'
+                          : `Thu ${selectedCount} khoản đã chọn`}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Category Breakdown Pills */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/60 px-5 py-2.5 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {group.examinationOrders.length > 0 && (
+                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-200 bg-cyan-50 px-2.5 py-1 font-semibold text-[#0E7490] tabular-nums">
+                          <Stethoscope className="h-3.5 w-3.5" aria-hidden="true" />
+                          Tiền khám: {selExamAmt.toLocaleString('vi-VN')} đ
+                          <span className="text-[10px] opacity-75">
+                            ({selectedExam.length}/{group.examinationOrders.length})
+                          </span>
+                        </span>
+                      )}
+                      {group.clsOrders.length > 0 && (
+                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 font-semibold text-indigo-700 tabular-nums">
+                          <Receipt className="h-3.5 w-3.5" aria-hidden="true" />
+                          Tiền CLS: {selClsAmt.toLocaleString('vi-VN')} đ
+                          <span className="text-[10px] opacity-75">
+                            ({selectedCls.length}/{group.clsOrders.length})
+                          </span>
+                        </span>
+                      )}
+                      {group.opticalPrescriptions.length > 0 && (
+                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 font-semibold text-sky-800 tabular-nums">
+                          <Glasses className="h-3.5 w-3.5" aria-hidden="true" />
+                          Tiền đơn kính: {selOptAmt.toLocaleString('vi-VN')} đ
+                          <span className="text-[10px] opacity-75">
+                            ({selectedOpt.length}/{group.opticalPrescriptions.length})
+                          </span>
+                        </span>
+                      )}
+                      {group.prescriptions.length > 0 && (
+                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800 tabular-nums">
+                          <Pill className="h-3.5 w-3.5" aria-hidden="true" />
+                          Tiền thuốc: {selRxAmt.toLocaleString('vi-VN')} đ
+                          <span className="text-[10px] opacity-75">
+                            ({selectedRx.length}/{group.prescriptions.length})
+                          </span>
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setPatientAllSelected(group, !allSelected)}
+                      className="text-[11px] font-semibold text-[#0E7490] hover:underline"
+                    >
+                      {allSelected ? 'Bỏ chọn tất cả' : 'Chọn tất cả khoản'}
+                    </button>
+                  </div>
+
+                  {/* Detailed Checkable Charges List */}
+                  <div className="divide-y divide-slate-100">
+                    {group.examinationOrders.map((order) => {
+                      const key = `exam:${order.id}`;
+                      const checked = !excludedChargeKeys[key];
+                      return (
+                        <label
+                          key={key}
+                          className={`flex cursor-pointer items-center justify-between gap-3 px-5 py-2.5 text-xs transition hover:bg-slate-50 ${
+                            checked ? '' : 'opacity-50'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleChargeKey(key)}
+                              className="h-4 w-4 rounded accent-teal-600"
+                            />
+                            <span className="w-24 shrink-0 rounded border border-cyan-200 bg-cyan-50 px-2 py-0.5 text-center text-[10px] font-bold text-[#0E7490]">
+                              Tiền khám
+                            </span>
+                            <div>
+                              <div className="font-semibold text-slate-900">
+                                {order.service.name}
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                Mã CĐ: <span className="font-mono">{order.orderCode}</span> ·{' '}
+                                {order.visit.visitCode} · {order.visit.room.name}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                            {Number(order.totalPrice).toLocaleString('vi-VN')} đ
+                          </div>
+                        </label>
+                      );
+                    })}
+
+                    {group.clsOrders.map((order) => {
+                      const key = `cls:${order.id}`;
+                      const checked = !excludedChargeKeys[key];
+                      return (
+                        <label
+                          key={key}
+                          className={`flex cursor-pointer items-center justify-between gap-3 px-5 py-2.5 text-xs transition hover:bg-slate-50 ${
+                            checked ? '' : 'opacity-50'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleChargeKey(key)}
+                              className="h-4 w-4 rounded accent-teal-600"
+                            />
+                            <span className="w-24 shrink-0 rounded border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-center text-[10px] font-bold text-indigo-700">
+                              Cận lâm sàng
+                            </span>
+                            <div>
+                              <div className="font-semibold text-slate-900">
+                                {order.service.name}
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                Mã CĐ: <span className="font-mono">{order.orderCode}</span> ·{' '}
+                                {order.visit.visitCode}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                            {Number(order.totalPrice).toLocaleString('vi-VN')} đ
+                          </div>
+                        </label>
+                      );
+                    })}
+
+                    {group.opticalPrescriptions.map((opt) => {
+                      const key = `opt:${opt.id}`;
+                      const checked = !excludedChargeKeys[key];
+                      return (
+                        <label
+                          key={key}
+                          className={`flex cursor-pointer items-center justify-between gap-3 px-5 py-2.5 text-xs transition hover:bg-slate-50 ${
+                            checked ? '' : 'opacity-50'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleChargeKey(key)}
+                              className="h-4 w-4 rounded accent-teal-600"
+                            />
+                            <span className="w-24 shrink-0 rounded border border-sky-200 bg-sky-50 px-2 py-0.5 text-center text-[10px] font-bold text-sky-800">
+                              Đơn kính
+                            </span>
+                            <div>
+                              <div className="font-semibold text-slate-900">
+                                Đơn kính mắt{' '}
+                                <span className="font-mono text-[#0E7490]">{opt.code}</span>
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                {[
+                                  opt.lensProductName
+                                    ? `Tròng: ${opt.lensProductName} (×${opt.lensQuantity || 1})`
+                                    : null,
+                                  opt.frameProductName ? `Gọng: ${opt.frameProductName}` : null,
+                                  Number(opt.assemblyFee) > 0
+                                    ? `Công lắp: ${Number(opt.assemblyFee).toLocaleString('vi-VN')}đ`
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ') || `Lượt khám ${opt.visit.visitCode}`}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                            {Number(opt.totalAmount).toLocaleString('vi-VN')} đ
+                          </div>
+                        </label>
+                      );
+                    })}
+
+                    {group.prescriptions.map((rx) => {
+                      const key = `rx:${rx.id}`;
+                      const checked = !excludedChargeKeys[key];
+                      return (
+                        <div
+                          key={key}
+                          className={`flex items-center justify-between gap-3 px-5 py-2.5 text-xs transition hover:bg-slate-50 ${
+                            checked ? '' : 'opacity-50'
+                          }`}
+                        >
+                          <label className="flex flex-1 cursor-pointer items-center gap-3">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleChargeKey(key)}
+                              className="h-4 w-4 rounded accent-teal-600"
+                            />
+                            <span className="w-24 shrink-0 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-center text-[10px] font-bold text-emerald-800">
+                              Tiền thuốc
+                            </span>
+                            <div>
+                              <div className="font-semibold text-slate-900">
+                                Đơn thuốc{' '}
+                                <span className="font-mono text-teal-700">
+                                  {rx.nationalPrescriptionCode}
+                                </span>{' '}
+                                ({rx.items.length} khoản thuốc)
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                {rx.items
+                                  .slice(0, 3)
+                                  .map((it) => `${it.medicineName} ×${Number(it.quantity)}`)
+                                  .join(', ')}
+                                {rx.items.length > 3 ? ` và ${rx.items.length - 3} thuốc khác` : ''}
+                              </div>
+                            </div>
+                          </label>
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => setPrintRxId(rx.id)}
+                              className="rounded-md border border-slate-300 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-white"
+                            >
+                              In đơn QR
+                            </button>
+                            <div className="min-w-[90px] text-right font-mono text-sm font-bold text-slate-900 tabular-nums">
+                              {rx.totalMedicineAmount.toLocaleString('vi-VN')} đ
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
       )}
 
@@ -736,14 +1412,14 @@ export default function CashierPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {!pending?.unpaidOpticalPrescriptions?.length ? (
+              {filteredOpticalOrders.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="px-4 py-8 text-center text-xs text-slate-500">
                     Chưa có đơn kính nào chờ thanh toán.
                   </td>
                 </tr>
               ) : (
-                pending.unpaidOpticalPrescriptions.map((opt) => (
+                filteredOpticalOrders.map((opt) => (
                   <tr key={opt.id}>
                     <td className="px-4 py-3">
                       <div className="font-mono text-xs font-bold text-[#0E7490]">{opt.code}</div>
@@ -1039,12 +1715,47 @@ export default function CashierPage() {
               </button>
             </div>
 
+            {/* Category breakdown strip when collecting combined items */}
+            {collectTarget.invoiceType === 'COMBINED' && collectTarget.categoryTotals && (
+              <div className="flex flex-wrap gap-1.5 text-[11px]">
+                {collectTarget.categoryTotals.exam > 0 && (
+                  <span className="rounded-md border border-cyan-200 bg-cyan-50 px-2 py-0.5 font-semibold text-[#0E7490] tabular-nums">
+                    Tiền khám: {collectTarget.categoryTotals.exam.toLocaleString('vi-VN')}đ
+                  </span>
+                )}
+                {collectTarget.categoryTotals.cls > 0 && (
+                  <span className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-700 tabular-nums">
+                    CLS: {collectTarget.categoryTotals.cls.toLocaleString('vi-VN')}đ
+                  </span>
+                )}
+                {collectTarget.categoryTotals.optical > 0 && (
+                  <span className="rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 font-semibold text-sky-800 tabular-nums">
+                    Đơn kính: {collectTarget.categoryTotals.optical.toLocaleString('vi-VN')}đ
+                  </span>
+                )}
+                {collectTarget.categoryTotals.medicine > 0 && (
+                  <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800 tabular-nums">
+                    Tiền thuốc: {collectTarget.categoryTotals.medicine.toLocaleString('vi-VN')}đ
+                  </span>
+                )}
+              </div>
+            )}
+
             {/* Items Preview */}
-            <div className="max-h-36 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-1 text-xs">
+            <div className="max-h-44 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-1 text-xs">
               {collectTarget.itemsPreview.map((it, idx) => (
-                <div key={idx} className="flex justify-between py-1.5">
-                  <span className="font-medium text-slate-800">{it.label}</span>
-                  <span className="font-mono font-semibold text-slate-900">
+                <div key={idx} className="flex items-center justify-between gap-2 py-1.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    {it.category && (
+                      <span
+                        className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-bold ${CHARGE_CATEGORY_META[it.category].badgeCls}`}
+                      >
+                        {CHARGE_CATEGORY_META[it.category].label}
+                      </span>
+                    )}
+                    <span className="truncate font-medium text-slate-800">{it.label}</span>
+                  </div>
+                  <span className="shrink-0 font-mono font-semibold text-slate-900">
                     {it.amount.toLocaleString('vi-VN')} đ
                   </span>
                 </div>

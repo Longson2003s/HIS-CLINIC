@@ -17,11 +17,21 @@ import {
 } from 'class-validator';
 
 export class CreateInvoiceDto {
-  @ApiProperty({ description: 'UUID lượt khám' })
+  @ApiPropertyOptional({
+    description: 'UUID lượt khám (tùy chọn nếu truyền patientId để thu gộp theo bệnh nhân)',
+  })
+  @IsOptional()
   @IsUUID()
-  visitId!: string;
+  visitId?: string;
 
-  @ApiProperty({ enum: InvoiceType, example: InvoiceType.CLS })
+  @ApiPropertyOptional({
+    description: 'UUID bệnh nhân (dùng khi thu gộp tổng tiền nhiều khoản / nhiều lượt của 1 bệnh nhân)',
+  })
+  @IsOptional()
+  @IsUUID()
+  patientId?: string;
+
+  @ApiProperty({ enum: InvoiceType, example: InvoiceType.COMBINED })
   @IsEnum(InvoiceType)
   invoiceType!: InvoiceType;
 

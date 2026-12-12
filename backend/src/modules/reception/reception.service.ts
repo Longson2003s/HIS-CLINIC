@@ -12,7 +12,11 @@ import {
   formatDateCompact,
   getLocalDateOnly,
 } from '../../common/utils/date.util';
-import { CreatePatientDto, UpdatePatientDto } from './dto/patient.dto';
+import {
+  CreatePatientDto,
+  CreatePatientWithVisitDto,
+  UpdatePatientDto,
+} from './dto/patient.dto';
 import { CancelVisitDto, CreateVisitDto, ReassignRoomDto } from './dto/visit.dto';
 
 @Injectable()
@@ -105,6 +109,287 @@ export class ReceptionService {
     });
     if (!patient) throw new NotFoundException('Không tìm thấy hồ sơ bệnh nhân');
     return this.decoratePatient(patient);
+  }
+
+  private async generateUniquePatientCode(
+    tx: Prisma.TransactionClient,
+    compactToday: string,
+  ): Promise<string> {
+    const totalCount = await tx.patient.count();
+    for (let offset = 1; offset <= 10; offset += 1) {
+      const candidate = `BN${compactToday}${String(totalCount + offset).padStart(4, '0')}`.slice(
+        0,
+        20,
+      );
+      const exists = await tx.patient.findUnique({
+        where: { patientCode: candidate },
+        select: { id: true },
+      });
+      if (!exists) return candidate;
+    }
+    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+    return `BN${compactToday}${randomSuffix}${Date.now().toString().slice(-3)}`.slice(0, 20);
+  }
+
+  private async resolveVisitRouting(params: {
+    roomId?: string;
+    doctorId?: string;
+    examServiceId?: string;
+    actorDoctorId?: string | null;
+  }) {
+    const clinicConfig = await this.prisma.clinicConfig.findFirst({ where: { isActive: true } });
+
+    let room = null;
+    if (params.roomId) {
+      room = await this.prisma.room.findUnique({ where: { id: params.roomId } });
+      if (!room || !room.isActive) {
+        throw new NotFoundException('Phòng khám không tồn tại hoặc đã khóa');
+      }
+      if (room.roomType !== RoomType.CONSULTATION) {
+        throw new BadRequestException('Chỉ được phân luồng tiếp nhận vào phòng khám (CONSULTATION)');
+      }
+    } else {
+      if (params.actorDoctorId) {
+        const actorDoc = await this.prisma.doctor.findUnique({
+          where: { id: params.actorDoctorId },
+          select: { defaultRoomId: true, isActive: true },
+        });
+        if (actorDoc?.isActive && actorDoc.defaultRoomId) {
+          const docRoom = await this.prisma.room.findUnique({
+            where: { id: actorDoc.defaultRoomId },
+          });
+          if (docRoom && docRoom.isActive && docRoom.roomType === RoomType.CONSULTATION) {
+            room = docRoom;
+          }
+        }
+      }
+      if (!room) {
+        room = await this.prisma.room.findFirst({
+          where: { roomType: RoomType.CONSULTATION, isActive: true },
+          orderBy: { code: 'asc' },
+        });
+      }
+      if (!room) {
+        throw new NotFoundException('Chưa có phòng khám chuyên khoa nào đang hoạt động');
+      }
+    }
+
+    let doctorId: string | null = params.doctorId || null;
+    if (!doctorId) {
+      if (params.actorDoctorId && !params.roomId) {
+        doctorId = params.actorDoctorId;
+      } else {
+        const defaultDoctor = await this.prisma.doctor.findFirst({
+          where: { defaultRoomId: room.id, isActive: true },
+        });
+        doctorId = defaultDoctor?.id ?? params.actorDoctorId ?? null;
+      }
+    }
+
+    const examService = params.examServiceId
+      ? await this.prisma.service.findUnique({ where: { id: params.examServiceId } })
+      : await this.prisma.service.findFirst({
+          where: {
+            category: ServiceCategory.EXAMINATION,
+            isActive: true,
+            OR: [{ defaultRoomId: room.id }, { defaultRoomId: null }],
+          },
+          orderBy: { defaultRoomId: 'asc' },
+        });
+
+    const requireExamPayment = clinicConfig?.requireExamPaymentBeforeConsult ?? true;
+    const initialStatus: VisitStatus = requireExamPayment
+      ? VisitStatus.WAITING_PAYMENT_EXAM
+      : VisitStatus.WAITING_FOR_DOCTOR;
+
+    return { room, doctorId, examService, initialStatus };
+  }
+
+  private async createVisitInTx(
+    tx: Prisma.TransactionClient,
+    params: {
+      patientId: string;
+      roomId: string;
+      doctorId: string | null;
+      actorId: string;
+      initialStatus: VisitStatus;
+      examService: { id: string; unitPrice: Prisma.Decimal } | null;
+      chiefComplaint?: string;
+      vitalSigns?: Record<string, unknown>;
+    },
+  ) {
+    const queueDate = getLocalDateOnly();
+    const compactDate = formatDateCompact(queueDate);
+
+    const [maxRoomQueue, todayVisitsCount] = await Promise.all([
+      tx.visit.aggregate({
+        where: { roomId: params.roomId, queueDate },
+        _max: { queueNumber: true },
+      }),
+      tx.visit.count({ where: { queueDate } }),
+    ]);
+
+    const nextQueueNumber = (maxRoomQueue._max.queueNumber ?? 0) + 1;
+    let seq = todayVisitsCount + 1;
+    let visitCode = `LK${compactDate}-${String(seq).padStart(4, '0')}`;
+    while (
+      await tx.visit.findUnique({ where: { visitCode }, select: { id: true } })
+    ) {
+      seq += 1;
+      visitCode = `LK${compactDate}-${String(seq).padStart(4, '0')}`;
+    }
+
+    const visit = await tx.visit.create({
+      data: {
+        visitCode,
+        queueNumber: nextQueueNumber,
+        queueDate,
+        patientId: params.patientId,
+        doctorId: params.doctorId,
+        roomId: params.roomId,
+        receptionistId: params.actorId,
+        status: params.initialStatus,
+        isExamPaid: false,
+        chiefComplaint: params.chiefComplaint?.trim() || null,
+        vitalSigns: params.vitalSigns
+          ? (params.vitalSigns as Prisma.InputJsonValue)
+          : Prisma.JsonNull,
+      },
+      include: {
+        patient: true,
+        room: { select: { id: true, code: true, name: true, department: true } },
+        doctor: { select: { id: true, fullName: true, specialty: true } },
+      },
+    });
+
+    if (params.examService) {
+      const orderCode = `CD${compactDate}-${String(seq).padStart(4, '0')}-K`;
+      await tx.serviceOrder.create({
+        data: {
+          orderCode,
+          visitId: visit.id,
+          serviceId: params.examService.id,
+          orderedById: params.actorId,
+          assignedRoomId: params.roomId,
+          quantity: 1,
+          unitPrice: params.examService.unitPrice,
+          totalPrice: params.examService.unitPrice,
+          clinicalIndication: 'Công khám bệnh ngoại trú',
+          isPaid: false,
+          status: 'ORDERED',
+        },
+      });
+    }
+
+    return visit;
+  }
+
+  async createPatientWithVisit(
+    dto: CreatePatientWithVisitDto,
+    actor: { id: string; doctorId?: string | null },
+    ipAddress?: string,
+  ) {
+    const phone = dto.phone.trim();
+    const cccd = dto.cccd?.trim() || null;
+
+    if (cccd) {
+      const duplicateCccd = await this.prisma.patient.findFirst({ where: { cccd } });
+      if (duplicateCccd) {
+        throw new ConflictException(
+          `Số CCCD ${cccd} đã tồn tại trên hồ sơ ${duplicateCccd.patientCode} (${duplicateCccd.fullName})`,
+        );
+      }
+    }
+
+    const { room, doctorId, examService, initialStatus } = await this.resolveVisitRouting({
+      roomId: dto.roomId,
+      doctorId: dto.doctorId,
+      examServiceId: dto.examServiceId,
+      actorDoctorId: actor.doctorId,
+    });
+
+    const dobDate = getLocalDateOnly(dto.dob);
+    const compactToday = formatDateCompact(getLocalDateOnly()).slice(2); // YYMMDD
+
+    const mergedVitals: Record<string, unknown> = { ...(dto.vitalSigns || {}) };
+    if (dto.weightKg !== undefined && mergedVitals.weight === undefined) {
+      mergedVitals.weight = dto.weightKg;
+    }
+
+    const { patient, visit } = await this.prisma.$transaction(async (tx) => {
+      const patientCode = await this.generateUniquePatientCode(tx, compactToday);
+      const createdPatient = await tx.patient.create({
+        data: {
+          patientCode,
+          fullName: dto.fullName.trim(),
+          dob: dobDate,
+          gender: dto.gender,
+          phone,
+          cccd,
+          healthInsuranceNo: dto.healthInsuranceNo?.trim() || null,
+          ethnicity: dto.ethnicity?.trim() || 'Kinh',
+          occupation: dto.occupation?.trim() || null,
+          address: dto.address?.trim() || null,
+          weightKg: dto.weightKg ?? null,
+          allergies: dto.allergies?.trim() || null,
+          defaultGuardianInfo: dto.defaultGuardianInfo
+            ? (dto.defaultGuardianInfo as unknown as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
+        },
+      });
+
+      const createdVisit = await this.createVisitInTx(tx, {
+        patientId: createdPatient.id,
+        roomId: room.id,
+        doctorId,
+        actorId: actor.id,
+        initialStatus,
+        examService,
+        chiefComplaint: dto.chiefComplaint,
+        vitalSigns: Object.keys(mergedVitals).length > 0 ? mergedVitals : undefined,
+      });
+
+      return { patient: createdPatient, visit: createdVisit };
+    });
+
+    await Promise.all([
+      this.auditLog.record({
+        userId: actor.id,
+        action: 'PATIENT_CREATE',
+        entityType: 'Patient',
+        entityId: patient.id,
+        newValues: {
+          patientCode: patient.patientCode,
+          fullName: patient.fullName,
+          phone: patient.phone,
+          autoCreatedVisitCode: visit.visitCode,
+        },
+        ipAddress,
+      }),
+      this.auditLog.record({
+        userId: actor.id,
+        action: 'VISIT_CREATE',
+        entityType: 'Visit',
+        entityId: visit.id,
+        newValues: {
+          visitCode: visit.visitCode,
+          patientCode: patient.patientCode,
+          roomCode: room.code,
+          queueNumber: visit.queueNumber,
+          status: visit.status,
+          autoCreatedWithPatient: true,
+        },
+        ipAddress,
+      }),
+    ]);
+
+    return {
+      patient: this.decoratePatient(patient),
+      visit: {
+        ...visit,
+        patient: this.decoratePatient(visit.patient),
+      },
+    };
   }
 
   async createPatient(dto: CreatePatientDto, actorId: string, ipAddress?: string) {
@@ -249,105 +534,27 @@ export class ReceptionService {
   // ===========================================================================
 
   async createVisit(dto: CreateVisitDto, actorId: string, ipAddress?: string) {
-    const [patient, room, clinicConfig] = await Promise.all([
-      this.prisma.patient.findUnique({ where: { id: dto.patientId } }),
-      this.prisma.room.findUnique({ where: { id: dto.roomId } }),
-      this.prisma.clinicConfig.findFirst({ where: { isActive: true } }),
-    ]);
-
+    const patient = await this.prisma.patient.findUnique({ where: { id: dto.patientId } });
     if (!patient) throw new NotFoundException('Không tìm thấy hồ sơ bệnh nhân');
-    if (!room || !room.isActive) throw new NotFoundException('Phòng khám không tồn tại hoặc đã khóa');
-    if (room.roomType !== RoomType.CONSULTATION) {
-      throw new BadRequestException('Chỉ được phân luồng tiếp nhận vào phòng khám (CONSULTATION)');
-    }
 
-    // Resolve Doctor (explicitly chosen OR default doctor assigned to room)
-    let doctorId: string | null = dto.doctorId || null;
-    if (!doctorId) {
-      const defaultDoctor = await this.prisma.doctor.findFirst({
-        where: { defaultRoomId: room.id, isActive: true },
-      });
-      doctorId = defaultDoctor?.id ?? null;
-    }
-
-    // Resolve Examination Service (explicitly chosen OR room's default EXAMINATION service)
-    const examService = dto.examServiceId
-      ? await this.prisma.service.findUnique({ where: { id: dto.examServiceId } })
-      : await this.prisma.service.findFirst({
-          where: {
-            category: ServiceCategory.EXAMINATION,
-            isActive: true,
-            OR: [{ defaultRoomId: room.id }, { defaultRoomId: null }],
-          },
-          orderBy: { defaultRoomId: 'asc' },
-        });
-
-    const requireExamPayment = clinicConfig?.requireExamPaymentBeforeConsult ?? true;
-    const initialStatus: VisitStatus = requireExamPayment
-      ? VisitStatus.WAITING_PAYMENT_EXAM
-      : VisitStatus.WAITING_FOR_DOCTOR;
-
-    const queueDate = getLocalDateOnly();
-    const compactDate = formatDateCompact(queueDate);
-
-    // Atomic transaction: assign next queue_number for (roomId, queueDate) & create Visit + Exam ServiceOrder
-    const createdVisit = await this.prisma.$transaction(async (tx) => {
-      const [maxRoomQueue, todayVisitsCount] = await Promise.all([
-        tx.visit.aggregate({
-          where: { roomId: room.id, queueDate },
-          _max: { queueNumber: true },
-        }),
-        tx.visit.count({ where: { queueDate } }),
-      ]);
-
-      const nextQueueNumber = (maxRoomQueue._max.queueNumber ?? 0) + 1;
-      const visitCode = `LK${compactDate}-${String(todayVisitsCount + 1).padStart(4, '0')}`;
-
-      const visit = await tx.visit.create({
-        data: {
-          visitCode,
-          queueNumber: nextQueueNumber,
-          queueDate,
-          patientId: patient.id,
-          doctorId,
-          roomId: room.id,
-          receptionistId: actorId,
-          status: initialStatus,
-          isExamPaid: false,
-          chiefComplaint: dto.chiefComplaint?.trim() || null,
-          vitalSigns: dto.vitalSigns
-            ? (dto.vitalSigns as Prisma.InputJsonValue)
-            : Prisma.JsonNull,
-        },
-        include: {
-          patient: true,
-          room: { select: { id: true, code: true, name: true, department: true } },
-          doctor: { select: { id: true, fullName: true, specialty: true } },
-        },
-      });
-
-      // Automatically generate EXAMINATION ServiceOrder so Cashier can collect exam fee
-      if (examService) {
-        const orderCode = `CD${compactDate}-${String(todayVisitsCount + 1).padStart(4, '0')}-K`;
-        await tx.serviceOrder.create({
-          data: {
-            orderCode,
-            visitId: visit.id,
-            serviceId: examService.id,
-            orderedById: actorId,
-            assignedRoomId: room.id,
-            quantity: 1,
-            unitPrice: examService.unitPrice,
-            totalPrice: examService.unitPrice,
-            clinicalIndication: 'Công khám bệnh ngoại trú',
-            isPaid: false,
-            status: 'ORDERED',
-          },
-        });
-      }
-
-      return visit;
+    const { room, doctorId, examService, initialStatus } = await this.resolveVisitRouting({
+      roomId: dto.roomId,
+      doctorId: dto.doctorId,
+      examServiceId: dto.examServiceId,
     });
+
+    const createdVisit = await this.prisma.$transaction((tx) =>
+      this.createVisitInTx(tx, {
+        patientId: patient.id,
+        roomId: room.id,
+        doctorId,
+        actorId,
+        initialStatus,
+        examService,
+        chiefComplaint: dto.chiefComplaint,
+        vitalSigns: dto.vitalSigns,
+      }),
+    );
 
     await this.auditLog.record({
       userId: actorId,

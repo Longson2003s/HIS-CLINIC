@@ -95,8 +95,15 @@ export class ReportsService {
             paymentMethod: true,
             isRetailPharmacy: true,
             isRetailOptical: true,
+            subtotalAmount: true,
             totalAmount: true,
             discountAmount: true,
+            items: {
+              select: {
+                itemType: true,
+                totalPrice: true,
+              },
+            },
           },
         }),
         this.prisma.invoice.groupBy({
@@ -156,6 +163,7 @@ export class ReportsService {
     };
 
     let opticalRetailRevenue = 0;
+    let opticalTotalRevenue = 0;
     for (const inv of paidInvoices) {
       const amount = Number(inv.totalAmount);
       totalRevenue += amount;
@@ -165,6 +173,19 @@ export class ReportsService {
       if (inv.isRetailPharmacy) pharmacyRetailRevenue += amount;
       else if (inv.isRetailOptical) opticalRetailRevenue += amount;
       else clinicRevenue += amount;
+
+      if (inv.invoiceType === 'OPTICAL') {
+        opticalTotalRevenue += amount;
+      } else if (inv.invoiceType === 'COMBINED' && inv.items?.length) {
+        const opticalItemsSum = inv.items
+          .filter((it) => it.itemType === 'OPTICAL_PRODUCT')
+          .reduce((s, it) => s + Number(it.totalPrice), 0);
+        if (opticalItemsSum > 0) {
+          const subtotal = Number(inv.subtotalAmount);
+          const ratio = subtotal > 0 ? amount / subtotal : 1;
+          opticalTotalRevenue += Math.round(opticalItemsSum * ratio);
+        }
+      }
     }
 
     const syncCounts: Record<NationalSyncStatus, number> = {
@@ -218,7 +239,7 @@ export class ReportsService {
         clinicRevenue,
         pharmacyRetailRevenue,
         opticalRetailRevenue,
-        opticalTotalRevenue: revenueByType.OPTICAL || 0,
+        opticalTotalRevenue,
         paidInvoiceCount: paidInvoices.length,
         voidPendingCount:
           voidStats.find((s) => s.status === InvoiceStatus.VOID_PENDING_APPROVAL)?._count._all || 0,
@@ -232,7 +253,7 @@ export class ReportsService {
         paidCount: opticalRxList.filter((o) => o.isPaid).length,
         deliveredCount: opticalRxList.filter((o) => o.status === 'DELIVERED').length,
         totalOrderedAmount: opticalRxList.reduce((s, o) => s + Number(o.totalAmount), 0),
-        totalOpticalRevenue: revenueByType.OPTICAL || 0,
+        totalOpticalRevenue: opticalTotalRevenue,
       },
       serviceOrders: {
         total: serviceOrders.length,
@@ -370,7 +391,9 @@ export class ReportsService {
             ? 'Doanh thu Bán lẻ Nhà thuốc'
             : item.itemType === 'MEDICINE'
               ? 'Doanh thu Thuốc theo đơn Bác sĩ'
-              : item.description;
+              : item.itemType === 'OPTICAL_PRODUCT'
+                ? 'Doanh thu Kính thuốc (Tròng/Gọng/Lắp ráp)'
+                : item.description;
         const category = svc ? svc.category : inv.isRetailPharmacy ? 'RETAIL_PHARMACY' : item.itemType;
 
         const sEntry = serviceMap.get(key) ?? {

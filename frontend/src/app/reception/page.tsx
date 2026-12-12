@@ -11,6 +11,7 @@ import {
   Search,
   UserPlus,
   XCircle,
+  Zap,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
 import {
@@ -24,6 +25,7 @@ import { getCached, isCacheFresh, setCached } from '@/lib/client-cache';
 import { useT } from '@/lib/i18n';
 import {
   ClinicConfig,
+  CreatePatientWithVisitResponse,
   Doctor,
   Gender,
   PatientItem,
@@ -70,6 +72,9 @@ export default function ReceptionPage() {
 
   // New patient modal toggle
   const [showNewPatient, setShowNewPatient] = useState(false);
+  const [autoCreateVisit, setAutoCreateVisit] = useState(true);
+  const [submittingPatient, setSubmittingPatient] = useState(false);
+  const [submittingVisit, setSubmittingVisit] = useState(false);
   const [patientForm, setPatientForm] = useState({
     fullName: '',
     dob: '1990-01-01',
@@ -228,6 +233,19 @@ export default function ReceptionPage() {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
+  const openNewPatientForm = useCallback(() => {
+    const q = searchQuery.trim();
+    if (q) {
+      const isNumeric = /^[0-9]+$/.test(q);
+      setPatientForm((prev) => ({
+        ...prev,
+        phone: isNumeric && !prev.phone ? q : prev.phone,
+        fullName: !isNumeric && !prev.fullName ? q : prev.fullName,
+      }));
+    }
+    setShowNewPatient(true);
+  }, [searchQuery]);
+
   // Keyboard shortcuts: F2 search, F4 new patient, F8 refresh queue
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -236,7 +254,7 @@ export default function ReceptionPage() {
         searchInputRef.current?.focus();
       } else if (e.key === 'F4') {
         e.preventDefault();
-        setShowNewPatient(true);
+        openNewPatientForm();
       } else if (e.key === 'F8') {
         e.preventDefault();
         void loadQueue();
@@ -244,7 +262,7 @@ export default function ReceptionPage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [loadQueue]);
+  }, [loadQueue, openNewPatientForm]);
 
   function handleRoomChange(roomId: string) {
     const defaultDoc = doctors.find((d) => d.defaultRoomId === roomId);
@@ -259,6 +277,8 @@ export default function ReceptionPage() {
 
   async function handleCreatePatient(e: FormEvent) {
     e.preventDefault();
+    if (submittingPatient) return;
+    setSubmittingPatient(true);
     try {
       const hasGuardian =
         patientForm.guardianName.trim() ||
@@ -284,31 +304,65 @@ export default function ReceptionPage() {
           : undefined,
       };
 
-      const { data } = await apiClient.post<PatientItem>('/reception/patients', payload);
-      setSelectedPatient(data);
-      setShowNewPatient(false);
-      setPatientForm({
-        fullName: '',
-        dob: '1990-01-01',
-        gender: 'FEMALE',
-        phone: '',
-        cccd: '',
-        address: '',
-        weightKg: '',
-        allergies: '',
-        guardianName: '',
-        guardianCccd: '',
-        guardianPhone: '',
-        guardianRel: 'Cha/Mẹ',
-      });
-      notify('ok', `Đã tạo hồ sơ ${data.patientCode} (${data.fullName})`);
+      const resetPatientForm = () => {
+        setPatientForm({
+          fullName: '',
+          dob: '1990-01-01',
+          gender: 'FEMALE',
+          phone: '',
+          cccd: '',
+          address: '',
+          weightKg: '',
+          allergies: '',
+          guardianName: '',
+          guardianCccd: '',
+          guardianPhone: '',
+          guardianRel: 'Cha/Mẹ',
+        });
+      };
+
+      if (autoCreateVisit) {
+        const { data } = await apiClient.post<CreatePatientWithVisitResponse>(
+          '/reception/patients/with-visit',
+          {
+            ...payload,
+            roomId: visitForm.roomId || undefined,
+            doctorId: visitForm.doctorId || undefined,
+            examServiceId: visitForm.examServiceId || undefined,
+            chiefComplaint: visitForm.chiefComplaint.trim() || undefined,
+          },
+        );
+        setSelectedPatient(data.patient);
+        setSearchResults((prev) => [
+          data.patient,
+          ...prev.filter((item) => item.id !== data.patient.id),
+        ]);
+        setShowNewPatient(false);
+        resetPatientForm();
+        setVisitForm((prev) => ({ ...prev, chiefComplaint: '' }));
+        notify(
+          'ok',
+          `Đã tạo ${data.patient.patientCode} (${data.patient.fullName}) • ${data.visit.visitCode} • STT #${String(data.visit.queueNumber).padStart(2, '0')} (${visitStatusLabel(data.visit.status)})`,
+        );
+        void loadQueue();
+      } else {
+        const { data } = await apiClient.post<PatientItem>('/reception/patients', payload);
+        setSelectedPatient(data);
+        setSearchResults((prev) => [data, ...prev.filter((item) => item.id !== data.id)]);
+        setShowNewPatient(false);
+        resetPatientForm();
+        notify('ok', `Đã tạo hồ sơ ${data.patientCode} (${data.fullName})`);
+      }
     } catch (err) {
       notify('err', extractErr(err));
+    } finally {
+      setSubmittingPatient(false);
     }
   }
 
   async function handleCreateVisit(e: FormEvent) {
     e.preventDefault();
+    if (submittingVisit) return;
     if (!selectedPatient) {
       notify('err', 'Vui lòng chọn hoặc tạo hồ sơ bệnh nhân trước khi tiếp nhận');
       return;
@@ -321,6 +375,7 @@ export default function ReceptionPage() {
     if (visitForm.bpDiastolic) vitalSigns.bp_diastolic = Number(visitForm.bpDiastolic);
     if (visitForm.weight) vitalSigns.weight = Number(visitForm.weight);
 
+    setSubmittingVisit(true);
     try {
       const { data } = await apiClient.post('/reception/visits', {
         patientId: selectedPatient.id,
@@ -333,7 +388,7 @@ export default function ReceptionPage() {
 
       notify(
         'ok',
-        `Tiếp nhận thành công: ${data.visitCode} • STT #${String(data.queueNumber).padStart(2, '0')} (${VISIT_STATUS_META[data.status as VisitStatus].label})`,
+        `Tiếp nhận thành công: ${data.visitCode} • STT #${String(data.queueNumber).padStart(2, '0')} (${visitStatusLabel(data.status as VisitStatus)})`,
       );
       setVisitForm((prev) => ({
         ...prev,
@@ -347,6 +402,8 @@ export default function ReceptionPage() {
       void loadQueue();
     } catch (err) {
       notify('err', extractErr(err));
+    } finally {
+      setSubmittingVisit(false);
     }
   }
 
@@ -418,7 +475,7 @@ export default function ReceptionPage() {
             <h2 className="text-sm font-bold text-[#164E63]">{t.reception.step1Title}</h2>
             <button
               type="button"
-              onClick={() => setShowNewPatient((v) => !v)}
+              onClick={() => (showNewPatient ? setShowNewPatient(false) : openNewPatientForm())}
               className="flex items-center gap-1.5 rounded-lg bg-[#0E7490] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#155E75]"
             >
               <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -607,6 +664,98 @@ export default function ReceptionPage() {
                 </div>
               )}
 
+              {/* Auto-create visit & queue number block */}
+              <div className="rounded-xl border border-[#CBE4EC] bg-[#F4FAFC] p-3">
+                <label className="flex cursor-pointer items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 text-xs font-bold text-[#164E63]">
+                    <input
+                      type="checkbox"
+                      checked={autoCreateVisit}
+                      onChange={(e) => setAutoCreateVisit(e.target.checked)}
+                      className="h-4 w-4 rounded border-[#0E7490] accent-[#0E7490]"
+                    />
+                    <Zap className="h-3.5 w-3.5 text-[#0E7490]" aria-hidden="true" />
+                    {t.reception.autoCreateVisitToggle}
+                  </span>
+                  {autoCreateVisit && clinicConfig && (
+                    <span className="rounded-full border border-[#CBE4EC] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#0E7490]">
+                      {clinicConfig.requireExamPaymentBeforeConsult
+                        ? t.reception.flowPrepay
+                        : t.reception.flowDirect}
+                    </span>
+                  )}
+                </label>
+
+                {autoCreateVisit && (
+                  <div className="mt-2.5 space-y-2 border-t border-[#DCEBF0] pt-2.5">
+                    <div className="grid gap-2 md:grid-cols-3">
+                      <div>
+                        <label className="mb-0.5 block text-[11px] font-medium text-slate-600">
+                          Phòng khám *
+                        </label>
+                        <select
+                          required
+                          value={visitForm.roomId}
+                          onChange={(e) => handleRoomChange(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        >
+                          {rooms.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.code} - {r.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-0.5 block text-[11px] font-medium text-slate-600">
+                          Bác sĩ phụ trách
+                        </label>
+                        <select
+                          value={visitForm.doctorId}
+                          onChange={(e) =>
+                            setVisitForm({ ...visitForm, doctorId: e.target.value })
+                          }
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="">-- Tự động theo phòng --</option>
+                          {doctors.map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.fullName}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-0.5 block text-[11px] font-medium text-slate-600">
+                          Dịch vụ Công khám
+                        </label>
+                        <select
+                          value={visitForm.examServiceId}
+                          onChange={(e) =>
+                            setVisitForm({ ...visitForm, examServiceId: e.target.value })
+                          }
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        >
+                          {examServices.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name} ({Number(s.unitPrice).toLocaleString('vi-VN')}đ)
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <input
+                      value={visitForm.chiefComplaint}
+                      onChange={(e) =>
+                        setVisitForm({ ...visitForm, chiefComplaint: e.target.value })
+                      }
+                      placeholder="Lý do đến khám (tùy chọn — VD: Mờ mắt, đo khúc xạ, đỏ mắt...)"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                )}
+              </div>
+
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
@@ -617,9 +766,15 @@ export default function ReceptionPage() {
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#0E7490] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#155E75]"
+                  disabled={submittingPatient}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0E7490] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#155E75] disabled:opacity-50"
                 >
-                  Lưu hồ sơ &amp; Chọn tiếp nhận
+                  {autoCreateVisit && <Zap className="h-3.5 w-3.5" aria-hidden="true" />}
+                  {submittingPatient
+                    ? 'Đang lưu...'
+                    : autoCreateVisit
+                      ? t.reception.createPatientAndVisitBtn
+                      : t.reception.createPatientOnlyBtn}
                 </button>
               </div>
             </form>
@@ -763,10 +918,10 @@ export default function ReceptionPage() {
 
               <button
                 type="submit"
-                disabled={!selectedPatient}
+                disabled={!selectedPatient || submittingVisit}
                 className="w-full rounded-xl bg-[#0E7490] py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#155E75] disabled:opacity-50"
               >
-                {t.reception.createVisitBtn}
+                {submittingVisit ? 'Đang tạo lượt khám...' : t.reception.createVisitBtn}
               </button>
             </form>
           )}

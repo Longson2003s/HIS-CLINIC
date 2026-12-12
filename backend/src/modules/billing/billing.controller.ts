@@ -46,7 +46,9 @@ export class BillingController {
   @ApiBearerAuth()
   @Roles(UserRole.CASHIER, UserRole.ADMIN)
   @Get('pending')
-  @ApiOperation({ summary: 'Danh sách các đợt chờ thu tiền (Công khám, CLS, Thuốc, VietQR chờ)' })
+  @ApiOperation({
+    summary: 'Danh sách các khoản chờ thu tiền (gom theo Bệnh nhân & tách Công khám, CLS, Đơn kính, Thuốc, VietQR chờ)',
+  })
   @ApiQuery({ name: 'date', required: false })
   getPending(@Query('date') date?: string) {
     return this.billingService.getPendingCharges(date);
@@ -142,7 +144,8 @@ export class BillingController {
   @Roles(UserRole.CASHIER, UserRole.ADMIN)
   @Post('invoices')
   @ApiOperation({
-    summary: '[CASHIER/ADMIN] Lập phiếu thu tách đợt (Công khám / CLS / Thuốc) — Tiền mặt hoặc VietQR',
+    summary:
+      '[CASHIER/ADMIN] Lập phiếu thu (tách đợt hoặc thu gộp tổng tiền Bệnh nhân: Công khám / CLS / Đơn kính / Thuốc) — Tiền mặt hoặc VietQR',
   })
   createInvoice(
     @Body() dto: CreateInvoiceDto,

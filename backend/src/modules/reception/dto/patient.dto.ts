@@ -6,8 +6,10 @@ import {
   IsEnum,
   IsNotEmpty,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
+  IsUUID,
   MaxLength,
   Min,
   ValidateNested,
@@ -101,6 +103,42 @@ export class CreatePatientDto {
   @ValidateNested()
   @Type(() => GuardianInfoDto)
   defaultGuardianInfo?: GuardianInfoDto;
+}
+
+export class CreatePatientWithVisitDto extends CreatePatientDto {
+  @ApiPropertyOptional({
+    description:
+      'UUID phòng khám chuyên khoa (tùy chọn — nếu bỏ trống sẽ tự động chọn phòng mặc định của bác sĩ hoặc phòng khám đầu tiên đang hoạt động)',
+  })
+  @IsOptional()
+  @IsUUID()
+  roomId?: string;
+
+  @ApiPropertyOptional({
+    description: 'UUID bác sĩ khám (tùy chọn — mặc định lấy theo phòng hoặc bác sĩ đang thao tác)',
+  })
+  @IsOptional()
+  @IsUUID()
+  doctorId?: string;
+
+  @ApiPropertyOptional({
+    description: 'UUID dịch vụ Công khám (tùy chọn — mặc định lấy công khám gắn với phòng)',
+  })
+  @IsOptional()
+  @IsUUID()
+  examServiceId?: string;
+
+  @ApiPropertyOptional({ example: 'Mờ mắt nhìn xa, mỏi mắt khi đọc sách' })
+  @IsOptional()
+  @IsString()
+  chiefComplaint?: string;
+
+  @ApiPropertyOptional({
+    example: { pulse: 82, temperature: 36.8, bp_systolic: 120, bp_diastolic: 80, weight: 58 },
+  })
+  @IsOptional()
+  @IsObject()
+  vitalSigns?: Record<string, unknown>;
 }
 
 export class UpdatePatientDto {

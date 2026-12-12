@@ -358,6 +358,11 @@ export interface QueueResponse {
   items: VisitQueueItem[];
 }
 
+export interface CreatePatientWithVisitResponse {
+  patient: PatientItem;
+  visit: VisitQueueItem;
+}
+
 
 // =============================================================================
 // OPHTHALMOLOGY (OP002_BYT) & OPTICAL MASTER DATA TYPES

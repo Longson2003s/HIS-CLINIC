@@ -23,6 +23,7 @@ import {
   Search,
   Stethoscope,
   Trash2,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout';
@@ -62,8 +63,13 @@ const PatientEyeHistoryModal = dynamic(
   () => import('@/components/doctor/PatientEyeHistoryModal').then((m) => m.PatientEyeHistoryModal),
   { ssr: false },
 );
+const QuickNewPatientModal = dynamic(
+  () => import('@/components/doctor/QuickNewPatientModal').then((m) => m.QuickNewPatientModal),
+  { ssr: false },
+);
 import { useT } from '@/lib/i18n';
 import {
+  CreatePatientWithVisitResponse,
   EyeExamRecord,
   Icd10Entry,
   Icd10Item,
@@ -180,6 +186,7 @@ export default function DoctorConsultationPage() {
   const [opticalRxModalOpen, setOpticalRxModalOpen] = useState(false);
   const [printEyeData, setPrintEyeData] = useState<OphthalmologyPrintData | null>(null);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
+  const [quickPatientModalOpen, setQuickPatientModalOpen] = useState(false);
 
   // Collapsible function bars state (all collapsed by default for a clean, clutter-free overview)
   type DoctorSectionKey = 'eye_exam' | 'optical_rx' | 'clinical_icd' | 'cls_orders' | 'prescriptions';
@@ -411,12 +418,15 @@ export default function DoctorConsultationPage() {
     eyeExam,
   ]);
 
-  // Keyboard shortcuts: Ctrl+S save, F2 call next waiting patient, F4 open & focus prescription search
+  // Keyboard shortcuts: Ctrl+S save, F2 call next waiting patient, F4 open & focus prescription search, Alt+N quick new patient
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         void handleSaveClinical();
+      } else if (e.altKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        setQuickPatientModalOpen(true);
       } else if (e.key === 'F2') {
         e.preventDefault();
         const nextWaiting = queue.find((q) => q.status === 'WAITING_FOR_DOCTOR');
@@ -567,14 +577,26 @@ export default function DoctorConsultationPage() {
           <span className="inline-flex items-center gap-1.5">
             <KbdKey>F4</KbdKey> Kê đơn thuốc nhanh
           </span>
+          <span className="inline-flex items-center gap-1.5">
+            <KbdKey>Alt + N</KbdKey> Bệnh nhân mới &amp; cấp STT
+          </span>
         </div>
-        <button
-          type="button"
-          onClick={() => void loadQueue()}
-          className="flex items-center gap-1.5 rounded-lg border border-[#CBE4EC] bg-white px-3 py-1.5 font-semibold text-[#164E63] transition hover:bg-[#ECFEFF]"
-        >
-          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> {t.common.refreshQueue}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setQuickPatientModalOpen(true)}
+            className="flex items-center gap-1.5 rounded-lg bg-[#0E7490] px-3 py-1.5 font-semibold text-white shadow-xs transition hover:bg-[#155E75]"
+          >
+            <UserPlus className="h-3.5 w-3.5" aria-hidden="true" /> BN mới &amp; Cấp STT
+          </button>
+          <button
+            type="button"
+            onClick={() => void loadQueue()}
+            className="flex items-center gap-1.5 rounded-lg border border-[#CBE4EC] bg-white px-3 py-1.5 font-semibold text-[#164E63] transition hover:bg-[#ECFEFF]"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> {t.common.refreshQueue}
+          </button>
+        </div>
       </div>
 
       <div className="grid gap-5 lg:grid-cols-12">
@@ -1586,6 +1608,30 @@ export default function DoctorConsultationPage() {
         <PatientEyeHistoryModal
           patientId={visit.patient.id}
           onClose={() => setHistoryModalOpen(false)}
+        />
+      )}
+
+      {/* Modal: Tạo nhanh Bệnh nhân mới + tự động tạo Lượt khám & cấp STT */}
+      {quickPatientModalOpen && (
+        <QuickNewPatientModal
+          open={quickPatientModalOpen}
+          onClose={() => setQuickPatientModalOpen(false)}
+          onCreated={(result: CreatePatientWithVisitResponse) => {
+            const stt = String(result.visit.queueNumber).padStart(2, '0');
+            void loadQueue();
+            if (result.visit.status === 'WAITING_FOR_DOCTOR') {
+              notify(
+                'ok',
+                `Đã tạo ${result.patient.patientCode} (${result.patient.fullName}) • STT #${stt} — Đã mở hồ sơ khám`,
+              );
+              void handleOpenVisit(result.visit.id, true);
+            } else {
+              notify(
+                'ok',
+                `Đã tạo ${result.patient.patientCode} (${result.patient.fullName}) • ${result.visit.visitCode} • STT #${stt} (Chờ thu phí công khám tại Thu ngân)`,
+              );
+            }
+          }}
         />
       )}
     </AppShell>

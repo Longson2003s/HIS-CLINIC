@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
-import { Building2, KeyRound, Save, Shield, Stethoscope, X } from 'lucide-react';
+import { Building2, Eye, EyeOff, KeyRound, Save, Shield, Stethoscope, X } from 'lucide-react';
 import { apiClient } from '@/lib/api';
 import {
   ALL_USER_ROLES,
@@ -41,6 +41,7 @@ export function EditUserRbacModal({
   const isSelf = currentUser?.id === user.id;
 
   const [saving, setSaving] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [form, setForm] = useState({
     fullName: user.fullName || '',
     phone: user.phone || '',
@@ -219,18 +220,38 @@ export function EditUserRbacModal({
 
           <div className="grid gap-3 md:grid-cols-2">
             <div>
-              <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700">
+              <label
+                htmlFor="edit-user-new-password"
+                className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700"
+              >
                 <KeyRound className="h-3.5 w-3.5 text-slate-500" />
                 Đặt lại mật khẩu mới (tùy chọn)
               </label>
-              <input
-                type="password"
-                minLength={8}
-                value={form.password}
-                onChange={(e) => setForm({ ...form, password: e.target.value })}
-                placeholder="Để trống nếu giữ nguyên mật khẩu"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
+              <div className="relative">
+                <input
+                  id="edit-user-new-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  minLength={8}
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  placeholder="Để trống nếu giữ nguyên mật khẩu"
+                  className="w-full rounded-lg border border-slate-300 py-2 pr-10 pl-3 text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Ẩn mật khẩu mới' : 'Xem mật khẩu mới'}
+                  title={showPassword ? 'Ẩn mật khẩu' : 'Xem mật khẩu trước khi lưu'}
+                  className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
             </div>
 
             <div className="flex items-end">
