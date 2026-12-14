@@ -1,65 +1,222 @@
+import * as path from 'path';
+import * as XLSX from 'xlsx';
 import {
   PrismaClient,
   UserRole,
   RoomType,
   ServiceCategory,
-  OpticalBrandScope,
-  OpticalProductCategory,
+  DrugType,
 } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { encryptSecret } from '../src/common/utils/crypto.util';
-import { officialMedicines } from './data/official-medicines';
-import { officialLensBrands, officialLensProducts } from './data/official-optical-lenses';
+import {
+  normalizeVietnameseKey,
+  validateVietnamNationalDrugCode,
+} from '../src/common/utils/moh-standards.util';
 
 const prisma = new PrismaClient();
 
+const DATA_DIR = path.join(__dirname, 'data');
+const SERVICES_XLSX_PATH = path.join(DATA_DIR, 'DMKT_PKNOI_CHUAN_BYT.xlsx');
+const MEDICINES_XLSX_PATH = path.join(
+  DATA_DIR,
+  'Danhmucthuocnam2026_phongkhamnoi_CHUAN_BYT.xlsx',
+);
+
+function readExcelRows(filePath: string): Record<string, unknown>[] {
+  const wb = XLSX.readFile(filePath);
+  const sheet = wb.Sheets[wb.SheetNames[0]];
+  return XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
+    defval: '',
+    raw: false,
+  });
+}
+
+function parseNumber(raw: unknown, fallback = 0): number {
+  const str = String(raw ?? '').trim();
+  if (!str) return fallback;
+  const cleaned = str.replace(/[^\d.,-]/g, '').trim();
+  if (!cleaned) return fallback;
+  if (/^\d{1,3}([.,]\d{3})+$/.test(cleaned)) {
+    return Number(cleaned.replace(/[.,]/g, ''));
+  }
+  const num = Number(cleaned.replace(/,/g, ''));
+  return Number.isFinite(num) && num >= 0 ? num : fallback;
+}
+
+function parseBoolean(raw: unknown, fallback = true): boolean {
+  const str = String(raw ?? '').trim();
+  if (!str) return fallback;
+  const n = normalizeVietnameseKey(str);
+  if (['0', 'false', 'khong', 'no', 'ngung', 'khoa', 'inactive'].includes(n)) return false;
+  if (['1', 'true', 'co', 'yes', 'hoat dong', 'active'].includes(n)) return true;
+  return fallback;
+}
+
+function normalizeTechnicalCode(raw: unknown): string {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return '';
+  const first = trimmed.split(/[;,]/)[0].trim().toUpperCase();
+  if (/^\d{5}$/.test(first)) {
+    return `${first.slice(0, 2)}.${first.slice(2)}`;
+  }
+  return first;
+}
+
+function inferServiceCategory(rawCategory: string, chapterOrName: string): ServiceCategory {
+  if (rawCategory) {
+    const upper = rawCategory.trim().toUpperCase();
+    if (upper === 'EXAMINATION' || upper === 'KHAM' || upper === 'KHAM BENH') {
+      return ServiceCategory.EXAMINATION;
+    }
+    if (upper === 'LAB' || upper === 'XN' || upper === 'XET NGHIEM') {
+      return ServiceCategory.LAB;
+    }
+    if (upper === 'IMAGING' || upper === 'CDHA' || upper === 'CHAN DOAN HINH ANH') {
+      return ServiceCategory.IMAGING;
+    }
+    if (upper === 'PROCEDURE' || upper === 'TT' || upper === 'PTTT' || upper === 'THU THUAT') {
+      return ServiceCategory.PROCEDURE;
+    }
+    if (upper === 'OTHER' || upper === 'KHAC') {
+      return ServiceCategory.OTHER;
+    }
+  }
+
+  const combined = normalizeVietnameseKey(`${rawCategory} ${chapterOrName}`);
+  if (combined.includes('kham ')) return ServiceCategory.EXAMINATION;
+  if (
+    combined.includes('huyet hoc') ||
+    combined.includes('hoa sinh') ||
+    combined.includes('sinh hoa') ||
+    combined.includes('vi sinh') ||
+    combined.includes('mien dich') ||
+    combined.includes('xet nghiem') ||
+    combined.includes('test nhanh') ||
+    combined.includes('dinh luong') ||
+    combined.includes('te bao mau') ||
+    combined.includes('glucose') ||
+    combined.includes('hbs') ||
+    combined.includes('hcv')
+  ) {
+    return ServiceCategory.LAB;
+  }
+  if (
+    combined.includes('dien quang') ||
+    combined.includes('sieu am') ||
+    combined.includes('x quang') ||
+    combined.includes('xquang') ||
+    combined.includes('ct ') ||
+    combined.includes('mri') ||
+    combined.includes('dien tim') ||
+    combined.includes('ecg') ||
+    combined.includes('chan doan hinh anh')
+  ) {
+    return ServiceCategory.IMAGING;
+  }
+  if (
+    combined.includes('thu thuat') ||
+    combined.includes('ky thuat chung') ||
+    combined.includes('tiem') ||
+    combined.includes('truyen') ||
+    combined.includes('khi dung') ||
+    combined.includes('noi soi') ||
+    combined.includes('canuyn') ||
+    combined.includes('bop bong') ||
+    combined.includes('ho hap') ||
+    combined.includes('tuan hoan') ||
+    combined.includes('hoi phuc nhip')
+  ) {
+    return ServiceCategory.PROCEDURE;
+  }
+  return ServiceCategory.OTHER;
+}
+
+function parseDrugType(rawType: string, nameOrActive = ''): DrugType {
+  const n = normalizeVietnameseKey(rawType);
+  const upper = rawType.trim().toUpperCase();
+  if (upper === 'NARCOTIC' || n.includes('gay nghien') || n === 'n') {
+    return DrugType.NARCOTIC;
+  }
+  if (upper === 'PSYCHOTROPIC' || n.includes('huong than') || n === 'h') {
+    return DrugType.PSYCHOTROPIC;
+  }
+  if (upper === 'ANTIBIOTIC' || n.includes('khang sinh')) {
+    return DrugType.ANTIBIOTIC;
+  }
+  if (upper === 'NORMAL' || n.includes('thong thuong') || n.includes('thuong') || n === 'c') {
+    return DrugType.NORMAL;
+  }
+  const ingNorm = normalizeVietnameseKey(nameOrActive);
+  if (['morphin', 'fentanyl', 'pethidin', 'methadon', 'codein'].some((k) => ingNorm.includes(k))) {
+    return DrugType.NARCOTIC;
+  }
+  if (
+    [
+      'diazepam',
+      'midazolam',
+      'alprazolam',
+      'zolpidem',
+      'phenobarbital',
+      'clonazepam',
+      'lorazepam',
+      'bromazepam',
+    ].some((k) => ingNorm.includes(k))
+  ) {
+    return DrugType.PSYCHOTROPIC;
+  }
+  return DrugType.NORMAL;
+}
+
 async function main() {
-  console.log('Seeding ClinicEyes HIS (Ophthalmology & Optical Clinic) database...');
+  console.log('Seeding Phòng Khám Nội Tổng Hợp Muống Biển (BS. Bùi Ánh) database...');
 
   const defaultPasswordHash = await bcrypt.hash('HisClinic@123', 10);
 
-  // 1. Clinic Config (HỘ KINH DOANH PHÒNG KHÁM MẮT BÁC SĨ THOẠI — chỉnh sửa tự do trong /admin)
-  const clinicPayload = {
-    maCskcb: '79EYE',
-    clinicName: 'PHÒNG KHÁM MẮT BÁC SĨ THOẠI',
+  // 1. Clinic Config (Mã CSKCB 5 ký tự chuẩn BYT — Phòng Khám Nội Tổng Hợp Muống Biển)
+  const muongBienPayload = {
+    maCskcb: '79EWP',
+    clinicName: 'PHÒNG KHÁM NỘI TỔNG HỢP (THUỘC CÔNG TY TNHH MUỐNG BIỂN)',
     healthDepartment: 'Sở Y tế TP. Hồ Chí Minh',
-    organizationForm: 'Phòng khám chuyên khoa Mắt',
-    province: 'TP.HCM',
-    ward: 'Phường Tân Hưng',
-    address: '2/4 Đường 79, phường Tân Hưng, TP.HCM',
-    phone: '0909 997 989',
-    secondaryPhone: '0866 123 168',
-    email: 'lienhe@cliniceyes.vn',
-    contactEmailPortal: 'cliniceyes@hisclinic.vn',
-    website: null,
-    taxCode: '41G8041059',
-    businessLicenseDate: '13/06/2019',
-    insuranceCode: 'EYE',
-    operatingLicenseNo: '07746/HCM-GPHĐ',
-    operatingLicenseDate: '18/09/2019',
+    organizationForm: 'Phòng khám Nội tổng hợp',
+    province: 'Thành phố Hồ Chí Minh',
+    ward: 'Phường Thạnh Lộc, Quận 12',
+    address:
+      '359/10 Quốc lộ 1A, Khu phố 3B, Phường Thạnh Lộc, Quận 12, Thành phố Hồ Chí Minh, Việt Nam',
+    phone: '0908002651',
+    secondaryPhone: '0917078142',
+    email: 'lienhe@muongbien.vn',
+    contactEmailPortal: 'longson20062003@gmail.com',
+    website: 'muongbien.vn',
+    taxCode: '0316251352',
+    businessLicenseDate: '28/04/2020 (Thay đổi lần 1: 14/02/2023)',
+    insuranceCode: 'EWP',
+    operatingLicenseNo: '10300/HCM-GPHĐ',
+    operatingLicenseDate: '29/03/2024',
     operatingLicenseIssuer: 'Sở Y tế TP. Hồ Chí Minh',
-    representativeName: 'Bác sĩ Nguyễn Thanh Thoại',
-    representativeCccd: '082073000270',
-    representativeCchnNo: '012368/HCM-CCHN',
-    representativeCchnDate: '04/12/2013',
-    representativeCchnIssuer: 'Sở Y tế TP.HCM',
-    workingHours: 'Thứ 2 - Thứ 6: 17g00 - 20g00; Thứ 7: 08g00 - 12g00',
+    representativeName: 'Bác sĩ Bùi Ánh',
+    representativeCccd: '045070004400',
+    representativeCchnNo: '001427/BTH-CCHN',
+    representativeCchnDate: '07/04/2014',
+    representativeCchnIssuer: 'Sở Y tế tỉnh Bình Thuận',
+    workingHours: 'Thứ 2 đến Thứ 7: 17:00 - 21:00; Chủ nhật: 07:00 - 21:00',
     professionalScope:
-      'Thực hiện kỹ thuật chuyên môn được Giám đốc Sở Y tế phê duyệt ban hành kèm theo Giấy phép hoạt động.',
-    invoiceEntityName: 'HỘ KINH DOANH PHÒNG KHÁM MẮT BÁC SĨ THOẠI',
-    invoiceAddress: '2/4 Đường 79, phường Tân Hưng, TP.HCM',
+      'Thực hiện kỹ thuật chuyên môn được Giám đốc Sở Y tế phê duyệt ban hành kèm theo Giấy phép hoạt động (Nội tổng hợp & Nội tim mạch)',
+    invoiceEntityName: 'CÔNG TY TNHH MUỐNG BIỂN',
+    invoiceAddress:
+      '359/10 Quốc lộ 1A, Khu phố 3B, Phường Thạnh Lộc, Quận 12, Thành phố Hồ Chí Minh, Việt Nam',
     apiEndpoint: process.env.NATIONAL_RX_API_BASE_URL || 'https://donthuocquocgia.vn/api/v1',
     clinicToken: encryptSecret(process.env.SEED_CLINIC_TOKEN || 'CHANGE_ME_CLINIC_TOKEN'),
     requireExamPaymentBeforeConsult: true,
     enableNationalPrescriptionSync: true,
     vietqrBankBin: '970436',
     vietqrAccountNo: '0071001234567',
-    vietqrAccountName: 'PHONG KHAM MAT BAC SI THOAI',
+    vietqrAccountName: 'CONG TY TNHH MUONG BIEN',
     printFormTemplates: {
       header: {
-        logoUrl: '/clinic-logo.jpg',
-        logoBadgeTop: 'DR',
-        logoBadgeBottom: 'THOẠI',
+        logoUrl: '',
+        logoBadgeTop: 'PK NỘI',
+        logoBadgeBottom: 'MUỐNG BIỂN',
         phoneLabel: 'ĐT',
         hotlineLabel: 'Hotline',
         workingHoursPrefix: 'Giờ làm việc:',
@@ -67,67 +224,98 @@ async function main() {
         showWorkingHours: true,
       },
     },
+    isActive: true,
   };
 
+  await prisma.clinicConfig.updateMany({
+    where: { maCskcb: { not: '79EWP' } },
+    data: { isActive: false },
+  });
+
   await prisma.clinicConfig.upsert({
-    where: { maCskcb: '79EYE' },
-    update: clinicPayload,
-    create: clinicPayload,
+    where: { maCskcb: '79EWP' },
+    update: muongBienPayload,
+    create: muongBienPayload,
   });
 
-  // 2. Rooms (Phòng chuyên khoa Mắt, CĐHA Mắt, Thủ thuật Mắt, Quầy Kính thuốc)
-  const roomMat1 = await prisma.room.upsert({
-    where: { code: 'PK-MAT-01' },
-    update: {},
+  // 2. Rooms (Phòng khám Nội tổng hợp, Nhi, Xét nghiệm, CĐHA & Thủ thuật)
+  const roomNoi = await prisma.room.upsert({
+    where: { code: 'PK-NOI-01' },
+    update: {
+      name: 'Phòng Khám Nội Tổng Quát 01',
+      department: 'Nội khoa',
+      roomType: RoomType.CONSULTATION,
+      isActive: true,
+    },
     create: {
-      code: 'PK-MAT-01',
-      name: 'Phòng Khám Mắt & Đo Khúc Xạ 01',
-      department: 'Chuyên khoa Mắt',
+      code: 'PK-NOI-01',
+      name: 'Phòng Khám Nội Tổng Quát 01',
+      department: 'Nội khoa',
       roomType: RoomType.CONSULTATION,
     },
   });
 
-  const roomMat2 = await prisma.room.upsert({
-    where: { code: 'PK-MAT-02' },
-    update: {},
+  const roomNhi = await prisma.room.upsert({
+    where: { code: 'PK-NHI-01' },
+    update: {
+      name: 'Phòng Khám Nhi 01',
+      department: 'Nhi khoa',
+      roomType: RoomType.CONSULTATION,
+      isActive: true,
+    },
     create: {
-      code: 'PK-MAT-02',
-      name: 'Phòng Khám Mắt Chuyên Sâu (Đáy Mắt - Glôcôm) 02',
-      department: 'Chuyên khoa Mắt',
+      code: 'PK-NHI-01',
+      name: 'Phòng Khám Nhi 01',
+      department: 'Nhi khoa',
       roomType: RoomType.CONSULTATION,
     },
   });
 
-  const roomClsMat = await prisma.room.upsert({
-    where: { code: 'CLS-MAT-01' },
-    update: {},
+  const roomLab = await prisma.room.upsert({
+    where: { code: 'CLS-XN-01' },
+    update: {
+      name: 'Phòng Xét Nghiệm Huyết Học - Sinh Hóa',
+      department: 'Xét nghiệm',
+      roomType: RoomType.LAB,
+      isActive: true,
+    },
     create: {
-      code: 'CLS-MAT-01',
-      name: 'Phòng CĐHA Mắt (OCT - Đáy Mắt - Siêu Âm A/B - Thị Trường)',
-      department: 'Chẩn đoán hình ảnh Mắt',
+      code: 'CLS-XN-01',
+      name: 'Phòng Xét Nghiệm Huyết Học - Sinh Hóa',
+      department: 'Xét nghiệm',
+      roomType: RoomType.LAB,
+    },
+  });
+
+  const roomImaging = await prisma.room.upsert({
+    where: { code: 'CLS-SA-01' },
+    update: {
+      name: 'Phòng Siêu Âm & Điện Tim - CĐHA',
+      department: 'Chẩn đoán hình ảnh',
+      roomType: RoomType.IMAGING,
+      isActive: true,
+    },
+    create: {
+      code: 'CLS-SA-01',
+      name: 'Phòng Siêu Âm & Điện Tim - CĐHA',
+      department: 'Chẩn đoán hình ảnh',
       roomType: RoomType.IMAGING,
     },
   });
 
-  const roomThuThuatMat = await prisma.room.upsert({
-    where: { code: 'TT-MAT-01' },
-    update: {},
-    create: {
-      code: 'TT-MAT-01',
-      name: 'Phòng Thủ Thuật Nhãn Khoa',
-      department: 'Thủ thuật Mắt',
+  const roomProcedure = await prisma.room.upsert({
+    where: { code: 'TT-NOI-01' },
+    update: {
+      name: 'Phòng Thủ Thuật Nội Khoa',
+      department: 'Thủ thuật Nội khoa',
       roomType: RoomType.PROCEDURE,
+      isActive: true,
     },
-  });
-
-  await prisma.room.upsert({
-    where: { code: 'QUAY-KINH-01' },
-    update: {},
     create: {
-      code: 'QUAY-KINH-01',
-      name: 'Quầy Kính Thuốc & Phòng Mài Lắp Kính',
-      department: 'Kính thuốc',
-      roomType: RoomType.OPTICAL,
+      code: 'TT-NOI-01',
+      name: 'Phòng Thủ Thuật Nội Khoa',
+      department: 'Thủ thuật Nội khoa',
+      roomType: RoomType.PROCEDURE,
     },
   });
 
@@ -137,9 +325,9 @@ async function main() {
     update: {},
     create: {
       username: 'admin',
-      email: 'admin@cliniceyes.vn',
+      email: 'admin@hisclinic.vn',
       passwordHash: defaultPasswordHash,
-      fullName: 'Quản trị viên Hệ thống ClinicEyes',
+      fullName: 'Quản trị viên Hệ thống',
       phone: '0901000001',
       role: UserRole.ADMIN,
       roles: [UserRole.ADMIN],
@@ -151,7 +339,7 @@ async function main() {
     update: {},
     create: {
       username: 'reception01',
-      email: 'reception01@cliniceyes.vn',
+      email: 'reception01@hisclinic.vn',
       passwordHash: defaultPasswordHash,
       fullName: 'Trần Thị Thu Hà (Lễ tân)',
       phone: '0901000002',
@@ -165,201 +353,317 @@ async function main() {
     update: {},
     create: {
       username: 'cashier01',
-      email: 'cashier01@cliniceyes.vn',
+      email: 'cashier01@hisclinic.vn',
       passwordHash: defaultPasswordHash,
-      fullName: 'Lê Hoàng Nam (Thu ngân / Quầy Kính)',
+      fullName: 'Lê Hoàng Nam (Thu ngân)',
       phone: '0901000003',
       role: UserRole.CASHIER,
       roles: [UserRole.CASHIER],
     },
   });
 
-  const doctorUser1 = await prisma.user.upsert({
-    where: { username: 'bs.mat01' },
+  const doctorUserBuiAnh = await prisma.user.upsert({
+    where: { username: 'bs.buianh' },
     update: {
-      fullName: 'BS. Nguyễn Thanh Thoại',
-      phone: '0909997989',
+      fullName: 'BS. Bùi Ánh',
+      phone: '0908002651',
+      email: 'lienhe@muongbien.vn',
+      isActive: true,
     },
     create: {
-      username: 'bs.mat01',
-      email: 'bs.mat01@cliniceyes.vn',
+      username: 'bs.buianh',
+      email: 'lienhe@muongbien.vn',
       passwordHash: defaultPasswordHash,
-      fullName: 'BS. Nguyễn Thanh Thoại',
-      phone: '0909997989',
+      fullName: 'BS. Bùi Ánh',
+      phone: '0908002651',
+      role: UserRole.DOCTOR,
+      roles: [UserRole.DOCTOR],
+    },
+  });
+
+  const doctorUser1 = await prisma.user.upsert({
+    where: { username: 'bs.quan' },
+    update: {},
+    create: {
+      username: 'bs.quan',
+      email: 'bs.quan@hisclinic.vn',
+      passwordHash: defaultPasswordHash,
+      fullName: 'BS.CKII Nguyễn Minh Quân',
+      phone: '0901000004',
       role: UserRole.DOCTOR,
       roles: [UserRole.DOCTOR],
     },
   });
 
   const doctorUser2 = await prisma.user.upsert({
-    where: { username: 'bs.mat02' },
+    where: { username: 'bs.lan' },
     update: {},
     create: {
-      username: 'bs.mat02',
-      email: 'bs.mat02@cliniceyes.vn',
+      username: 'bs.lan',
+      email: 'bs.lan@hisclinic.vn',
       passwordHash: defaultPasswordHash,
-      fullName: 'ThS.BS Võ Ngọc Quế Trâm',
-      phone: '0901000012',
+      fullName: 'ThS.BS Phạm Ngọc Lan',
+      phone: '0901000005',
       role: UserRole.DOCTOR,
       roles: [UserRole.DOCTOR],
     },
   });
 
-  // 4. Doctors (Chuyên khoa Mắt + Mã liên thông BYT)
+  // 4. Doctors (BS. Bùi Ánh + bác sĩ Nội / Nhi với mã liên thông BYT)
   await prisma.doctor.upsert({
-    where: { maLienThongBacSi: '79EYEBS0001' },
+    where: { maLienThongBacSi: '001427BTHCCHN' },
     update: {
-      userId: doctorUser1.id,
-      fullName: 'BS. Nguyễn Thanh Thoại',
-      dob: '28/12/1973',
-      cccd: '082073000270',
-      specialty: 'Chuyên khoa Mắt',
-      licenseNumber: '012368/HCM-CCHN',
-      licenseIssueDate: '04/12/2013',
-      licenseIssuer: 'Sở Y tế TP.HCM',
-      defaultRoomId: roomMat1.id,
+      userId: doctorUserBuiAnh.id,
+      fullName: 'BS. Bùi Ánh',
+      dob: '15/04/1970',
+      cccd: '045070004400',
+      specialty: 'Nội tổng hợp - Nội tim mạch',
+      licenseNumber: '001427/BTH-CCHN',
+      licenseIssueDate: '07/04/2014',
+      licenseIssuer: 'Sở Y tế tỉnh Bình Thuận',
+      scopeAdjustmentDecision:
+        'QĐ số 1236/QĐ-SYT ngày 03/08/2026 (SYT tỉnh Lâm Đồng): Bổ sung chuyên khoa Nội tim mạch',
+      doctorToken: encryptSecret(process.env.SEED_DOCTOR_TOKEN || 'CHANGE_ME_DOCTOR_TOKEN'),
+      defaultRoomId: roomNoi.id,
+      isActive: true,
     },
     create: {
-      userId: doctorUser1.id,
-      fullName: 'BS. Nguyễn Thanh Thoại',
-      dob: '28/12/1973',
-      cccd: '082073000270',
-      specialty: 'Chuyên khoa Mắt',
-      licenseNumber: '012368/HCM-CCHN',
-      licenseIssueDate: '04/12/2013',
-      licenseIssuer: 'Sở Y tế TP.HCM',
-      maLienThongBacSi: '79EYEBS0001',
-      doctorToken: encryptSecret('DEMO_DOCTOR_TOKEN_EYE01'),
-      defaultRoomId: roomMat1.id,
+      userId: doctorUserBuiAnh.id,
+      fullName: 'BS. Bùi Ánh',
+      dob: '15/04/1970',
+      cccd: '045070004400',
+      specialty: 'Nội tổng hợp - Nội tim mạch',
+      licenseNumber: '001427/BTH-CCHN',
+      licenseIssueDate: '07/04/2014',
+      licenseIssuer: 'Sở Y tế tỉnh Bình Thuận',
+      scopeAdjustmentDecision:
+        'QĐ số 1236/QĐ-SYT ngày 03/08/2026 (SYT tỉnh Lâm Đồng): Bổ sung chuyên khoa Nội tim mạch',
+      maLienThongBacSi: '001427BTHCCHN',
+      doctorToken: encryptSecret(process.env.SEED_DOCTOR_TOKEN || 'CHANGE_ME_DOCTOR_TOKEN'),
+      defaultRoomId: roomNoi.id,
     },
   });
 
   await prisma.doctor.upsert({
-    where: { maLienThongBacSi: '79EYEBS0002' },
+    where: { maLienThongBacSi: '79001BS0001' },
     update: {
-      userId: doctorUser2.id,
-      defaultRoomId: roomMat2.id,
+      userId: doctorUser1.id,
+      defaultRoomId: roomNoi.id,
+      isActive: true,
     },
     create: {
-      userId: doctorUser2.id,
-      fullName: 'ThS.BS Võ Ngọc Quế Trâm',
-      specialty: 'Chuyên khoa Mắt — Khúc xạ & Dịch kính Võng mạc',
-      licenseNumber: '004512/HCM-CCHN',
-      licenseIssueDate: '20/08/2019',
-      licenseIssuer: 'Sở Y tế TP. Hồ Chí Minh',
-      maLienThongBacSi: '79EYEBS0002',
-      doctorToken: encryptSecret('DEMO_DOCTOR_TOKEN_EYE02'),
-      defaultRoomId: roomMat2.id,
+      userId: doctorUser1.id,
+      fullName: 'BS.CKII Nguyễn Minh Quân',
+      specialty: 'Nội tổng quát',
+      licenseNumber: '001234/HCM-CCHN',
+      maLienThongBacSi: '79001BS0001',
+      doctorToken: encryptSecret('DEMO_DOCTOR_TOKEN_BS0001'),
+      defaultRoomId: roomNoi.id,
     },
   });
 
-  // 5. ICD-10 Chuyên khoa Mắt (Chương VII: Bệnh mắt và phần phụ của mắt H00–H59)
-  const eyeIcd10 = [
-    { code: 'H52.1', nameVi: 'Cận thị', nameEn: 'Myopia', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H52.2', nameVi: 'Loạn thị', nameEn: 'Astigmatism', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H52.0', nameVi: 'Viễn thị', nameEn: 'Hypermetropia', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H52.4', nameVi: 'Lão thị', nameEn: 'Presbyopia', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H52.3', nameVi: 'Bất đồng khúc xạ và bất đồng ảnh', nameEn: 'Anisometropia and aniseikonia', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H52.7', nameVi: 'Rối loạn khúc xạ, không đặc hiệu', nameEn: 'Disorder of refraction, unspecified', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H53.0', nameVi: 'Nhược thị do mất kích thích (Nhược thị)', nameEn: 'Amblyopia ex anopsia', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H53.1', nameVi: 'Rối loạn thị giác chủ quan (Mỏi điều tiết)', nameEn: 'Subjective visual disturbances', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H04.1', nameVi: 'Các rối loạn khác của tuyến lệ (Hội chứng khô mắt)', nameEn: 'Other disorders of lacrimal gland (Dry eye)', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H10.9', nameVi: 'Viêm kết mạc, không đặc hiệu', nameEn: 'Conjunctivitis, unspecified', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H10.1', nameVi: 'Viêm kết mạc dị ứng cấp', nameEn: 'Acute atopic conjunctivitis', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H00.0', nameVi: 'Lẹo và viêm sâu khác của mí mắt', nameEn: 'Hordeolum and other deep inflammation of eyelid', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H00.1', nameVi: 'Chắp mí mắt', nameEn: 'Chalazion', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H01.0', nameVi: 'Viêm bờ mi', nameEn: 'Blepharitis', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H11.0', nameVi: 'Mộng thịt (Pterygium)', nameEn: 'Pterygium', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H11.3', nameVi: 'Xuất huyết kết mạc', nameEn: 'Conjunctival haemorrhage', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H16.9', nameVi: 'Viêm giác mạc, không đặc hiệu', nameEn: 'Keratitis, unspecified', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H25.9', nameVi: 'Đục thủy tinh thể tuổi già, không đặc hiệu', nameEn: 'Senile cataract, unspecified', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H26.9', nameVi: 'Đục thủy tinh thể khác, không đặc hiệu', nameEn: 'Cataract, unspecified', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H40.1', nameVi: 'Glôcôm góc mở nguyên phát', nameEn: 'Primary open-angle glaucoma', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H40.2', nameVi: 'Glôcôm góc đóng nguyên phát', nameEn: 'Primary angle-closure glaucoma', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H40.0', nameVi: 'Nghi ngờ Glôcôm (Tăng nhãn áp)', nameEn: 'Glaucoma suspect', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H35.3', nameVi: 'Thoái hóa hoàng điểm và cực sau (AMD)', nameEn: 'Degeneration of macula and posterior pole', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H36.0', nameVi: 'Bệnh võng mạc đái tháo đường', nameEn: 'Diabetic retinopathy', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H43.3', nameVi: 'Đục dịch kính khác (Ruồi bay)', nameEn: 'Other vitreous opacities', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H50.9', nameVi: 'Lác mắt, không đặc hiệu', nameEn: 'Strabismus, unspecified', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'T15.0', nameVi: 'Dị vật ở giác mạc', nameEn: 'Foreign body on cornea', chapter: 'Chấn thương mắt' },
-    { code: 'T15.1', nameVi: 'Dị vật ở túi cùng kết mạc', nameEn: 'Foreign body in conjunctival sac', chapter: 'Chấn thương mắt' },
+  await prisma.doctor.upsert({
+    where: { maLienThongBacSi: '79001BS0002' },
+    update: {
+      userId: doctorUser2.id,
+      defaultRoomId: roomNhi.id,
+      isActive: true,
+    },
+    create: {
+      userId: doctorUser2.id,
+      fullName: 'ThS.BS Phạm Ngọc Lan',
+      specialty: 'Nhi khoa',
+      licenseNumber: '005678/HCM-CCHN',
+      maLienThongBacSi: '79001BS0002',
+      doctorToken: encryptSecret('DEMO_DOCTOR_TOKEN_BS0002'),
+      defaultRoomId: roomNhi.id,
+    },
+  });
+
+  // Ẩn bác sĩ chuyên khoa Mắt cũ nếu có trong DB
+  await prisma.doctor.updateMany({
+    where: { maLienThongBacSi: { in: ['79EYEBS0001', '79EYEBS0002'] } },
+    data: { isActive: false },
+  });
+
+  // 5. ICD-10 Nội tổng hợp & Nội tim mạch
+  const internalIcd10 = [
+    { code: 'J06.9', nameVi: 'Nhiễm trùng đường hô hấp trên cấp, không đặc hiệu', chapter: 'Bệnh hệ hô hấp' },
+    { code: 'J02.9', nameVi: 'Viêm họng cấp, không đặc hiệu', chapter: 'Bệnh hệ hô hấp' },
+    { code: 'J20.9', nameVi: 'Viêm phế quản cấp, không đặc hiệu', chapter: 'Bệnh hệ hô hấp' },
+    { code: 'J45.9', nameVi: 'Hen phế quản, không đặc hiệu', chapter: 'Bệnh hệ hô hấp' },
+    { code: 'I10', nameVi: 'Bệnh tăng huyết áp vô căn (nguyên phát)', chapter: 'Bệnh hệ tuần hoàn' },
+    { code: 'I20.9', nameVi: 'Cơn đau thắt ngực, không đặc hiệu', chapter: 'Bệnh hệ tuần hoàn' },
+    { code: 'I25.9', nameVi: 'Bệnh tim thiếu máu cục bộ mạn tính, không đặc hiệu', chapter: 'Bệnh hệ tuần hoàn' },
+    { code: 'I48', nameVi: 'Rung nhĩ và cuồng động nhĩ', chapter: 'Bệnh hệ tuần hoàn' },
+    { code: 'I50.9', nameVi: 'Suy tim, không đặc hiệu', chapter: 'Bệnh hệ tuần hoàn' },
+    { code: 'E11.9', nameVi: 'Đái tháo đường không phụ thuộc insulin, chưa có biến chứng', chapter: 'Bệnh nội tiết' },
+    { code: 'E78.5', nameVi: 'Tăng lipid máu, không đặc hiệu', chapter: 'Bệnh nội tiết' },
+    { code: 'K21.9', nameVi: 'Bệnh trào ngược dạ dày - thực quản không có viêm thực quản', chapter: 'Bệnh hệ tiêu hóa' },
+    { code: 'K29.7', nameVi: 'Viêm dạ dày, không đặc hiệu', chapter: 'Bệnh hệ tiêu hóa' },
+    { code: 'A09', nameVi: 'Tiêu chảy và viêm dạ dày ruột do nguyên nhân nhiễm khuẩn', chapter: 'Bệnh nhiễm trùng' },
+    { code: 'R50.9', nameVi: 'Sốt, không đặc hiệu', chapter: 'Triệu chứng lâm sàng' },
+    { code: 'G47.0', nameVi: 'Rối loạn giấc ngủ (Mất ngủ)', chapter: 'Bệnh hệ thần kinh' },
   ];
 
-  for (const icd of eyeIcd10) {
+  for (const icd of internalIcd10) {
     await prisma.icd10Catalog.upsert({
       where: { code: icd.code },
-      update: { nameVi: icd.nameVi, nameEn: icd.nameEn, chapter: icd.chapter },
+      update: { nameVi: icd.nameVi, chapter: icd.chapter, isActive: true },
       create: icd,
     });
   }
 
-  // 6. Danh mục kỹ thuật chuẩn Bộ Y tế chuyên khoa Mắt (TT 23/2024/TT-BYT)
+  // 6. Danh mục kỹ thuật chuẩn Bộ Y tế (TT 43/2013, TT 21/2017, TT 23/2024/TT-BYT)
   const standardTechnicals = [
-    { code: '01.0007', name: 'Khám chuyên khoa Mắt', specialtyGroup: 'Khám bệnh - Mắt', category: ServiceCategory.EXAMINATION, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 42100 },
-    { code: '15.0001', name: 'Đo thị lực và đo khúc xạ khách quan bằng máy tự động', specialtyGroup: 'Mắt - Khúc xạ', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 45000 },
-    { code: '15.0002', name: 'Đo khúc xạ chủ quan & thử kính (có/không liệt điều tiết)', specialtyGroup: 'Mắt - Khúc xạ', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 65000 },
-    { code: '15.0005', name: 'Đo nhãn áp (nhãn áp hơi / Goldmann / iCare)', specialtyGroup: 'Mắt - Thăm dò chức năng', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 35000 },
-    { code: '15.0010', name: 'Chụp cắt lớp võng mạc (OCT) hoàng điểm / gai thị RNFL', specialtyGroup: 'Mắt - Chẩn đoán hình ảnh', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 280000 },
-    { code: '15.0012', name: 'Chụp ảnh màu đáy mắt không giãn đồng tử (Fundus)', specialtyGroup: 'Mắt - Chẩn đoán hình ảnh', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 150000 },
-    { code: '15.0013', name: 'Soi đáy mắt chuyên sâu (có giãn đồng tử)', specialtyGroup: 'Mắt - Thăm dò chức năng', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 120000 },
-    { code: '15.0015', name: 'Siêu âm mắt A / B đánh giá bán phần sau', specialtyGroup: 'Mắt - Chẩn đoán hình ảnh', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 120000 },
-    { code: '15.0018', name: 'Đo công suất thể thủy tinh nhân tạo (Biometry / IOL Master)', specialtyGroup: 'Mắt - Chẩn đoán hình ảnh', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 220000 },
-    { code: '15.0020', name: 'Đo thị trường tự động (Humphrey Visual Field)', specialtyGroup: 'Mắt - Thăm dò chức năng', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 240000 },
-    { code: '15.0025', name: 'Chụp bản đồ giác mạc (Pentacam / Corneal Topography)', specialtyGroup: 'Mắt - Chẩn đoán hình ảnh', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 320000 },
-    { code: '15.0101', name: 'Lấy dị vật giác mạc / kết mạc nông dưới sinh hiển vi', specialtyGroup: 'Mắt - Thủ thuật', category: ServiceCategory.PROCEDURE, surgicalClass: 'L3', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 120000 },
-    { code: '15.0105', name: 'Bơm rửa lệ đạo thông tắc lệ đạo', specialtyGroup: 'Mắt - Thủ thuật', category: ServiceCategory.PROCEDURE, surgicalClass: 'L3', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 95000 },
-    { code: '15.0110', name: 'Chích chắp / nặn lẹo mí mắt', specialtyGroup: 'Mắt - Thủ thuật', category: ServiceCategory.PROCEDURE, surgicalClass: 'L3', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 185000 },
-    { code: '15.0115', name: 'Rửa cùng đồ mắt, lấy sạn vôi kết mạc', specialtyGroup: 'Mắt - Thủ thuật', category: ServiceCategory.PROCEDURE, surgicalClass: 'L3', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 85000 },
-    { code: '15.0120', name: 'Nhổ lông xiêu', specialtyGroup: 'Mắt - Thủ thuật', category: ServiceCategory.PROCEDURE, surgicalClass: 'L3', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 60000 },
-    { code: '15.0125', name: 'Cắt chỉ khâu da mi / quanh mắt', specialtyGroup: 'Mắt - Thủ thuật', category: ServiceCategory.PROCEDURE, surgicalClass: 'L3', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 100000 },
-    { code: '15.0130', name: 'Nặn tuyến bờ mi (tuyến Meibomius)', specialtyGroup: 'Mắt - Thủ thuật', category: ServiceCategory.PROCEDURE, surgicalClass: 'L3', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 150000 },
+    // Khám bệnh
+    { code: '01.0001', name: 'Khám bệnh (Phòng khám đa khoa / Nội tổng quát)', specialtyGroup: 'Khám bệnh', category: ServiceCategory.EXAMINATION, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 42100 },
+    { code: '01.0002', name: 'Khám chuyên khoa Nhi', specialtyGroup: 'Khám bệnh', category: ServiceCategory.EXAMINATION, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 42100 },
+    { code: '01.0003', name: 'Khám chuyên khoa Tai Mũi Họng', specialtyGroup: 'Khám bệnh', category: ServiceCategory.EXAMINATION, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 42100 },
+    { code: '01.0004', name: 'Khám chuyên khoa Tim mạch', specialtyGroup: 'Khám bệnh', category: ServiceCategory.EXAMINATION, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 42100 },
+    { code: '01.0005', name: 'Khám chuyên khoa Sản phụ khoa', specialtyGroup: 'Khám bệnh', category: ServiceCategory.EXAMINATION, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 42100 },
+    { code: '01.0006', name: 'Khám chuyên khoa Da liễu', specialtyGroup: 'Khám bệnh', category: ServiceCategory.EXAMINATION, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 42100 },
+    { code: '01.0007', name: 'Khám chuyên khoa Mắt', specialtyGroup: 'Khám bệnh', category: ServiceCategory.EXAMINATION, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 42100 },
+    { code: '01.0008', name: 'Khám chuyên khoa Răng Hàm Mặt', specialtyGroup: 'Khám bệnh', category: ServiceCategory.EXAMINATION, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 42100 },
+
+    // Xét nghiệm Huyết học - Sinh hóa - Miễn dịch - Vi sinh
+    { code: '22.0001', name: 'Tổng phân tích tế bào máu ngoại vi (bằng máy đếm laser)', specialtyGroup: 'Huyết học - Truyền máu', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 44700 },
+    { code: '22.0014', name: 'Định lượng nhóm máu hệ ABO, Rh(D)', specialtyGroup: 'Huyết học - Truyền máu', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 52000 },
+    { code: '22.0028', name: 'Thời gian Prothrombin (PT / INR) bằng máy tự động', specialtyGroup: 'Huyết học - Truyền máu', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 48000 },
+    { code: '23.0001', name: 'Định lượng Glucose máu', specialtyGroup: 'Hóa sinh', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 24200 },
+    { code: '23.0005', name: 'Định lượng HbA1c máu', specialtyGroup: 'Hóa sinh', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 103000 },
+    { code: '23.0011', name: 'Định lượng Ure máu', specialtyGroup: 'Hóa sinh', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 24200 },
+    { code: '23.0012', name: 'Định lượng Creatinin máu', specialtyGroup: 'Hóa sinh', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 24200 },
+    { code: '23.0018', name: 'Định lượng Acid Uric máu', specialtyGroup: 'Hóa sinh', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 27400 },
+    { code: '23.0021', name: 'Đo hoạt độ AST (GOT) máu', specialtyGroup: 'Hóa sinh', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 24200 },
+    { code: '23.0022', name: 'Đo hoạt độ ALT (GPT) máu', specialtyGroup: 'Hóa sinh', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 24200 },
+    { code: '23.0023', name: 'Đo hoạt độ GGT máu', specialtyGroup: 'Hóa sinh', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 24200 },
+    { code: '23.0031', name: 'Định lượng Cholesterol toàn phần', specialtyGroup: 'Hóa sinh', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 27400 },
+    { code: '23.0032', name: 'Định lượng Triglycerid máu', specialtyGroup: 'Hóa sinh', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 27400 },
+    { code: '23.0033', name: 'Định lượng HDL-Cholesterol', specialtyGroup: 'Hóa sinh', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 32500 },
+    { code: '23.0034', name: 'Định lượng LDL-Cholesterol', specialtyGroup: 'Hóa sinh', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 32500 },
+    { code: '23.0045', name: 'Định lượng CRP (C-Reactive Protein) định lượng', specialtyGroup: 'Hóa sinh - Miễn dịch', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 68000 },
+    { code: '23.0052', name: 'Tổng phân tích nước tiểu (bằng máy tự động 10 thông số)', specialtyGroup: 'Hóa sinh', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 31000 },
+    { code: '24.0012', name: 'HBsAg miễn dịch tự động (Viêm gan B)', specialtyGroup: 'Vi sinh - Miễn dịch', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 82000 },
+    { code: '24.0018', name: 'Test nhanh kháng nguyên cúm A/B', specialtyGroup: 'Vi sinh - Miễn dịch', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 120000 },
+    { code: '24.0025', name: 'Test nhanh sốt xuất huyết Dengue NS1Ag', specialtyGroup: 'Vi sinh - Miễn dịch', category: ServiceCategory.LAB, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 115000 },
+
+    // Chẩn đoán hình ảnh & Thăm dò chức năng
+    { code: '18.0001', name: 'Siêu âm ổ bụng tổng quát', specialtyGroup: 'Chẩn đoán hình ảnh', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 49300 },
+    { code: '18.0005', name: 'Siêu âm tuyến giáp', specialtyGroup: 'Chẩn đoán hình ảnh', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 49300 },
+    { code: '18.0012', name: 'Siêu âm Doppler tim, van tim', specialtyGroup: 'Chẩn đoán hình ảnh', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 222000 },
+    { code: '18.0024', name: 'Chụp X-quang ngực thẳng kỹ thuật số', specialtyGroup: 'Chẩn đoán hình ảnh', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 69000 },
+    { code: '18.0031', name: 'Chụp X-quang cột sống thắt lưng thẳng nghiêng kỹ thuật số', specialtyGroup: 'Chẩn đoán hình ảnh', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 108000 },
+    { code: '18.0045', name: 'Chụp CLVT (CT Scanner) sọ não không tiêm thuốc cản quang', specialtyGroup: 'Chẩn đoán hình ảnh', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 536000 },
+    { code: '19.0001', name: 'Ghi điện tim thường (ECG 12 chuyển đạo)', specialtyGroup: 'Thăm dò chức năng', category: ServiceCategory.IMAGING, surgicalClass: 'KPL', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 46500 },
+    { code: '19.0015', name: 'Nội soi Tai Mũi Họng ống cứng', specialtyGroup: 'Thăm dò chức năng', category: ServiceCategory.PROCEDURE, surgicalClass: 'L3', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 112000 },
+    { code: '19.0022', name: 'Nội soi thực quản - dạ dày - tá tràng không sinh thiết', specialtyGroup: 'Thăm dò chức năng', category: ServiceCategory.PROCEDURE, surgicalClass: 'L2', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 244000 },
+
+    // Thủ thuật ngoại trú
+    { code: '10.0008', name: 'Khí dung thuốc giãn phế quản / kháng viêm', specialtyGroup: 'Thủ thuật - Hô hấp', category: ServiceCategory.PROCEDURE, surgicalClass: 'L3', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 38000 },
+    { code: '10.0015', name: 'Rửa vết thương, thay băng vết thương < 15cm', specialtyGroup: 'Thủ thuật - Ngoại khoa', category: ServiceCategory.PROCEDURE, surgicalClass: 'L3', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 55000 },
+    { code: '10.0022', name: 'Khâu vết thương phần mềm nông < 5cm', specialtyGroup: 'Thủ thuật - Ngoại khoa', category: ServiceCategory.PROCEDURE, surgicalClass: 'L3', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 165000 },
+    { code: '10.0030', name: 'Lấy dị vật tai / mũi / họng dưới nội soi', specialtyGroup: 'Thủ thuật - Tai Mũi Họng', category: ServiceCategory.PROCEDURE, surgicalClass: 'L3', circularRef: 'TT 23/2024/TT-BYT', referencePrice: 145000 },
   ];
 
   for (const tech of standardTechnicals) {
     await prisma.standardTechnicalCatalog.upsert({
       where: { code: tech.code },
-      update: tech,
+      update: {
+        name: tech.name,
+        specialtyGroup: tech.specialtyGroup,
+        category: tech.category,
+        surgicalClass: tech.surgicalClass,
+        circularRef: tech.circularRef,
+        referencePrice: tech.referencePrice,
+        isActive: true,
+      },
       create: tech,
     });
   }
 
-  // 7. Services (Bảng giá dịch vụ chính thức — Phòng khám Mắt Bác sĩ Thoại)
-  const services = [
-    { code: 'DV-KHAM-MAT', nationalServiceCode: '01.0007', standardTechnicalCode: '01.0007', name: 'Khám mắt tổng quát', category: ServiceCategory.EXAMINATION, unit: 'Lần', unitPrice: 300000, defaultRoomId: roomMat1.id },
-    { code: 'DV-KHAM-KX', nationalServiceCode: '01.0007', standardTechnicalCode: '01.0007', name: 'Khám, tư vấn khúc xạ', category: ServiceCategory.EXAMINATION, unit: 'Lần', unitPrice: 300000, defaultRoomId: roomMat1.id },
-    { code: 'CLS-NHAN-AP', nationalServiceCode: '15.0005', standardTechnicalCode: '15.0005', name: 'Đo nhãn áp', category: ServiceCategory.IMAGING, unit: 'Lần', unitPrice: 100000, defaultRoomId: roomClsMat.id },
-    { code: 'CLS-SOI-DAY-MAT', nationalServiceCode: '15.0013', standardTechnicalCode: '15.0013', name: 'Soi đáy mắt chuyên sâu (Dãn đồng tử)', category: ServiceCategory.IMAGING, unit: 'Lần', unitPrice: 200000, defaultRoomId: roomClsMat.id },
-    { code: 'TT-DVKM', nationalServiceCode: '15.0101', standardTechnicalCode: '15.0101', name: 'Lấy dị vật kết mạc', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 100000, defaultRoomId: roomThuThuatMat.id },
-    { code: 'TT-DVGM-NONG', nationalServiceCode: '15.0101', standardTechnicalCode: '15.0101', name: 'Lấy dị vật giác mạc nông', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 100000, defaultRoomId: roomThuThuatMat.id },
-    { code: 'TT-DVGM-SAU', nationalServiceCode: '15.0101', standardTechnicalCode: '15.0101', name: 'Lấy dị vật giác mạc sâu', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 200000, defaultRoomId: roomThuThuatMat.id },
-    { code: 'TT-NHO-LONG-XIEU', nationalServiceCode: '15.0120', standardTechnicalCode: '15.0120', name: 'Nhổ lông xiêu', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 100000, defaultRoomId: roomThuThuatMat.id },
-    { code: 'TT-RUA-CUNG-DO', nationalServiceCode: '15.0115', standardTechnicalCode: '15.0115', name: 'Rửa cùng đồ', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 100000, defaultRoomId: roomThuThuatMat.id },
-    { code: 'TT-SOI-GIAC-MAC', nationalServiceCode: '15.0101', standardTechnicalCode: '15.0101', name: 'Lấy sợi giác mạc', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 200000, defaultRoomId: roomThuThuatMat.id },
-    { code: 'TT-SANVOI', nationalServiceCode: '15.0115', standardTechnicalCode: '15.0115', name: 'Lấy sạn vôi', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 200000, defaultRoomId: roomThuThuatMat.id },
-    { code: 'TT-CAT-CHI', nationalServiceCode: '15.0125', standardTechnicalCode: '15.0125', name: 'Cắt chỉ khâu da', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 200000, defaultRoomId: roomThuThuatMat.id },
-    { code: 'TT-THONG-LE-DAO', nationalServiceCode: '15.0105', standardTechnicalCode: '15.0105', name: 'Thông lệ đạo 1 mắt', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 300000, defaultRoomId: roomThuThuatMat.id },
-    { code: 'TT-NAN-TUYEN-BO-MI', nationalServiceCode: '15.0130', standardTechnicalCode: '15.0130', name: 'Nặn tuyến bờ mi', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 300000, defaultRoomId: roomThuThuatMat.id },
-    { code: 'TT-CHICH-CHAP', nationalServiceCode: '15.0110', standardTechnicalCode: '15.0110', name: 'Chích chắp', category: ServiceCategory.PROCEDURE, unit: 'Lần', unitPrice: 300000, defaultRoomId: roomThuThuatMat.id },
-  ];
+  // 7. Danh mục khám & dịch vụ Phòng khám Nội tổng hợp Muống Biển (từ DMKT_PKNOI_CHUAN_BYT.xlsx)
+  const defaultRoomByCategory: Record<ServiceCategory, string> = {
+    [ServiceCategory.EXAMINATION]: roomNoi.id,
+    [ServiceCategory.LAB]: roomLab.id,
+    [ServiceCategory.IMAGING]: roomImaging.id,
+    [ServiceCategory.PROCEDURE]: roomProcedure.id,
+    [ServiceCategory.OTHER]: roomNoi.id,
+  };
 
-  for (const svc of services) {
+  const serviceRows = readExcelRows(SERVICES_XLSX_PATH);
+  const officialServiceCodes = new Set<string>();
+  let seededServicesCount = 0;
+
+  for (let i = 0; i < serviceRows.length; i++) {
+    const row = serviceRows[i];
+    const name = String(row.ten_dich_vu ?? '').replace(/\s+/g, ' ').trim();
+    if (!name) continue;
+
+    const code = String(row.ma_dv ?? '').trim().toUpperCase().slice(0, 50);
+    if (!code) continue;
+
+    const rawChapter = String(row.ten_chuong ?? '').trim();
+    const rawCategory = String(row.nhom_dich_vu ?? '').trim();
+    const rawDecision = String(row.quyet_dinh_phe_duyet ?? '').trim() || 'TT 23/2024/TT-BYT';
+    const unit = String(row.don_vi ?? '').trim() || 'Lần';
+    const unitPrice = parseNumber(row.don_gia, 0);
+    const isActive = parseBoolean(row.dang_hoat_dong, true);
+    const category = inferServiceCategory(rawCategory, `${rawChapter} ${name}`);
+    const bytCode = normalizeTechnicalCode(row.ma_ky_thuat_byt);
+
+    if (bytCode) {
+      await prisma.standardTechnicalCatalog.upsert({
+        where: { code: bytCode },
+        update: {
+          ...(rawChapter ? { specialtyGroup: rawChapter.slice(0, 150) } : {}),
+          circularRef: rawDecision.slice(0, 100),
+          isActive: true,
+        },
+        create: {
+          code: bytCode.slice(0, 50),
+          name: name.slice(0, 300),
+          specialtyGroup: (rawChapter || 'Kỹ thuật chuyên môn').slice(0, 150),
+          category,
+          surgicalClass: category === ServiceCategory.PROCEDURE ? 'L3' : 'KPL',
+          circularRef: rawDecision.slice(0, 100),
+          referencePrice: unitPrice > 0 ? unitPrice : null,
+        },
+      });
+    }
+
+    const defaultRoomId = defaultRoomByCategory[category] ?? roomNoi.id;
+
     await prisma.service.upsert({
-      where: { code: svc.code },
+      where: { code },
       update: {
-        name: svc.name,
-        category: svc.category,
-        unit: svc.unit,
-        unitPrice: svc.unitPrice,
-        nationalServiceCode: svc.nationalServiceCode,
-        standardTechnicalCode: svc.standardTechnicalCode,
-        defaultRoomId: svc.defaultRoomId,
-        isActive: true,
+        name: name.slice(0, 255),
+        category,
+        unit: unit.slice(0, 50),
+        unitPrice,
+        nationalServiceCode: bytCode || null,
+        standardTechnicalCode: bytCode || null,
+        defaultRoomId,
+        isActive,
       },
-      create: svc,
+      create: {
+        code,
+        name: name.slice(0, 255),
+        category,
+        unit: unit.slice(0, 50),
+        unitPrice,
+        nationalServiceCode: bytCode || null,
+        standardTechnicalCode: bytCode || null,
+        defaultRoomId,
+        isActive,
+      },
     });
+
+    officialServiceCodes.add(code);
+    seededServicesCount++;
   }
 
-  const officialServiceCodes = new Set(services.map((s) => s.code));
+  // Xóa (nếu chưa có chỉ định) hoặc ẩn các dịch vụ ngoài danh mục Muống Biển (VD: dịch vụ Mắt cũ)
   const existingServices = await prisma.service.findMany({
     include: { _count: { select: { serviceOrders: true } } },
   });
@@ -373,27 +677,104 @@ async function main() {
     }
   }
 
-  // 8. Thuốc & Bảng giá chính thức (106 thuốc từ danh mục chính thức)
-  for (const med of officialMedicines) {
-    await prisma.medicine.upsert({
-      where: { internalCode: med.internalCode },
-      update: {
-        nationalDrugCode: med.nationalDrugCode,
-        name: med.name,
-        activeIngredient: med.activeIngredient,
-        concentration: med.concentration,
-        dosageForm: med.dosageForm,
-        route: med.route,
-        unit: med.unit,
-        drugType: med.drugType,
-        unitPrice: med.unitPrice,
-        isActive: true,
-      },
-      create: med,
-    });
+  // Dọn / ẩn các phòng chuyên khoa Mắt cũ (nếu DB trước đó từng seed Dr. Thoại)
+  const muongBienRoomCodes = new Set([
+    'PK-NOI-01',
+    'PK-NHI-01',
+    'CLS-XN-01',
+    'CLS-SA-01',
+    'TT-NOI-01',
+  ]);
+  const existingRooms = await prisma.room.findMany({
+    include: {
+      _count: { select: { visits: true, doctors: true, defaultServices: true, assignedOrders: true } },
+    },
+  });
+  for (const oldRoom of existingRooms) {
+    if (!muongBienRoomCodes.has(oldRoom.code)) {
+      const refs =
+        oldRoom._count.visits +
+        oldRoom._count.doctors +
+        oldRoom._count.defaultServices +
+        oldRoom._count.assignedOrders;
+      if (refs === 0) {
+        await prisma.room.delete({ where: { id: oldRoom.id } });
+      } else {
+        await prisma.room.update({ where: { id: oldRoom.id }, data: { isActive: false } });
+      }
+    }
   }
 
-  const officialMedCodes = new Set(officialMedicines.map((m) => m.internalCode));
+  // 8. Danh mục thuốc năm 2026 chuẩn BYT — Phòng khám Nội tổng hợp Muống Biển
+  const medicineRows = readExcelRows(MEDICINES_XLSX_PATH);
+  const officialMedCodes = new Set<string>();
+  let seededMedicinesCount = 0;
+
+  for (let i = 0; i < medicineRows.length; i++) {
+    const row = medicineRows[i];
+    const name = String(row.ten_thuoc ?? '').replace(/\s+/g, ' ').trim();
+    const rawInternalCode = String(row.ma_noi_bo ?? '').trim();
+    if (!name && !rawInternalCode) continue;
+
+    const internalCode = (rawInternalCode || `THUOC-${String(i + 1).padStart(4, '0')}`)
+      .toUpperCase()
+      .slice(0, 50);
+
+    const rawNationalDrugCode = String(row.ma_duoc_quoc_gia ?? '').trim();
+    const mohCheck = validateVietnamNationalDrugCode(rawNationalDrugCode);
+    if (!mohCheck.valid) {
+      throw new Error(
+        `Invalid MOH drug code at row ${i + 2} (${internalCode} - ${name}): ${mohCheck.reason}`,
+      );
+    }
+
+    const activeIngredient = (String(row.hoat_chat ?? '').trim() || name).slice(0, 255);
+    const concentration = String(row.ham_luong ?? '').trim().slice(0, 100) || null;
+    const dosageForm = String(row.dang_bao_che ?? '').trim().slice(0, 100) || null;
+    const route = String(row.duong_dung ?? '').trim().slice(0, 100) || null;
+    const unit = (String(row.don_vi ?? '').trim() || 'Viên').slice(0, 50);
+    const rawDrugType = String(row.loai_thuoc ?? '').trim();
+    const drugType = parseDrugType(rawDrugType, `${name} ${activeIngredient}`);
+    const unitPrice = parseNumber(row.don_gia, 0);
+    const stockQuantity = Math.round(parseNumber(row.ton_kho, 200));
+    const isActive = parseBoolean(row.dang_hoat_dong, true);
+
+    await prisma.medicine.upsert({
+      where: { internalCode },
+      update: {
+        nationalDrugCode: mohCheck.normalized,
+        name: name.slice(0, 255),
+        activeIngredient,
+        concentration,
+        dosageForm,
+        route,
+        unit,
+        drugType,
+        unitPrice,
+        stockQuantity,
+        isActive,
+      },
+      create: {
+        internalCode,
+        nationalDrugCode: mohCheck.normalized,
+        name: name.slice(0, 255),
+        activeIngredient,
+        concentration,
+        dosageForm,
+        route,
+        unit,
+        drugType,
+        unitPrice,
+        stockQuantity,
+        isActive,
+      },
+    });
+
+    officialMedCodes.add(internalCode);
+    seededMedicinesCount++;
+  }
+
+  // Xóa (nếu chưa có đơn/hóa đơn) hoặc ẩn các thuốc ngoài danh mục Muống Biển (VD: thuốc Mắt cũ)
   const existingMeds = await prisma.medicine.findMany({
     include: { _count: { select: { prescriptionItems: true, invoiceItems: true } } },
   });
@@ -407,229 +788,9 @@ async function main() {
     }
   }
 
-  // 9. Master Data Kính thuốc: Hãng kính (OpticalBrand)
-  const brandsData = [
-    ...officialLensBrands,
-    { code: 'ZEISS', name: 'Zeiss', country: 'Đức', scope: OpticalBrandScope.LENS, defaultMarginPct: 35, contactNote: 'Tròng kính Đức & phụ kiện chăm sóc kính' },
-    { code: 'HOYA', name: 'Hoya', country: 'Nhật Bản', scope: OpticalBrandScope.LENS, defaultMarginPct: 32, contactNote: 'Tròng kính Nhật Bản' },
-    { code: 'RAYBAN', name: 'Ray-Ban', country: 'Ý', scope: OpticalBrandScope.FRAME, defaultMarginPct: 38, contactNote: 'Gọng kính chính hãng Luxottica' },
-    { code: 'BOLON', name: 'Bolon', country: 'Pháp / EssilorLuxottica', scope: OpticalBrandScope.FRAME, defaultMarginPct: 40, contactNote: 'Gọng kính Titanium & Acetate thời trang' },
-    { code: 'CHARMANT', name: 'Charmant', country: 'Nhật Bản', scope: OpticalBrandScope.FRAME, defaultMarginPct: 35, contactNote: 'Gọng Titanium siêu nhẹ Line Art / Z-Titanium' },
-  ];
-
-  const brandMap = new Map<string, string>();
-  for (const b of brandsData) {
-    const saved = await prisma.opticalBrand.upsert({
-      where: { code: b.code },
-      update: {
-        name: b.name,
-        country: b.country,
-        scope: b.scope,
-        defaultMarginPct: b.defaultMarginPct,
-        contactNote: b.contactNote,
-        isActive: true,
-      },
-      create: b,
-    });
-    brandMap.set(b.code, saved.id);
-  }
-
-  // 10. Master Data Tròng kính (từ bảng giá chính thức các hãng) & Gọng kính / Phụ kiện
-  for (const lens of officialLensProducts) {
-    const brandId = brandMap.get(lens.brandCode)!;
-    const { brandCode: _bc, ...rest } = lens;
-    await prisma.opticalProduct.upsert({
-      where: { sku: lens.sku },
-      update: {
-        brandId,
-        category: rest.category,
-        name: rest.name,
-        unit: rest.unit,
-        refractiveIndex: rest.refractiveIndex ?? null,
-        lensDesign: rest.lensDesign ?? null,
-        coatings: rest.coatings ?? [],
-        sphMin: rest.sphMin ?? null,
-        sphMax: rest.sphMax ?? null,
-        cylMin: rest.cylMin ?? null,
-        cylMax: rest.cylMax ?? null,
-        isRxOrder: rest.isRxOrder ?? false,
-        manufacturerPrice: rest.manufacturerPrice,
-        sellPrice: rest.sellPrice,
-        notes: rest.notes ?? null,
-        isActive: true,
-        lastPriceUpdatedAt: new Date(),
-      },
-      create: {
-        ...rest,
-        brandId,
-        lastPriceUpdatedAt: new Date(),
-      },
-    });
-  }
-
-  const officialLensSkus = new Set(officialLensProducts.map((l) => l.sku));
-  const existingLenses = await prisma.opticalProduct.findMany({
-    where: { category: OpticalProductCategory.LENS },
-    include: {
-      _count: { select: { invoiceItems: true, lensPrescriptions: true, framePrescriptions: true } },
-    },
-  });
-  for (const oldLens of existingLenses) {
-    if (!officialLensSkus.has(oldLens.sku)) {
-      const refs =
-        oldLens._count.invoiceItems +
-        oldLens._count.lensPrescriptions +
-        oldLens._count.framePrescriptions;
-      if (refs === 0) {
-        await prisma.opticalProduct.delete({ where: { id: oldLens.id } });
-      } else {
-        await prisma.opticalProduct.update({ where: { id: oldLens.id }, data: { isActive: false } });
-      }
-    }
-  }
-
-  const frameAndAccessoryProducts = [
-    // --- GỌNG KÍNH (FRAME) ---
-    {
-      sku: 'RB-5154-2000',
-      brandCode: 'RAYBAN',
-      category: OpticalProductCategory.FRAME,
-      name: 'Gọng Ray-Ban Clubmaster RX5154-2000 (Đen / Bạc)',
-      unit: 'Chiếc',
-      frameMaterial: 'Acetate + Kim loại',
-      frameStyle: 'Nửa viền Browline',
-      frameColor: 'Đen / Bạc',
-      frameSize: '51-21-145',
-      targetGender: 'Unisex',
-      manufacturerPrice: 4390000,
-      costPrice: 2750000,
-      sellPrice: 3950000,
-      stockQuantity: 10,
-    },
-    {
-      sku: 'RB-6489-2500',
-      brandCode: 'RAYBAN',
-      category: OpticalProductCategory.FRAME,
-      name: 'Gọng Ray-Ban Aviator Optics RX6489 (Vàng Gold)',
-      unit: 'Chiếc',
-      frameMaterial: 'Kim loại cao cấp',
-      frameStyle: 'Nguyên khung',
-      frameColor: 'Vàng Gold',
-      frameSize: '55-14-140',
-      targetGender: 'Unisex',
-      manufacturerPrice: 3890000,
-      costPrice: 2400000,
-      sellPrice: 3500000,
-      stockQuantity: 8,
-    },
-    {
-      sku: 'BL-BJ7188-B10',
-      brandCode: 'BOLON',
-      category: OpticalProductCategory.FRAME,
-      name: 'Gọng Bolon BJ7188 Titanium siêu nhẹ (Đen nhám)',
-      unit: 'Chiếc',
-      frameMaterial: 'Beta-Titanium',
-      frameStyle: 'Nguyên khung',
-      frameColor: 'Đen nhám',
-      frameSize: '52-18-145',
-      targetGender: 'Nam',
-      manufacturerPrice: 3280000,
-      costPrice: 1950000,
-      sellPrice: 2950000,
-      stockQuantity: 14,
-    },
-    {
-      sku: 'BL-BJ5130-B90',
-      brandCode: 'BOLON',
-      category: OpticalProductCategory.FRAME,
-      name: 'Gọng Bolon BJ5130 Acetate dáng tròn thanh lịch (Nâu đồi mồi)',
-      unit: 'Chiếc',
-      frameMaterial: 'Acetate',
-      frameStyle: 'Nguyên khung',
-      frameColor: 'Nâu đồi mồi',
-      frameSize: '50-19-142',
-      targetGender: 'Nữ',
-      manufacturerPrice: 2980000,
-      costPrice: 1780000,
-      sellPrice: 2680000,
-      stockQuantity: 12,
-    },
-    {
-      sku: 'CHM-ZT27012-GR',
-      brandCode: 'CHARMANT',
-      category: OpticalProductCategory.FRAME,
-      name: 'Gọng Charmant Z-Titanium ZT27012 (Xám Titan — Nửa khung)',
-      unit: 'Chiếc',
-      frameMaterial: 'Z-Titanium',
-      frameStyle: 'Nửa khung',
-      frameColor: 'Xám Titan',
-      frameSize: '54-17-145',
-      targetGender: 'Nam',
-      manufacturerPrice: 5450000,
-      costPrice: 3500000,
-      sellPrice: 4950000,
-      stockQuantity: 6,
-    },
-    {
-      sku: 'CHM-XL1602-PK',
-      brandCode: 'CHARMANT',
-      category: OpticalProductCategory.FRAME,
-      name: 'Gọng Charmant Line Art XL1602 (Hồng Vàng — Không viền)',
-      unit: 'Chiếc',
-      frameMaterial: 'Excellence Titan',
-      frameStyle: 'Khoan ốc (Không viền)',
-      frameColor: 'Hồng Vàng',
-      frameSize: '52-16-138',
-      targetGender: 'Nữ',
-      manufacturerPrice: 6800000,
-      costPrice: 4400000,
-      sellPrice: 6200000,
-      stockQuantity: 5,
-    },
-    {
-      sku: 'BL-KID-TR90-01',
-      brandCode: 'BOLON',
-      category: OpticalProductCategory.FRAME,
-      name: 'Gọng trẻ em Bolon Kids TR90 dẻo chống gãy (Xanh Navy)',
-      unit: 'Chiếc',
-      frameMaterial: 'TR90 dẻo',
-      frameStyle: 'Nguyên khung',
-      frameColor: 'Xanh Navy',
-      frameSize: '46-16-132',
-      targetGender: 'Trẻ em',
-      manufacturerPrice: 1250000,
-      costPrice: 720000,
-      sellPrice: 1100000,
-      stockQuantity: 20,
-    },
-    {
-      sku: 'ACC-SPRAY-CLEAN',
-      brandCode: 'ZEISS',
-      category: OpticalProductCategory.ACCESSORY,
-      name: 'Bộ xịt rửa tròng kính Zeiss Lens Cleaning Kit 60ml + Khăn Microfiber',
-      unit: 'Bộ',
-      manufacturerPrice: 180000,
-      costPrice: 95000,
-      sellPrice: 150000,
-      stockQuantity: 60,
-    },
-  ];
-
-  for (const prod of frameAndAccessoryProducts) {
-    const brandId = brandMap.get(prod.brandCode)!;
-    const { brandCode: _bc, ...rest } = prod;
-    await prisma.opticalProduct.upsert({
-      where: { sku: prod.sku },
-      update: {},
-      create: {
-        ...rest,
-        brandId,
-        lastPriceUpdatedAt: new Date(),
-      },
-    });
-  }
-
-  console.log('ClinicEyes HIS Seed completed successfully!');
+  console.log(
+    `Muống Biển HIS Seed completed! Services: ${seededServicesCount}, Medicines: ${seededMedicinesCount}.`,
+  );
 }
 
 main()

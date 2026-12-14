@@ -240,6 +240,90 @@ export class ConsultationService {
     };
   }
 
+  /**
+   * Tra cứu bệnh án & diễn tiến Nội Tim Mạch (lịch sử sinh hiệu, khám tim mạch, ICD-10, CLS & đơn thuốc chi tiết)
+   */
+  async getPatientClinicalHistory(patientId: string) {
+    const [patient, visits, clinic] = await Promise.all([
+      this.prisma.patient.findUnique({ where: { id: patientId } }),
+      this.prisma.visit.findMany({
+        where: {
+          patientId,
+          status: { not: VisitStatus.CANCELLED },
+        },
+        include: {
+          doctor: { select: { id: true, fullName: true, specialty: true } },
+          room: { select: { id: true, code: true, name: true } },
+          serviceOrders: {
+            where: { status: { not: ServiceOrderStatus.CANCELLED } },
+            include: {
+              service: { select: { id: true, code: true, name: true, category: true, unit: true } },
+              assignedRoom: { select: { id: true, code: true, name: true } },
+              result: {
+                include: {
+                  performedBy: { select: { fullName: true } },
+                },
+              },
+            },
+            orderBy: { createdAt: 'desc' },
+          },
+          prescriptions: {
+            select: {
+              id: true,
+              nationalPrescriptionCode: true,
+              prescriptionType: true,
+              status: true,
+              advice: true,
+              treatmentDays: true,
+              createdAt: true,
+              items: {
+                select: {
+                  id: true,
+                  medicineId: true,
+                  nationalDrugCode: true,
+                  medicineName: true,
+                  unit: true,
+                  quantity: true,
+                  dosageMorning: true,
+                  dosageNoon: true,
+                  dosageAfternoon: true,
+                  dosageEvening: true,
+                  usageInstruction: true,
+                  days: true,
+                },
+              },
+            },
+            orderBy: { createdAt: 'desc' },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+      }),
+      this.prisma.clinicConfig.findFirst({
+        where: { isActive: true },
+        select: {
+          maCskcb: true,
+          clinicName: true,
+          healthDepartment: true,
+          address: true,
+          phone: true,
+          secondaryPhone: true,
+          website: true,
+          workingHours: true,
+          printFormTemplates: true,
+        },
+      }),
+    ]);
+
+    if (!patient) throw new NotFoundException('Không tìm thấy hồ sơ bệnh nhân');
+
+    return {
+      patient: this.decoratePatient(patient),
+      clinic,
+      visits,
+    };
+  }
+
   // ===========================================================================
   // 2. BẮT ĐẦU KHÁM & LƯU BỆNH ÁN LÂM SÀNG (STATE-DRIVEN)
   // ===========================================================================
@@ -315,6 +399,14 @@ export class ConsultationService {
         data: {
           ...(normalizedVitals !== undefined
             ? { vitalSigns: normalizedVitals as Prisma.InputJsonValue }
+            : {}),
+          ...(dto.cardiologyExam !== undefined
+            ? {
+                cardiologyExam:
+                  dto.cardiologyExam === null
+                    ? Prisma.JsonNull
+                    : (dto.cardiologyExam as unknown as Prisma.InputJsonValue),
+              }
             : {}),
           ...(dto.chiefComplaint !== undefined ? { chiefComplaint: dto.chiefComplaint } : {}),
           ...(dto.clinicalNotes !== undefined ? { clinicalNotes: dto.clinicalNotes } : {}),
@@ -618,7 +710,7 @@ export class ConsultationService {
           include: { performedBy: { select: { id: true, fullName: true } } },
         },
       },
-      orderBy: [{ isPaid: 'desc' }, { createdAt: 'asc' }],
+      orderBy: [{ createdAt: 'asc' }],
     });
   }
 
@@ -629,11 +721,8 @@ export class ConsultationService {
     });
     if (!order) throw new NotFoundException('Không tìm thấy chỉ định CLS');
 
-    // STRICT BUSINESS RULE: Không cho thực hiện nếu is_paid = false
-    if (!order.isPaid) {
-      throw new ForbiddenException(
-        `Dịch vụ "${order.service.name}" chưa thanh toán (is_paid = false). Yêu cầu bệnh nhân qua quầy Thu ngân đóng tiền trước khi thực hiện!`,
-      );
+    if (order.status === ServiceOrderStatus.CANCELLED) {
+      throw new BadRequestException('Chỉ định CLS đã bị hủy');
     }
 
     if (order.status === ServiceOrderStatus.COMPLETED) {
@@ -650,7 +739,11 @@ export class ConsultationService {
       action: 'CLS_ORDER_START',
       entityType: 'ServiceOrder',
       entityId: orderId,
-      newValues: { orderCode: order.orderCode, status: ServiceOrderStatus.IN_PROGRESS },
+      newValues: {
+        orderCode: order.orderCode,
+        status: ServiceOrderStatus.IN_PROGRESS,
+        isPaid: order.isPaid,
+      },
     });
 
     return updated;
@@ -662,13 +755,6 @@ export class ConsultationService {
       include: { service: true },
     });
     if (!order) throw new NotFoundException('Không tìm thấy chỉ định CLS');
-
-    // STRICT BUSINESS RULE: Không cho trả kết quả nếu is_paid = false
-    if (!order.isPaid) {
-      throw new ForbiddenException(
-        `Dịch vụ "${order.service.name}" chưa thanh toán (is_paid = false). Không được phép thực hiện và trả kết quả!`,
-      );
-    }
 
     if (order.status === ServiceOrderStatus.CANCELLED) {
       throw new BadRequestException('Chỉ định CLS đã bị hủy');

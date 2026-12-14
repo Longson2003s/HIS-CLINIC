@@ -55,6 +55,15 @@ export class ConsultationController {
     return this.consultationService.getPatientEyeHistory(patientId);
   }
 
+  @Roles(UserRole.DOCTOR, UserRole.CASHIER, UserRole.ADMIN)
+  @Get('patients/:patientId/clinical-history')
+  @ApiOperation({
+    summary: 'Tra cứu bệnh án & diễn tiến Nội Tim Mạch: sinh hiệu, khám tim mạch, CLS & đơn thuốc chi tiết',
+  })
+  getPatientClinicalHistory(@Param('patientId', ParseUUIDPipe) patientId: string) {
+    return this.consultationService.getPatientClinicalHistory(patientId);
+  }
+
   @Roles(UserRole.DOCTOR, UserRole.ADMIN)
   @Post('visits/:id/start')
   @ApiOperation({
@@ -133,7 +142,7 @@ export class ConsultationController {
 
   @Roles(UserRole.DOCTOR, UserRole.ADMIN)
   @Patch('cls/orders/:id/start')
-  @ApiOperation({ summary: '[CLS] Bắt đầu thực hiện CLS — STRICT: Chặn nếu is_paid = false' })
+  @ApiOperation({ summary: '[CLS] Bắt đầu thực hiện CLS (cho phép thực hiện trước, thu gộp sau tại Thu ngân)' })
   startClsOrder(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -143,7 +152,7 @@ export class ConsultationController {
 
   @Roles(UserRole.DOCTOR, UserRole.ADMIN)
   @Post('cls/orders/:id/result')
-  @ApiOperation({ summary: '[CLS] Trả kết quả CLS về màn hình bác sĩ — STRICT: Chặn nếu is_paid = false' })
+  @ApiOperation({ summary: '[CLS] Trả kết quả CLS về màn hình bác sĩ (hỗ trợ thu tổng sau tại Thu ngân)' })
   submitClsResult(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SubmitClsResultDto,

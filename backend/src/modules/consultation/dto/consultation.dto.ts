@@ -5,6 +5,7 @@ import {
   IsArray,
   IsBoolean,
   IsDateString,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsNumber,
@@ -106,6 +107,65 @@ export class EyeExamInputDto {
   ocularHistory?: string | null;
 }
 
+export class CardiologyExamInputDto {
+  @ApiPropertyOptional({ enum: ['I', 'II', 'III', 'IV'] })
+  @IsOptional()
+  @IsIn(['I', 'II', 'III', 'IV'])
+  nyhaClass?: 'I' | 'II' | 'III' | 'IV' | null;
+
+  @ApiPropertyOptional({ enum: ['REGULAR', 'IRREGULAR'] })
+  @IsOptional()
+  @IsIn(['REGULAR', 'IRREGULAR'])
+  rhythm?: 'REGULAR' | 'IRREGULAR' | null;
+
+  @ApiPropertyOptional({ type: [String], example: ['chest_pain', 'dyspnea'] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  symptoms?: string[];
+
+  @ApiPropertyOptional({ type: [String], example: ['hypertension', 'dyslipidemia'] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  riskFactors?: string[];
+
+  @ApiPropertyOptional({ example: 'T1, T2 đều rõ, không âm thổi bệnh lý' })
+  @IsOptional()
+  @IsString()
+  heartSounds?: string | null;
+
+  @ApiPropertyOptional({ example: 'Không' })
+  @IsOptional()
+  @IsString()
+  murmur?: string | null;
+
+  @ApiPropertyOptional({ example: 'Phổi trong, rì rào phế nang êm dịu hai bên, không ran' })
+  @IsOptional()
+  @IsString()
+  lungs?: string | null;
+
+  @ApiPropertyOptional({ enum: ['NONE', 'MILD', 'MODERATE', 'SEVERE'] })
+  @IsOptional()
+  @IsIn(['NONE', 'MILD', 'MODERATE', 'SEVERE'])
+  edema?: 'NONE' | 'MILD' | 'MODERATE' | 'SEVERE' | null;
+
+  @ApiPropertyOptional({ example: 'Bắt rõ đều hai bên' })
+  @IsOptional()
+  @IsString()
+  peripheralPulse?: string | null;
+
+  @ApiPropertyOptional({ example: 'THA 5 năm đang uống Amlodipin 5mg sáng 1 viên' })
+  @IsOptional()
+  @IsString()
+  cardiovascularHistory?: string | null;
+
+  @ApiPropertyOptional({ example: 'Huyết áp kiểm soát tốt, nhịp xoang đều' })
+  @IsOptional()
+  @IsString()
+  assessmentSummary?: string | null;
+}
+
 export class SaveClinicalDto {
   @ApiPropertyOptional({
     example: { pulse: 84, temperature: 37.5, bp_systolic: 120, bp_diastolic: 80, weight: 60, height: 168 },
@@ -151,6 +211,12 @@ export class SaveClinicalDto {
   @ValidateNested()
   @Type(() => EyeExamInputDto)
   eyeExam?: EyeExamInputDto;
+
+  @ApiPropertyOptional({ type: CardiologyExamInputDto, description: 'Phiếu Khám Nội Tim Mạch có cấu trúc' })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CardiologyExamInputDto)
+  cardiologyExam?: CardiologyExamInputDto | null;
 }
 
 export class ServiceOrderItemInputDto {
