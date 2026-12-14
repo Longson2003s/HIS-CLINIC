@@ -197,22 +197,13 @@ function formatQuantityUnit(item: PrintablePrescriptionItem): string {
 }
 
 function formatRouteAndDaysLine(item: PrintablePrescriptionItem): string {
+  const medRoute = (item.medicine?.route || '').trim();
   const side = (item.eyeSide || '').toUpperCase();
-  const combined = `${item.unit} ${item.medicine?.route || ''} ${item.medicine?.dosageForm || ''}`.toLowerCase();
-  const isOintment =
-    combined.includes('mỡ') || combined.includes('tra mắt') || combined.includes('tuýp');
 
-  let action = '';
-  if (side === 'OU') {
-    action = isOintment ? 'Tra 2 mắt' : 'Nhỏ 2 mắt';
-  } else if (side === 'OD') {
-    action = isOintment ? 'Tra mắt phải' : 'Nhỏ mắt phải';
-  } else if (side === 'OS') {
-    action = isOintment ? 'Tra mắt trái' : 'Nhỏ mắt trái';
-  } else if (side === 'ORAL') {
-    action = 'Uống';
-  } else if (side === 'OTHER') {
-    action = 'Dùng ngoài';
+  let action = medRoute;
+  if (!action) {
+    if (side === 'ORAL') action = 'Uống';
+    else if (side === 'OTHER') action = 'Dùng theo chỉ định';
   }
 
   const daysText = item.days && item.days > 0 ? `${item.days} ngày` : '';

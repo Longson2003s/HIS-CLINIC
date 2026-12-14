@@ -8,6 +8,7 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  CopyPlus,
   Edit3,
   History,
   Info,
@@ -51,6 +52,7 @@ import {
   generateScheduleSlots,
   inferDefaultRouteOption,
   inferDoseUnit,
+  isInjectionMedicine,
   isOintment,
   isOphthalmicTopical,
   loadSavedTemplates,
@@ -67,6 +69,7 @@ import {
   todayIsoDate,
 } from '@/lib/prescription-builder';
 import { PrescriptionPrintModal } from './PrescriptionPrintModal';
+import type { ClinicalHistoryPrescription } from './PatientCardiologyHistoryModal';
 
 export interface ExistingPrescription {
   id: string;
@@ -110,18 +113,7 @@ interface PatientHistoryVisit {
   visitCode: string;
   createdAt: string;
   doctor?: { id: string; fullName: string } | null;
-  prescriptions?: {
-    id: string;
-    nationalPrescriptionCode: string;
-    status: string;
-    createdAt: string;
-    items: {
-      medicineName: string;
-      quantity: number | string;
-      unit: string;
-      eyeSide?: string | null;
-    }[];
-  }[];
+  prescriptions?: ClinicalHistoryPrescription[];
 }
 
 const SYNC_BADGE: Record<NationalSyncStatus, string> = {
@@ -131,25 +123,25 @@ const SYNC_BADGE: Record<NationalSyncStatus, string> = {
   CANCELLED: 'bg-slate-200 text-slate-600',
 };
 
-const EYE_RX_ADVICE_CHIPS = [
-  'Nhỏ cách nhau 5–10 phút giữa các loại thuốc nhỏ mắt',
-  'Không để đầu lọ thuốc chạm vào mắt, đậy kín nắp sau khi nhỏ',
-  'Không dụi mắt, tránh khói bụi và nước bẩn vào mắt',
-  'Tái khám ngay nếu mắt đỏ tăng, đau nhức hoặc nhìn mờ đột ngột',
+const CARDIO_RX_ADVICE_CHIPS = [
+  'Đo huyết áp sáng – tối tại nhà và ghi sổ mang theo khi tái khám',
+  'Uống thuốc đúng giờ mỗi ngày, KHÔNG tự ý ngưng thuốc huyết áp / tim mạch',
+  'Ăn nhạt (< 5g muối/ngày), hạn chế mỡ bão hòa, bia rượu và không hút thuốc',
+  'Tái khám ngay nếu đau thắt ngực, khó thở tăng, choáng váng hoặc HA ≥ 180/110 mmHg',
 ];
 
 const QUICK_ITEM_NOTES = [
-  'Nhỏ cách thuốc khác 5–10 phút',
-  'Lắc đều lọ trước khi nhỏ',
-  'Bảo quản ngăn mát tủ lạnh sau mở nắp',
-  'Tra trước khi đi ngủ',
   'Uống sau ăn no',
+  'Uống trước ăn 30 phút',
+  'Uống buổi sáng cố định giờ',
+  'Uống buổi tối trước khi ngủ',
+  'Ngậm dưới lưỡi khi đau ngực / HA tăng cao',
 ];
 
 const CATEGORY_FILTERS = [
   { key: 'ALL', label: 'Tất cả' },
-  { key: 'OPHTHALMIC', label: 'Nhỏ / Tra mắt' },
   { key: 'ORAL', label: 'Thuốc uống' },
+  { key: 'INJECTION', label: 'Tiêm / Truyền' },
   { key: 'ANTIBIOTIC', label: 'Kháng sinh' },
 ] as const;
 
@@ -169,6 +161,11 @@ interface PrescriptionPanelProps {
   onEditDiagnosis?: () => void;
   embedded?: boolean;
   autoFocusTrigger?: number;
+  reusePrescriptionRequest?: {
+    token: number;
+    rx: ClinicalHistoryPrescription;
+    visitCode?: string;
+  } | null;
 }
 
 function isHighAlertMedicine(drugType?: string | null, activeIngredient?: string | null): boolean {
@@ -177,13 +174,17 @@ function isHighAlertMedicine(drugType?: string | null, activeIngredient?: string
   }
   const ing = (activeIngredient || '').toLowerCase();
   return (
-    ing.includes('levofloxacin') ||
-    ing.includes('moxifloxacin') ||
-    ing.includes('tobramycin') ||
-    ing.includes('dexamethasone') ||
-    ing.includes('prednisolone') ||
-    ing.includes('fluorometholone') ||
-    ing.includes('atropine')
+    ing.includes('warfarin') ||
+    ing.includes('acenocoumarol') ||
+    ing.includes('rivaroxaban') ||
+    ing.includes('dabigatran') ||
+    ing.includes('apixaban') ||
+    ing.includes('digoxin') ||
+    ing.includes('amiodaron') ||
+    ing.includes('insulin') ||
+    ing.includes('clopidogrel') ||
+    ing.includes('dexamethason') ||
+    ing.includes('methylprednisolon')
   );
 }
 
@@ -216,6 +217,7 @@ export function PrescriptionPanel({
   onEditDiagnosis,
   embedded = false,
   autoFocusTrigger,
+  reusePrescriptionRequest,
 }: PrescriptionPanelProps) {
   const medSearchRef = useRef<HTMLInputElement>(null);
 
@@ -336,7 +338,9 @@ export function PrescriptionPanel({
     let active = true;
     setLoadingHistory(true);
     apiClient
-      .get<{ visits: PatientHistoryVisit[] }>(`/consultation/patients/${patient.id}/eye-history`)
+      .get<{ visits: PatientHistoryVisit[] }>(
+        `/consultation/patients/${patient.id}/clinical-history`,
+      )
       .then(({ data }) => {
         if (active) setHistoryVisits(data.visits || []);
       })
@@ -350,6 +354,19 @@ export function PrescriptionPanel({
       active = false;
     };
   }, [leftTab, patient?.id]);
+
+  // Handle "Kê lại đơn này" requests from PatientCardiologyHistoryModal
+  const lastHandledReuseToken = useRef<number>(0);
+  useEffect(() => {
+    if (!reusePrescriptionRequest) return;
+    if (reusePrescriptionRequest.token === lastHandledReuseToken.current) return;
+    lastHandledReuseToken.current = reusePrescriptionRequest.token;
+    void handleReuseHistoricalPrescription(
+      reusePrescriptionRequest.rx,
+      reusePrescriptionRequest.visitCode,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reusePrescriptionRequest]);
 
   // Parsed quick syntax from medQuery
   const parsedSyntax = useMemo(() => parseQuickPrescriptionSyntax(medQuery), [medQuery]);
@@ -380,11 +397,14 @@ export function PrescriptionPanel({
   const filteredMedResults = useMemo(() => {
     if (categoryFilter === 'ALL') return medResults;
     return medResults.filter((m) => {
-      if (categoryFilter === 'OPHTHALMIC') {
-        return isOphthalmicTopical(m.unit, m.route, m.dosageForm);
+      if (categoryFilter === 'INJECTION') {
+        return isInjectionMedicine(m.unit, m.route, m.dosageForm);
       }
       if (categoryFilter === 'ORAL') {
-        return !isOphthalmicTopical(m.unit, m.route, m.dosageForm);
+        return (
+          !isInjectionMedicine(m.unit, m.route, m.dosageForm) &&
+          !isOphthalmicTopical(m.unit, m.route, m.dosageForm)
+        );
       }
       if (categoryFilter === 'ANTIBIOTIC') {
         return m.drugType === 'ANTIBIOTIC';
@@ -850,6 +870,79 @@ export function PrescriptionPanel({
       await apiClient.post(`/prescriptions/${rx.id}/cancel`, { reason: reason.trim() });
       onNotify('ok', `Đã hủy đơn ${rx.nationalPrescriptionCode} thành công`);
       onCompleted();
+    } catch (err) {
+      onNotify('err', extractErr(err));
+    }
+  }
+
+  async function handleReuseHistoricalPrescription(
+    rx: ClinicalHistoryPrescription,
+    sourceVisitCode?: string,
+  ) {
+    if (!rx.items || rx.items.length === 0) return;
+    try {
+      const { data: activeCatalog } = await apiClient.get<MedicineItem[]>('/catalogs/medicines', {
+        params: { isActive: true, limit: 600 },
+      });
+      const byId = new Map(activeCatalog.map((m) => [m.id, m]));
+      const byCode = new Map(activeCatalog.map((m) => [m.nationalDrugCode, m]));
+
+      const loaded: RichDraftRxItem[] = [];
+      const skipped: string[] = [];
+
+      for (const item of rx.items) {
+        const med = byId.get(item.medicineId) || byCode.get(item.nationalDrugCode);
+        if (!med) {
+          skipped.push(item.medicineName);
+          continue;
+        }
+        const m = Number(item.dosageMorning) || 0;
+        const n = Number(item.dosageNoon) || 0;
+        const a = Number(item.dosageAfternoon) || 0;
+        const e = Number(item.dosageEvening) || 0;
+        const timesPerDay = [m, n, a, e].filter((x) => x > 0).length || 1;
+        const dosePerTime = [m, n, a, e].find((x) => x > 0) || 1;
+        const days = item.days && item.days > 0 ? item.days : 14;
+
+        const built = buildRichItemFromMedicine(med, {
+          timesPerDay,
+          dosePerTime,
+          days,
+          quantity: Math.max(1, Number(item.quantity) || 1),
+        });
+        loaded.push({
+          ...built,
+          dosageMorning: item.dosageMorning || built.dosageMorning,
+          dosageNoon: item.dosageNoon || built.dosageNoon,
+          dosageAfternoon: item.dosageAfternoon || built.dosageAfternoon,
+          dosageEvening: item.dosageEvening || built.dosageEvening,
+          usageInstruction: item.usageInstruction || built.usageInstruction,
+        });
+      }
+
+      if (loaded.length === 0) {
+        onNotify(
+          'err',
+          `Không nạp được thuốc nào từ đơn ${rx.nationalPrescriptionCode} (các thuốc cũ hiện không còn hoạt động trong danh mục).`,
+        );
+        return;
+      }
+
+      setRecreateTarget(null);
+      setDraftItems(loaded);
+      if (rx.advice && !advice.trim()) {
+        setAdvice(rx.advice);
+      }
+      setLeftTab('prescribe');
+
+      const skipNote =
+        skipped.length > 0
+          ? ` — bỏ qua ${skipped.length} thuốc không còn trong danh mục (${skipped.slice(0, 3).join(', ')})`
+          : '';
+      onNotify(
+        'ok',
+        `Đã nạp ${loaded.length} thuốc từ đơn cũ${sourceVisitCode ? ` (${sourceVisitCode})` : ''} vào bản nháp để rà soát${skipNote}`,
+      );
     } catch (err) {
       onNotify('err', extractErr(err));
     }
@@ -1936,16 +2029,14 @@ export function PrescriptionPanel({
                           >
                             {applyingTemplateId === tpl.id ? 'Đang tải...' : 'Áp dụng'}
                           </button>
-                          {!tpl.id.startsWith('tpl-') && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteTemplate(tpl.id)}
-                              className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                              title="Xóa toa mẫu"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTemplate(tpl.id)}
+                            className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            title="Xóa toa mẫu"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
                         </div>
                       </div>
                       <div className="mt-2 flex flex-wrap gap-1">
@@ -1996,9 +2087,22 @@ export function PrescriptionPanel({
                                 {formatIsoToVi(rx.createdAt.slice(0, 10))}
                               </span>
                             </div>
-                            <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">
-                              {rx.status}
-                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {rx.status !== 'CANCELLED' && rx.items.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleReuseHistoricalPrescription(rx, v.visitCode)
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-md bg-[#0E7490] px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-[#155E75]"
+                                >
+                                  <CopyPlus className="h-3 w-3" /> Kê lại
+                                </button>
+                              )}
+                              <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">
+                                {rx.status}
+                              </span>
+                            </div>
                           </div>
                           <ul className="mt-1.5 space-y-0.5 text-[11px] text-slate-700">
                             {rx.items.map((it, idx) => (
@@ -2125,7 +2229,7 @@ export function PrescriptionPanel({
                     className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-[#0D9488]"
                   />
                   <div className="flex flex-wrap gap-1">
-                    {EYE_RX_ADVICE_CHIPS.map((chip) => (
+                    {CARDIO_RX_ADVICE_CHIPS.map((chip) => (
                       <button
                         key={chip}
                         type="button"

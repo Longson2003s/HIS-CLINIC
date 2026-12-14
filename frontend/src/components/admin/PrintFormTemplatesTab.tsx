@@ -52,7 +52,6 @@ const SECTION_TABS: {
 }[] = [
   { key: 'header', label: 'Đầu trang & Logo', sub: 'Chung tất cả phiếu', icon: Building2 },
   { key: 'prescription', label: 'Đơn thuốc', sub: 'Chuẩn OP004_BYT', icon: Pill },
-  { key: 'ophthalmology', label: 'Đo khúc xạ & Đơn kính', sub: 'Chuẩn OP002_BYT', icon: Eye },
   { key: 'invoice', label: 'Phiếu thu / Hóa đơn', sub: 'Viện phí & Nhà thuốc', icon: Receipt },
 ];
 
@@ -284,7 +283,7 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
             Tùy chỉnh logo, tiêu đề, mã biểu mẫu, nhãn từng trường hành chính, nội dung lưu ý &amp;
-            chữ ký trên Đơn thuốc (OP004_BYT), Phiếu đo khúc xạ/Đơn kính (OP002_BYT) và Phiếu thu.
+            chữ ký trên Đơn thuốc (OP004_BYT), Phiếu kết quả CLS và Phiếu thu.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -306,8 +305,8 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
         </div>
       </div>
 
-      {/* Sub-tabs for the 4 template sections */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      {/* Sub-tabs for template sections */}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         {SECTION_TABS.map((item) => {
           const Icon = item.icon;
           const active = section === item.key;

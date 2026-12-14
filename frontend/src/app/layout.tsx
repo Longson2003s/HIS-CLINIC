@@ -5,11 +5,11 @@ import { ToastViewport } from '@/components/ui/ToastViewport';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Phòng Khám Mắt Bác Sĩ Thoại | HIS Quản Lý Khám Chữa Bệnh & Liên Thông BYT',
+  title: 'Phòng Khám Nội Tổng Hợp Muống Biển | HIS Nội Tim Mạch & Liên Thông BYT',
   description:
-    'Hệ thống quản lý Phòng khám Mắt Bác sĩ Thoại — 2/4 Đường 79, phường Tân Hưng, TP.HCM — ĐT: 0909 997 989',
+    'Hệ thống quản lý Phòng khám Nội Tổng Hợp — Nội Tim Mạch Muống Biển (BS. Bùi Ánh) — 359/10 Quốc lộ 1A, P. Thạnh Lộc, Q.12, TP.HCM — ĐT: 0908 002 651',
   icons: {
-    icon: '/clinic-logo.jpg',
+    icon: '/clinic-icon.svg',
   },
 };
 

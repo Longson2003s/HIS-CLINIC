@@ -294,6 +294,24 @@ export interface VitalSigns {
   bmi?: number;
 }
 
+export type NyhaClass = 'I' | 'II' | 'III' | 'IV';
+export type HeartRhythm = 'REGULAR' | 'IRREGULAR';
+export type EdemaLevel = 'NONE' | 'MILD' | 'MODERATE' | 'SEVERE';
+
+export interface CardiologyExamData {
+  nyhaClass?: NyhaClass | null;
+  rhythm?: HeartRhythm | null;
+  symptoms?: string[];
+  riskFactors?: string[];
+  heartSounds?: string | null;
+  murmur?: string | null;
+  lungs?: string | null;
+  edema?: EdemaLevel | null;
+  peripheralPulse?: string | null;
+  cardiovascularHistory?: string | null;
+  assessmentSummary?: string | null;
+}
+
 export interface Icd10Entry {
   code: string;
   name: string;

@@ -7,7 +7,7 @@ import {
   CalendarDays,
   ClipboardList,
   FlaskConical,
-  Glasses,
+  HeartPulse,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -20,8 +20,8 @@ import {
   X,
 } from 'lucide-react';
 import { create } from 'zustand';
+import { ClinicLogo } from '@/components/ui/ClinicLogo';
 import { PreferencesControls } from '@/components/ui/PreferencesControls';
-import { CLINIC_DEFAULTS } from '@/lib/clinic-defaults';
 import { useT } from '@/lib/i18n';
 import {
   getUserRoles,
@@ -38,7 +38,6 @@ interface NavItem {
     | 'doctor'
     | 'cls'
     | 'cashier'
-    | 'optical'
     | 'pharmacy'
     | 'reports'
     | 'admin';
@@ -60,7 +59,7 @@ const NAV_ITEMS: NavItem[] = [
     labelKey: 'doctor',
     group: 'clinical',
     roles: ['DOCTOR', 'ADMIN'],
-    icon: Stethoscope,
+    icon: HeartPulse,
   },
   {
     href: '/cls',
@@ -75,13 +74,6 @@ const NAV_ITEMS: NavItem[] = [
     group: 'finance',
     roles: ['CASHIER', 'ADMIN'],
     icon: Receipt,
-  },
-  {
-    href: '/optical',
-    labelKey: 'optical',
-    group: 'finance',
-    roles: ['CASHIER', 'DOCTOR', 'ADMIN'],
-    icon: Glasses,
   },
   {
     href: '/pharmacy',
@@ -193,14 +185,7 @@ export function PersistentAppShell({ children }: { children: React.ReactNode }) 
   if (!hydrated || !user) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#F3FAFC] text-sm text-[#164E63] print:min-h-0 print:bg-white">
-        <div className="flex h-16 w-20 items-center justify-center rounded-xl border border-[#DCEBF0] bg-white p-1.5 shadow-sm">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={CLINIC_DEFAULTS.logoUrl}
-            alt={CLINIC_DEFAULTS.displayName}
-            className="h-full w-full animate-pulse object-contain"
-          />
-        </div>
+        <ClinicLogo size="md" pulse />
         <div className="font-medium">{t.nav.verifyingSession}</div>
       </div>
     );
@@ -221,14 +206,7 @@ export function PersistentAppShell({ children }: { children: React.ReactNode }) 
       {/* Clinic Brand Header */}
       <div className="flex h-16 shrink-0 items-center justify-between border-b border-[#DCEBF0] px-3.5">
         <Link href="/" className="flex min-w-0 items-center gap-2.5 rounded-lg focus-visible:outline-none">
-          <div className="flex h-10 w-12 shrink-0 items-center justify-center rounded-xl border border-[#DCEBF0] bg-white p-1 shadow-xs">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={CLINIC_DEFAULTS.logoUrl}
-              alt={CLINIC_DEFAULTS.displayName}
-              className="h-full w-full object-contain"
-            />
-          </div>
+          <ClinicLogo size="sm" />
           <div className="min-w-0 leading-tight">
             <div className="truncate text-sm font-bold tracking-tight text-[#164E63]">
               {t.brand.title}

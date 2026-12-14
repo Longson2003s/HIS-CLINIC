@@ -6,10 +6,10 @@ import { ServiceOrderStatus, UserRole, VisitStatus } from '@/types/his.types';
 const TRANSLATIONS = {
   vi: {
     brand: {
-      title: 'PK Mắt BS. Thoại',
-      fullTitle: 'Phòng Khám Mắt Bác Sĩ Thoại',
-      subtitle: 'Dr. Thoại Eye Clinic — Your Vision. Our Reason.',
-      bytBadge: 'Chuẩn OP002 & BYT',
+      title: 'PK Nội Muống Biển',
+      fullTitle: 'Phòng Khám Nội Tổng Hợp Muống Biển',
+      subtitle: 'Nội Tổng Hợp — Nội Tim Mạch • BS. Bùi Ánh',
+      bytBadge: 'Chuẩn BYT & Tim Mạch',
       bytPortal: 'Chuẩn liên thông donthuocquocgia.vn',
     },
     controls: {
@@ -22,12 +22,12 @@ const TRANSLATIONS = {
       closeNav: 'Đóng thanh điều hướng',
     },
     nav: {
-      groupClinical: 'Quy trình Lâm sàng Mắt',
-      groupFinance: 'Viện phí, Kính & Dược',
+      groupClinical: 'Quy trình Khám Nội Tim Mạch',
+      groupFinance: 'Viện phí & Nhà thuốc',
       groupAdmin: 'Quản trị & Báo cáo',
       reception: 'Tiếp nhận & Hàng đợi',
-      doctor: 'Khám Mắt & Đo Khúc Xạ',
-      cls: 'CĐHA & Thủ thuật Mắt',
+      doctor: 'Khám Nội & Tim Mạch',
+      cls: 'Điện tim, Siêu âm & XN',
       cashier: 'Thu ngân & Viện phí',
       optical: 'Quầy Kính thuốc',
       pharmacy: 'Nhà thuốc & Bán lẻ',
@@ -41,10 +41,10 @@ const TRANSLATIONS = {
     },
     home: {
       signInCta: 'Đăng nhập ca trực',
-      heroBadge: 'Vận hành khép kín 8 phân hệ Phòng khám Chuyên khoa Mắt',
-      heroTitle: 'Phòng Khám Mắt Bác Sĩ Thoại',
+      heroBadge: 'Vận hành khép kín 7 phân hệ Phòng khám Nội Tổng Hợp — Nội Tim Mạch',
+      heroTitle: 'Phòng Khám Nội Tổng Hợp Muống Biển',
       heroDescPrefix:
-        'Chuyên biệt cho Nhãn khoa: Đo thị lực & khúc xạ máy chuẩn OP002_BYT, kê đơn kính, quản trị Master Data Tròng/Gọng & cập nhật giá hãng, đồng bộ đơn thuốc lên',
+        'Chuyên biệt cho Nội khoa & Nội Tim Mạch (BS. Bùi Ánh): Theo dõi sinh hiệu & phân độ huyết áp, bệnh án diễn tiến tim mạch, điện tim — siêu âm tim — xét nghiệm và đồng bộ đơn thuốc lên',
       enterPortal: 'Vào cổng làm việc',
       autoRouteHint: 'Tự động điều hướng theo phân quyền RBAC',
       modulesHeading: 'Các phân hệ chuyên môn',
@@ -54,35 +54,34 @@ const TRANSLATIONS = {
         receptionTitle: 'Tiếp nhận & Phân luồng',
         receptionRole: 'Lễ tân / Tiếp nhận',
         receptionDesc:
-          'Tra cứu nhanh hồ sơ bệnh nhân qua SĐT/CCCD, ghi nhận thông tin hành chính/BHYT và xếp số phòng khám Mắt.',
-        doctorTitle: 'Khám Mắt & Đo Khúc Xạ',
-        doctorRole: 'Bác sĩ Chuyên khoa Mắt',
+          'Tra cứu nhanh hồ sơ bệnh nhân qua SĐT/CCCD, ghi nhận thông tin hành chính/BHYT và xếp số phòng khám Nội — Tim mạch.',
+        doctorTitle: 'Khám Nội & Tim Mạch',
+        doctorRole: 'Bác sĩ Nội Tim Mạch',
         doctorDesc:
-          'Đo thị lực, khúc xạ 5 khối (OP002_BYT), nhãn áp, sinh hiển vi, kê đơn kính, tra cứu bệnh án cũ và kê đơn thuốc mắt.',
-        clsTitle: 'CĐHA & Thủ thuật Mắt',
-        clsRole: 'OCT / Đáy mắt / CLS',
+          'Sinh hiệu tự cảnh báo phân độ huyết áp, khám tim–phổi & NYHA, lịch sử diễn tiến huyết áp, chỉ định CLS và kê đơn chuẩn BYT.',
+        clsTitle: 'Điện tim, Siêu âm & XN',
+        clsRole: 'ECG / Siêu âm / Xét nghiệm',
         clsDesc:
-          'Thực hiện chụp OCT, đáy mắt, siêu âm A/B, thị trường và thủ thuật mắt có kiểm soát thu phí trước thực hiện.',
+          'Thực hiện Điện tim 12 chuyển đạo, Siêu âm Doppler tim, Siêu âm tổng quát & Xét nghiệm, in phiếu kết quả A4 trả bệnh nhân.',
         cashierTitle: 'Thu ngân & Viện phí',
         cashierRole: 'Thu ngân',
         cashierDesc:
-          'Thu tiền công khám, CLS mắt, đơn kính và đơn thuốc qua Tiền mặt hoặc VietQR, in phiếu thu và đối soát ca trực.',
+          'Thu gộp tiền công khám, cận lâm sàng và đơn thuốc theo bệnh nhân qua Tiền mặt hoặc VietQR, in phiếu thu và đối soát ca trực.',
         opticalTitle: 'Quầy Kính thuốc',
         opticalRole: 'Kính thuốc / Mài lắp',
-        opticalDesc:
-          'Quản lý đơn kính từ bác sĩ (chờ cắt → mài lắp → giao kính), bán lẻ Tròng/Gọng kính và tự động trừ tồn kho.',
+        opticalDesc: 'Phân hệ dự phòng.',
         pharmacyTitle: 'Nhà thuốc & Bán lẻ',
         pharmacyRole: 'Dược / Nhà thuốc',
         pharmacyDesc:
-          'Tra cứu danh mục thuốc nhỏ mắt/tra mắt chuẩn BYT, phát thuốc theo đơn bác sĩ và bán lẻ có kiểm soát tồn kho.',
+          'Tra cứu danh mục 478 thuốc nội khoa chuẩn mã BYT, phát thuốc theo đơn bác sĩ và bán lẻ có kiểm soát tồn kho.',
         reportsTitle: 'Tổng quan & Báo cáo',
         reportsRole: 'Quản trị hệ thống',
         reportsDesc:
-          'Theo dõi KPI lượt khám mắt, doanh thu viện phí & kính thuốc, mặt bệnh ICD-10 (H00-H59) và xuất Excel.',
+          'Theo dõi KPI lượt khám, doanh thu viện phí & nhà thuốc, mặt bệnh ICD-10 Nội Tim Mạch, liên thông BYT và xuất Excel.',
         adminTitle: 'Quản trị & Master Data',
         adminRole: 'Quản trị hệ thống',
         adminDesc:
-          'Cấu hình phòng khám, RBAC, danh mục Hãng/Tròng/Gọng kính, cập nhật giá hãng hàng loạt/Excel, DMKT & thuốc BYT.',
+          'Cấu hình phòng khám, mẫu phiếu in, RBAC, danh mục kỹ thuật chuẩn BYT (DMKT) & danh mục thuốc năm 2026.',
       },
     },
     login: {
@@ -190,10 +189,10 @@ const TRANSLATIONS = {
       noClsHint: 'Chưa có chỉ định cận lâm sàng nào cho lượt khám này.',
     },
     cls: {
-      pageTitle: 'Phòng Cận Lâm Sàng (Xét nghiệm & Chẩn đoán hình ảnh)',
-      ruleTitle: 'Quy trình kiểm soát thu phí:',
+      pageTitle: 'Phòng Cận Lâm Sàng (Điện tim, Siêu âm & Xét nghiệm)',
+      ruleTitle: 'Quy trình thực hiện & thu phí gộp:',
       ruleBody:
-        'Chỉ định CLS chưa thanh toán được hệ thống tự động khóa thực hiện cho đến khi Thu ngân xác nhận đã thu tiền.',
+        'Bệnh nhân được thực hiện cận lâm sàng và trả kết quả ngay cho bác sĩ; các khoản CLS chưa thu sẽ tự động gom về phân hệ Thu ngân & Viện phí để thu tổng một lần.',
       onlyPaidLabel: 'Chỉ hiện đơn đã thu phí',
       colOrder: 'Chỉ định / Bệnh nhân',
       colPayment: 'Thanh toán',
@@ -242,10 +241,10 @@ const TRANSLATIONS = {
   },
   en: {
     brand: {
-      title: 'Dr. Thoại Eye Clinic',
-      fullTitle: 'Dr. Thoại Eye Clinic — HIS',
-      subtitle: 'Your Vision. Our Reason.',
-      bytBadge: 'OP002 & MoH Ready',
+      title: 'Muong Bien Clinic',
+      fullTitle: 'Muong Bien Internal Medicine & Cardiology Clinic',
+      subtitle: 'Internal Medicine & Cardiology • Dr. Bui Anh',
+      bytBadge: 'Cardiology & MoH Ready',
       bytPortal: 'Synced with donthuocquocgia.vn',
     },
     controls: {
@@ -258,12 +257,12 @@ const TRANSLATIONS = {
       closeNav: 'Close navigation menu',
     },
     nav: {
-      groupClinical: 'Ophthalmology Workflow',
-      groupFinance: 'Billing, Optical & Pharmacy',
+      groupClinical: 'Cardiology Clinical Workflow',
+      groupFinance: 'Billing & Pharmacy',
       groupAdmin: 'Admin & Reports',
       reception: 'Reception & Queue',
-      doctor: 'Eye Exam & Refraction',
-      cls: 'Eye Imaging & CLS',
+      doctor: 'Internal & Cardiology Exam',
+      cls: 'ECG, Ultrasound & Lab',
       cashier: 'Cashier & Billing',
       optical: 'Optical Shop',
       pharmacy: 'Pharmacy & Retail',
@@ -277,10 +276,10 @@ const TRANSLATIONS = {
     },
     home: {
       signInCta: 'Shift Sign In',
-      heroBadge: '8 Integrated Eye Clinic & Optical Modules Ready',
-      heroTitle: 'Ophthalmology Clinic & Optical Management System',
+      heroBadge: '7 Integrated Internal Medicine & Cardiology Modules Ready',
+      heroTitle: 'Muong Bien Internal Medicine & Cardiology Clinic',
       heroDescPrefix:
-        'Purpose-built for eye clinics with OP002_BYT visual acuity & refraction charts, spectacle prescribing, lens/frame brand pricing, and e-prescription sync to',
+        'Purpose-built for Internal Medicine & Cardiology (Dr. Bui Anh): automated ESC/VNHA blood pressure grading, cardiovascular longitudinal charts, ECG & echocardiography reporting, and e-prescription sync to',
       enterPortal: 'Open Clinical Portal',
       autoRouteHint: 'Automatically routed by RBAC role',
       modulesHeading: 'Clinical & Operational Modules',
@@ -290,35 +289,34 @@ const TRANSLATIONS = {
         receptionTitle: 'Reception & Triage Queue',
         receptionRole: 'Receptionist',
         receptionDesc:
-          'Sub-second patient lookup by phone or national ID, administrative/BHYT intake, and eye clinic room queuing.',
-        doctorTitle: 'Eye Exam & Refraction',
-        doctorRole: 'Ophthalmologist',
+          'Sub-second patient lookup by phone or national ID, administrative/BHYT intake, and clinic room queuing.',
+        doctorTitle: 'Internal & Cardiology Exam',
+        doctorRole: 'Cardiologist / Internist',
         doctorDesc:
-          '5-block OP002_BYT refraction chart, IOP, slit-lamp, spectacle Rx, ocular history lookup, and ophthalmic e-prescribing.',
-        clsTitle: 'Eye Imaging & CLS',
-        clsRole: 'OCT / Fundus / CLS',
+          'Automated BP grading, structured cardiopulmonary exam & NYHA, longitudinal BP trends, CLS orders, and MoH e-prescribing.',
+        clsTitle: 'ECG, Ultrasound & Lab',
+        clsRole: 'ECG / Echo / Lab',
         clsDesc:
-          'Strict payment gate prior to OCT, fundus photography, A/B-scan, visual field, and ophthalmic procedures.',
+          'Payment-gated 12-lead ECG, Doppler echocardiography, abdominal/thyroid ultrasound, and lab reporting with A4 printouts.',
         cashierTitle: 'Cashier & Billing',
         cashierRole: 'Cashier',
         cashierDesc:
-          'Collect exam, diagnostic, optical order, and pharmacy fees via Cash or VietQR with receipt printing.',
+          'Patient-grouped collection for exam, diagnostics, and prescriptions via Cash or VietQR with receipt printing.',
         opticalTitle: 'Optical Shop',
         opticalRole: 'Optical / Lab',
-        opticalDesc:
-          'Manage doctor spectacle orders (cutting to delivery), retail lens/frame sales, and automatic stock deduction.',
+        opticalDesc: 'Legacy optional module.',
         pharmacyTitle: 'Pharmacy & Retail POS',
         pharmacyRole: 'Pharmacist',
         pharmacyDesc:
-          'MoH-standardized ophthalmic drug catalog, prescription dispensing, and retail counter sales with stock control.',
+          'MoH-standardized internal medicine drug catalog, prescription dispensing, and retail counter sales with stock control.',
         reportsTitle: 'Executive Dashboard & Reports',
         reportsRole: 'System Admin',
         reportsDesc:
-          'Track eye visits, clinical & optical revenue, ICD-10 (H00-H59) morbidity trends, MoH sync status, and Excel exports.',
+          'Track visits, clinical & pharmacy revenue, ICD-10 morbidity trends, MoH sync status, and Excel exports.',
         adminTitle: 'Administration & Master Data',
         adminRole: 'System Admin',
         adminDesc:
-          'Configure clinic credentials, RBAC, Optical Brands/Lenses/Frames, bulk/Excel brand price updates, and MoH catalogs.',
+          'Configure clinic credentials, print templates, RBAC, MoH technical services (DMKT), and medicine catalogs.',
       },
     },
     login: {
@@ -425,9 +423,9 @@ const TRANSLATIONS = {
     },
     cls: {
       pageTitle: 'Lab & Imaging Department (CLS)',
-      ruleTitle: 'Payment verification gate:',
+      ruleTitle: 'Perform-first & combined billing:',
       ruleBody:
-        'Unpaid diagnostic orders are automatically locked until the Cashier confirms payment.',
+        'Diagnostics can be performed and reported immediately; any unpaid CLS charges remain queued at Cashier & Billing for combined patient collection.',
       onlyPaidLabel: 'Show paid orders only',
       colOrder: 'Order / Patient',
       colPayment: 'Payment',

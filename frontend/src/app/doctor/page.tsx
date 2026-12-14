@@ -9,9 +9,8 @@ import {
   CheckCircle2,
   ChevronsDownUp,
   ChevronsUpDown,
-  Eye,
   FlaskConical,
-  Glasses,
+  HeartPulse,
   History,
   Lock,
   Pencil,
@@ -36,8 +35,14 @@ import {
 import { toast } from '@/store/toast.store';
 import { ClinicalSectionBar } from '@/components/doctor/ClinicalSectionBar';
 import type { ExistingPrescription } from '@/components/doctor/PrescriptionPanel';
-import type { OphthalmologyPrintData } from '@/components/doctor/OphthalmologyPrintModal';
-import { createEmptyRefractionBlock, createEmptySlitLamp } from '@/lib/eye-exam-defaults';
+import type { ClinicalHistoryPrescription } from '@/components/doctor/PatientCardiologyHistoryModal';
+import type { ClsResultPrintData } from '@/components/cls/ClsResultPrintModal';
+import {
+  classifyBloodPressure,
+  createEmptyCardiologyExam,
+  getBpBadgeClasses,
+  normalizeCardiologyExamForSave,
+} from '@/lib/cardiology';
 import { apiClient } from '@/lib/api';
 import { getCached, isCacheFresh, setCached } from '@/lib/client-cache';
 
@@ -45,22 +50,19 @@ const PrescriptionPanel = dynamic(
   () => import('@/components/doctor/PrescriptionPanel').then((m) => m.PrescriptionPanel),
   { ssr: false },
 );
-const EyeRefractionExamPanel = dynamic(
-  () => import('@/components/doctor/EyeRefractionExamPanel').then((m) => m.EyeRefractionExamPanel),
+const CardiologyExamPanel = dynamic(
+  () => import('@/components/doctor/CardiologyExamPanel').then((m) => m.CardiologyExamPanel),
   { ssr: false },
 );
-const OpticalPrescriptionModal = dynamic(
+const PatientCardiologyHistoryModal = dynamic(
   () =>
-    import('@/components/doctor/OpticalPrescriptionModal').then((m) => m.OpticalPrescriptionModal),
+    import('@/components/doctor/PatientCardiologyHistoryModal').then(
+      (m) => m.PatientCardiologyHistoryModal,
+    ),
   { ssr: false },
 );
-const OphthalmologyPrintModal = dynamic(
-  () =>
-    import('@/components/doctor/OphthalmologyPrintModal').then((m) => m.OphthalmologyPrintModal),
-  { ssr: false },
-);
-const PatientEyeHistoryModal = dynamic(
-  () => import('@/components/doctor/PatientEyeHistoryModal').then((m) => m.PatientEyeHistoryModal),
+const ClsResultPrintModal = dynamic(
+  () => import('@/components/cls/ClsResultPrintModal').then((m) => m.ClsResultPrintModal),
   { ssr: false },
 );
 const QuickNewPatientModal = dynamic(
@@ -68,12 +70,12 @@ const QuickNewPatientModal = dynamic(
   { ssr: false },
 );
 import { useT } from '@/lib/i18n';
+import type { PrintFormTemplates } from '@/lib/print-form-templates';
 import {
+  CardiologyExamData,
   CreatePatientWithVisitResponse,
-  EyeExamRecord,
   Icd10Entry,
   Icd10Item,
-  OpticalPrescriptionItem,
   PatientItem,
   ServiceItem,
   ServiceOrderStatus,
@@ -119,6 +121,7 @@ interface VisitDetail {
   status: VisitStatus;
   isExamPaid: boolean;
   vitalSigns?: VitalSigns | null;
+  cardiologyExam?: CardiologyExamData | null;
   chiefComplaint?: string | null;
   clinicalNotes?: string | null;
   preliminaryDiagnosis?: string | null;
@@ -128,38 +131,19 @@ interface VisitDetail {
   patient: PatientItem;
   room: { id: string; code: string; name: string };
   doctor?: { id: string; fullName: string; specialty?: string | null } | null;
-  clinic?: OphthalmologyPrintData['clinic'];
-  eyeExam?: EyeExamRecord | null;
-  opticalPrescriptions?: OpticalPrescriptionItem[];
+  clinic?: {
+    maCskcb?: string;
+    clinicName?: string | null;
+    address?: string | null;
+    phone?: string | null;
+    secondaryPhone?: string | null;
+    website?: string | null;
+    workingHours?: string | null;
+    printFormTemplates?: PrintFormTemplates | null;
+  } | null;
   serviceOrders: VisitServiceOrder[];
   prescriptions?: ExistingPrescription[];
   createdAt?: string;
-}
-
-function parseIopNumber(raw: number | string | null | undefined): number | null {
-  if (raw === undefined || raw === null) return null;
-  const normalized = String(raw).trim().replace(',', '.');
-  if (!normalized || normalized === '.') return null;
-  const num = Number(normalized);
-  return Number.isFinite(num) ? num : null;
-}
-
-function defaultEyeExamState(): EyeExamRecord {
-  return {
-    oldGlass: createEmptyRefractionBlock(),
-    currentRefraction: createEmptyRefractionBlock(),
-    cycloplegicRefraction: createEmptyRefractionBlock(),
-    skiascopyOd: '',
-    skiascopyOs: '',
-    recommendedGlass: createEmptyRefractionBlock(),
-    iopOd: null,
-    iopOs: null,
-    iopMethod: 'NCT',
-    slitLamp: createEmptySlitLamp(),
-    conclusion: '',
-    refractionAdvice: '',
-    ocularHistory: '',
-  };
 }
 
 export default function DoctorConsultationPage() {
@@ -174,26 +158,30 @@ export default function DoctorConsultationPage() {
 
   // Clinical form states
   const [vitals, setVitals] = useState<VitalSigns>({});
+  const [cardiologyExam, setCardiologyExam] = useState<CardiologyExamData>(
+    createEmptyCardiologyExam(),
+  );
   const [chiefComplaint, setChiefComplaint] = useState('');
   const [clinicalNotes, setClinicalNotes] = useState('');
   const [preliminaryDiagnosis, setPreliminaryDiagnosis] = useState('');
   const [icd10Selected, setIcd10Selected] = useState<Icd10Entry[]>([]);
   const [doctorAdvice, setDoctorAdvice] = useState('');
   const [followUpDate, setFollowUpDate] = useState('');
-  const [eyeExam, setEyeExam] = useState<EyeExamRecord>(defaultEyeExamState());
 
-  // Ophthalmology Modals (Đơn kính 2 cột, Mẫu in OP002_BYT, Tra cứu bệnh án mắt)
-  const [opticalRxModalOpen, setOpticalRxModalOpen] = useState(false);
-  const [printEyeData, setPrintEyeData] = useState<OphthalmologyPrintData | null>(null);
+  // Cardiology & CLS Modals
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
+  const [printClsData, setPrintClsData] = useState<ClsResultPrintData | null>(null);
   const [quickPatientModalOpen, setQuickPatientModalOpen] = useState(false);
+  const [reuseRxRequest, setReuseRxRequest] = useState<{
+    token: number;
+    rx: ClinicalHistoryPrescription;
+    visitCode?: string;
+  } | null>(null);
 
-  // Collapsible function bars state (all collapsed by default for a clean, clutter-free overview)
-  type DoctorSectionKey = 'eye_exam' | 'optical_rx' | 'clinical_icd' | 'cls_orders' | 'prescriptions';
+  // 3 clean collapsible sections (Section 1 open by default for fast cardiology bedside workflow)
+  type DoctorSectionKey = 'clinical_icd' | 'cls_orders' | 'prescriptions';
   const [openSections, setOpenSections] = useState<Record<DoctorSectionKey, boolean>>({
-    eye_exam: false,
-    optical_rx: false,
-    clinical_icd: false,
+    clinical_icd: true,
     cls_orders: false,
     prescriptions: false,
   });
@@ -205,8 +193,6 @@ export default function DoctorConsultationPage() {
 
   const expandAllSections = useCallback(() => {
     setOpenSections({
-      eye_exam: true,
-      optical_rx: true,
       clinical_icd: true,
       cls_orders: true,
       prescriptions: true,
@@ -215,8 +201,6 @@ export default function DoctorConsultationPage() {
 
   const collapseAllSections = useCallback(() => {
     setOpenSections({
-      eye_exam: false,
-      optical_rx: false,
       clinical_icd: false,
       cls_orders: false,
       prescriptions: false,
@@ -249,26 +233,17 @@ export default function DoctorConsultationPage() {
   const hydrateChart = (detail: VisitDetail) => {
     setVisit(detail);
     setVitals(detail.vitalSigns || {});
+    setCardiologyExam(
+      detail.cardiologyExam
+        ? { ...createEmptyCardiologyExam(), ...detail.cardiologyExam }
+        : createEmptyCardiologyExam(),
+    );
     setChiefComplaint(detail.chiefComplaint || '');
     setClinicalNotes(detail.clinicalNotes || '');
     setPreliminaryDiagnosis(detail.preliminaryDiagnosis || '');
     setIcd10Selected(Array.isArray(detail.finalIcd10Codes) ? detail.finalIcd10Codes : []);
     setDoctorAdvice(detail.doctorAdvice || '');
     setFollowUpDate(detail.followUpDate ? detail.followUpDate.slice(0, 10) : '');
-    setEyeExam(
-      detail.eyeExam
-        ? {
-            ...defaultEyeExamState(),
-            ...detail.eyeExam,
-            oldGlass: detail.eyeExam.oldGlass || createEmptyRefractionBlock(),
-            currentRefraction: detail.eyeExam.currentRefraction || createEmptyRefractionBlock(),
-            cycloplegicRefraction:
-              detail.eyeExam.cycloplegicRefraction || createEmptyRefractionBlock(),
-            recommendedGlass: detail.eyeExam.recommendedGlass || createEmptyRefractionBlock(),
-            slitLamp: detail.eyeExam.slitLamp || createEmptySlitLamp(),
-          }
-        : defaultEyeExamState(),
-    );
   };
 
   const loadQueue = useCallback(async () => {
@@ -350,7 +325,11 @@ export default function DoctorConsultationPage() {
         ? await apiClient.post<VisitDetail>(endpoint)
         : await apiClient.get<VisitDetail>(endpoint);
       if (visit?.id !== data.id) {
-        collapseAllSections();
+        setOpenSections({
+          clinical_icd: true,
+          cls_orders: false,
+          prescriptions: false,
+        });
         setIcdQuery('');
         setIcdDropdownOpen(false);
       }
@@ -359,7 +338,7 @@ export default function DoctorConsultationPage() {
     } catch (err) {
       notify('err', extractErr(err));
     }
-  }, [collapseAllSections, loadQueue, visit?.id]);
+  }, [loadQueue, visit?.id]);
 
   const handleSaveClinical = useCallback(async () => {
     if (!visit) return;
@@ -375,6 +354,7 @@ export default function DoctorConsultationPage() {
         `/consultation/visits/${visit.id}/clinical`,
         {
           vitalSigns: cleanVitals,
+          cardiologyExam: normalizeCardiologyExamForSave(cardiologyExam),
           chiefComplaint,
           clinicalNotes,
           preliminaryDiagnosis,
@@ -384,38 +364,23 @@ export default function DoctorConsultationPage() {
           })),
           doctorAdvice,
           followUpDate: followUpDate || null,
-          eyeExam: {
-            oldGlass: eyeExam.oldGlass,
-            currentRefraction: eyeExam.currentRefraction,
-            cycloplegicRefraction: eyeExam.cycloplegicRefraction,
-            skiascopyOd: eyeExam.skiascopyOd || '',
-            skiascopyOs: eyeExam.skiascopyOs || '',
-            recommendedGlass: eyeExam.recommendedGlass,
-            iopOd: parseIopNumber(eyeExam.iopOd),
-            iopOs: parseIopNumber(eyeExam.iopOs),
-            iopMethod: eyeExam.iopMethod || 'NCT',
-            slitLamp: eyeExam.slitLamp,
-            conclusion: eyeExam.conclusion || '',
-            refractionAdvice: eyeExam.refractionAdvice || '',
-            ocularHistory: eyeExam.ocularHistory || '',
-          },
         },
       );
       hydrateChart(data);
-      notify('ok', 'Đã lưu phiếu Khám Mắt, Đo Khúc Xạ (OP002_BYT), sinh hiệu & chẩn đoán ICD-10');
+      notify('ok', 'Đã lưu sinh hiệu, khám Nội Tim Mạch & chẩn đoán ICD-10');
     } catch (err) {
       notify('err', extractErr(err));
     }
   }, [
     visit,
     vitals,
+    cardiologyExam,
     chiefComplaint,
     clinicalNotes,
     preliminaryDiagnosis,
     icd10Selected,
     doctorAdvice,
     followUpDate,
-    eyeExam,
   ]);
 
   // Keyboard shortcuts: Ctrl+S save, F2 call next waiting patient, F4 open & focus prescription search, Alt+N quick new patient
@@ -533,25 +498,40 @@ export default function DoctorConsultationPage() {
   const clsUnpaidCount = clsOrders.filter((o) => !o.isPaid).length;
   const hasAbnormalCls = clsOrders.some((o) => o.result?.isAbnormal);
 
-  const opticalRxList = visit?.opticalPrescriptions || [];
   const drugRxList = visit?.prescriptions || [];
 
-  const iopOdNum = parseIopNumber(eyeExam.iopOd);
-  const iopOsNum = parseIopNumber(eyeExam.iopOs);
-  const isIopHigh =
-    (iopOdNum !== null && iopOdNum > 21) || (iopOsNum !== null && iopOsNum > 21);
+  const bpClassification = classifyBloodPressure(
+    vitals.bp_systolic,
+    vitals.bp_diastolic,
+    visit?.patient?.ageYears,
+  );
+  const liveBmi =
+    vitals.weight && vitals.height && vitals.height > 0
+      ? Number((vitals.weight / Math.pow(vitals.height / 100, 2)).toFixed(1))
+      : vitals.bmi ?? null;
 
   // Clinical abnormal vital-sign highlighting for immediate bedside scanning
   const isPulseAbnormal =
     vitals.pulse !== undefined && (vitals.pulse < 50 || vitals.pulse > 110);
   const isTempAbnormal = vitals.temperature !== undefined && vitals.temperature >= 38;
   const isBpSysAbnormal =
-    vitals.bp_systolic !== undefined && (vitals.bp_systolic >= 140 || vitals.bp_systolic < 90);
+    bpClassification !== null
+      ? bpClassification.isAbnormal
+      : vitals.bp_systolic !== undefined && (vitals.bp_systolic >= 140 || vitals.bp_systolic < 90);
   const isBpDiaAbnormal =
-    vitals.bp_diastolic !== undefined && (vitals.bp_diastolic >= 90 || vitals.bp_diastolic < 60);
+    bpClassification !== null
+      ? bpClassification.isAbnormal
+      : vitals.bp_diastolic !== undefined && (vitals.bp_diastolic >= 90 || vitals.bp_diastolic < 60);
   const isSpo2Abnormal = vitals.spo2 !== undefined && vitals.spo2 < 95;
   const hasAbnormalVital =
-    isPulseAbnormal || isTempAbnormal || isBpSysAbnormal || isBpDiaAbnormal || isSpo2Abnormal;
+    isPulseAbnormal ||
+    isTempAbnormal ||
+    isBpSysAbnormal ||
+    isBpDiaAbnormal ||
+    isSpo2Abnormal ||
+    cardiologyExam.rhythm === 'IRREGULAR' ||
+    cardiologyExam.nyhaClass === 'III' ||
+    cardiologyExam.nyhaClass === 'IV';
   const hasAnyVital = Object.values(vitals).some(
     (v) => v !== undefined && v !== null && String(v) !== '',
   );
@@ -756,6 +736,13 @@ export default function DoctorConsultationPage() {
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
+                        onClick={() => setHistoryModalOpen(true)}
+                        className="flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 px-3.5 py-2 text-xs font-semibold text-rose-800 transition hover:bg-rose-100"
+                      >
+                        <History className="h-3.5 w-3.5" aria-hidden="true" /> Bệnh án Tim Mạch
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => void handleSaveClinical()}
                         className="flex items-center gap-1.5 rounded-xl bg-[#0E7490] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#155E75]"
                       >
@@ -777,7 +764,7 @@ export default function DoctorConsultationPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E8F1F6] bg-[#F8FCFD] px-5 py-2 text-[11px] text-slate-600">
                   <span>
                     Nhấn vào từng thanh chức năng bên dưới để mở chi tiết khám &amp; chỉ định
-                    {openSectionCount > 0 ? ` (đang mở ${openSectionCount}/5 mục)` : ''}.
+                    {openSectionCount > 0 ? ` (đang mở ${openSectionCount}/3 mục)` : ''}.
                   </span>
                   <div className="flex items-center gap-2">
                     <button
@@ -799,222 +786,27 @@ export default function DoctorConsultationPage() {
                 </div>
               </div>
 
-              {/* 5 COLLAPSIBLE FUNCTION BARS */}
+              {/* 3 COLLAPSIBLE CARDIOLOGY & INTERNAL MEDICINE FUNCTION BARS */}
               <div className="space-y-3">
-                {/* BAR 1: Đo Thị Lực / Đo Khúc Xạ & Khám Mắt (OP002_BYT) */}
-                <ClinicalSectionBar
-                  icon={Eye}
-                  title="1. Đo Thị Lực / Đo Khúc Xạ & Khám Mắt (OP002_BYT)"
-                  subtitle="Nhãn áp (IOP), 5 khối đo khúc xạ chuẩn OP002_BYT, kết luận & khám sinh hiển vi"
-                  tone={isIopHigh ? 'rose' : 'cyan'}
-                  open={openSections.eye_exam}
-                  onToggle={() => toggleSection('eye_exam')}
-                  summary={
-                    <>
-                      {(iopOdNum !== null || iopOsNum !== null) && (
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
-                            isIopHigh
-                              ? 'bg-rose-600 text-white'
-                              : 'bg-[#ECFEFF] text-[#0E7490]'
-                          }`}
-                        >
-                          IOP: {iopOdNum ?? '—'}/{iopOsNum ?? '—'} mmHg
-                        </span>
-                      )}
-                      {eyeExam.conclusion ? (
-                        <span className="max-w-[260px] truncate rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                          {eyeExam.conclusion}
-                        </span>
-                      ) : (
-                        iopOdNum === null &&
-                        iopOsNum === null && (
-                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
-                            Chưa nhập khúc xạ
-                          </span>
-                        )
-                      )}
-                    </>
-                  }
-                  headerActions={
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setHistoryModalOpen(true)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#CBE4EC] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#164E63] hover:bg-[#ECFEFF]"
-                        title="Tra cứu bệnh án mắt cũ"
-                      >
-                        <History className="h-3.5 w-3.5" aria-hidden="true" /> Bệnh án cũ
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPrintEyeData({
-                            mode: 'refraction',
-                            formCode: visit.eyeExam?.formCode || visit.visitCode,
-                            clinic: visit.clinic,
-                            patient: visit.patient,
-                            icd10Codes: icd10Selected,
-                            diagnosisText: preliminaryDiagnosis || undefined,
-                            doctorName: visit.doctor?.fullName,
-                            createdAt: visit.createdAt,
-                            eyeExam,
-                          })
-                        }
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#0E7490] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#0E7490] hover:bg-[#ECFEFF]"
-                      >
-                        <Printer className="h-3.5 w-3.5" aria-hidden="true" /> In OP002
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await handleSaveClinical();
-                          setOpticalRxModalOpen(true);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-teal-700"
-                      >
-                        <Glasses className="h-3.5 w-3.5" aria-hidden="true" /> Tạo Đơn Kính
-                      </button>
-                    </>
-                  }
-                >
-                  <EyeRefractionExamPanel
-                    embedded
-                    value={eyeExam}
-                    onChange={setEyeExam}
-                    onOpenHistory={() => setHistoryModalOpen(true)}
-                    onOpenOpticalRxModal={async () => {
-                      await handleSaveClinical();
-                      setOpticalRxModalOpen(true);
-                    }}
-                    onOpenPrintRefraction={() =>
-                      setPrintEyeData({
-                        mode: 'refraction',
-                        formCode: visit.eyeExam?.formCode || visit.visitCode,
-                        clinic: visit.clinic,
-                        patient: visit.patient,
-                        icd10Codes: icd10Selected,
-                        diagnosisText: preliminaryDiagnosis || undefined,
-                        doctorName: visit.doctor?.fullName,
-                        createdAt: visit.createdAt,
-                        eyeExam,
-                      })
-                    }
-                  />
-                </ClinicalSectionBar>
-
-                {/* BAR 2: Đơn Kính Mắt đã kê trong lượt khám */}
-                <ClinicalSectionBar
-                  icon={Glasses}
-                  title="2. Đơn Kính Mắt"
-                  subtitle="Danh sách đơn kính mắt đã kê trong lượt khám & in mẫu OP002_BYT"
-                  tone="teal"
-                  open={openSections.optical_rx}
-                  onToggle={() => toggleSection('optical_rx')}
-                  summary={
-                    opticalRxList.length > 0 ? (
-                      <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800 tabular-nums">
-                        {opticalRxList.length} đơn đã kê
-                      </span>
-                    ) : (
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
-                        Chưa có đơn kính
-                      </span>
-                    )
-                  }
-                  headerActions={
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await handleSaveClinical();
-                        setOpticalRxModalOpen(true);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-teal-700"
-                    >
-                      <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Kê đơn kính
-                    </button>
-                  }
-                >
-                  {opticalRxList.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-teal-200 bg-teal-50/30 p-5 text-center text-xs text-slate-600">
-                      Chưa có đơn kính mắt nào được tạo cho lượt khám này. Nhấn{' '}
-                      <strong className="text-teal-800">+ Kê đơn kính</strong> để lập đơn kính từ số
-                      đo khúc xạ.
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {opticalRxList.map((opt) => (
-                        <div
-                          key={opt.id}
-                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-[#FBFDFE] p-3 text-xs"
-                        >
-                          <div className="space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono font-bold text-teal-800">{opt.code}</span>
-                              <span className="rounded-full bg-cyan-50 px-2 py-0.5 text-[10px] font-bold text-[#0E7490]">
-                                {opt.status}
-                              </span>
-                              {opt.isPaid && (
-                                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                                  Đã thanh toán
-                                </span>
-                              )}
-                            </div>
-                            <div className="font-mono text-[11px] text-slate-700">
-                              <strong>MP:</strong> {opt.odSph || '—'} {opt.odCyl || ''} ×{' '}
-                              {opt.odAxis ?? '—'} {opt.odAdd ? `ADD ${opt.odAdd}` : ''} &nbsp;|&nbsp;{' '}
-                              <strong>MT:</strong> {opt.osSph || '—'} {opt.osCyl || ''} ×{' '}
-                              {opt.osAxis ?? '—'} {opt.osAdd ? `ADD ${opt.osAdd}` : ''} &nbsp;|&nbsp;{' '}
-                              <strong>KCĐT:</strong> {opt.pdFar || '—'}/{opt.pdNear || '—'} mm
-                            </div>
-                            {(opt.lensProductName || opt.frameProductName) && (
-                              <div className="text-[11px] text-slate-600">
-                                {opt.lensProductName && <span>Tròng: {opt.lensProductName} • </span>}
-                                {opt.frameProductName && <span>Gọng: {opt.frameProductName} • </span>}
-                                <strong className="text-[#0E7490] tabular-nums">
-                                  {Number(opt.totalAmount).toLocaleString('vi-VN')} đ
-                                </strong>
-                              </div>
-                            )}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPrintEyeData({
-                                mode: 'prescription',
-                                formCode: opt.code,
-                                clinic: visit.clinic,
-                                patient: visit.patient,
-                                icd10Codes: icd10Selected,
-                                diagnosisText: preliminaryDiagnosis || undefined,
-                                doctorName: opt.doctor?.fullName || visit.doctor?.fullName,
-                                createdAt: opt.createdAt,
-                                eyeExam,
-                                opticalPrescription: opt,
-                              })
-                            }
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0E7490] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#155E75]"
-                          >
-                            <Printer className="h-3.5 w-3.5" aria-hidden="true" /> In Đơn Kính (OP002_BYT)
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </ClinicalSectionBar>
-
-                {/* BAR 3: Sinh hiệu, Khám Lâm Sàng & Chẩn đoán ICD-10 */}
+                {/* BAR 1: Sinh hiệu, Khám Nội Tim Mạch & Chẩn đoán ICD-10 */}
                 <div id="doctor-diagnosis-section">
                 <ClinicalSectionBar
-                  icon={Activity}
-                  title={`3. ${t.doctor.section1Title.replace(/^\d+\.\s*/, '')}`}
-                  subtitle={t.doctor.vitalsHint}
+                  icon={HeartPulse}
+                  title="1. Sinh hiệu, Khám Nội Tim Mạch & Chẩn đoán ICD-10"
+                  subtitle="Tự phân độ Huyết áp (ESC/VNHA), tính BMI, khám Tim–Phổi 1-click, NYHA & chốt mã bệnh ICD-10"
                   tone={hasAbnormalVital ? 'rose' : 'cyan'}
                   open={openSections.clinical_icd}
                   onToggle={() => toggleSection('clinical_icd')}
                   summary={
                     <>
-                      {hasAbnormalVital ? (
+                      {bpClassification ? (
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[11px] font-bold tabular-nums ${getBpBadgeClasses(bpClassification.tone)}`}
+                        >
+                          HA {vitals.bp_systolic ?? '—'}/{vitals.bp_diastolic ?? '—'} ·{' '}
+                          {bpClassification.shortLabel}
+                        </span>
+                      ) : hasAbnormalVital ? (
                         <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[11px] font-semibold text-white">
                           Sinh hiệu bất thường
                         </span>
@@ -1023,6 +815,11 @@ export default function DoctorConsultationPage() {
                           Đã đo sinh hiệu
                         </span>
                       ) : null}
+                      {cardiologyExam.nyhaClass && (
+                        <span className="rounded-full bg-cyan-50 px-2 py-0.5 text-[11px] font-semibold text-[#0E7490]">
+                          NYHA {cardiologyExam.nyhaClass}
+                        </span>
+                      )}
                       {icd10Selected.length > 0 ? (
                         <span className="rounded-full bg-[#ECFEFF] px-2 py-0.5 text-[11px] font-semibold text-[#0E7490]">
                           ICD-10: {icd10Selected[0].code}
@@ -1153,6 +950,32 @@ export default function DoctorConsultationPage() {
                         />
                       </div>
                     </div>
+
+                    {/* Live BP Grading & BMI Strip */}
+                    {(bpClassification || liveBmi !== null) && (
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        {bpClassification && (
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1 font-bold ${getBpBadgeClasses(bpClassification.tone)}`}
+                          >
+                            <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+                            Phân độ HA (ESC/VNHA): {bpClassification.label}
+                            {bpClassification.isCritical ? ' — CẦN XỬ TRÍ / THEO DÕI SÁT' : ''}
+                          </span>
+                        )}
+                        {liveBmi !== null && (
+                          <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-semibold text-slate-700 tabular-nums">
+                            BMI: <strong className="font-mono text-[#0E7490]">{liveBmi}</strong> kg/m²
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Structured Cardiology Examination Panel */}
+                    <CardiologyExamPanel
+                      value={cardiologyExam}
+                      onChange={setCardiologyExam}
+                    />
 
                     <div className="grid gap-3 md:grid-cols-2">
                       <div>
@@ -1358,11 +1181,11 @@ export default function DoctorConsultationPage() {
                 </ClinicalSectionBar>
                 </div>
 
-                {/* BAR 4: Chỉ định Cận Lâm Sàng (CLS) & Kết quả */}
+                {/* BAR 2: Chỉ định Cận Lâm Sàng (CLS) & Kết quả */}
                 <ClinicalSectionBar
                   icon={FlaskConical}
-                  title={`4. ${t.doctor.section2Title.replace(/^\d+\.\s*/, '')}`}
-                  subtitle="Chỉ định OCT, chụp đáy mắt, siêu âm mắt A/B, thị trường, thủ thuật & xem kết quả trả về"
+                  title={`2. ${t.doctor.section2Title.replace(/^\d+\.\s*/, '')}`}
+                  subtitle="Chỉ định Điện tim (ECG), Siêu âm Doppler tim, Siêu âm tổng quát, Xét nghiệm, Thủ thuật & in phiếu KQ"
                   tone={hasAbnormalCls ? 'rose' : 'cyan'}
                   open={openSections.cls_orders}
                   onToggle={() => toggleSection('cls_orders')}
@@ -1482,14 +1305,50 @@ export default function DoctorConsultationPage() {
                                     : 'border-emerald-200 bg-white text-slate-800'
                                 }`}
                               >
-                                <div className="flex flex-wrap items-center justify-between gap-1 font-bold">
+                                <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
                                   <span>
                                     Kết luận CLS{' '}
                                     {order.result.isAbnormal ? '(CẢNH BÁO BẤT THƯỜNG)' : ''}:
                                   </span>
-                                  <span className="font-normal text-slate-500">
-                                    Thực hiện bởi: {order.result.performedBy?.fullName || 'CLS'}
-                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-normal text-slate-500">
+                                      Thực hiện bởi: {order.result.performedBy?.fullName || 'CLS'}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPrintClsData({
+                                          orderCode: order.orderCode,
+                                          visitCode: visit.visitCode,
+                                          serviceName: order.service.name,
+                                          serviceCode: order.service.code,
+                                          roomName: order.assignedRoom?.name,
+                                          clinicalIndication: order.clinicalIndication,
+                                          doctorName: visit.doctor?.fullName,
+                                          patient: {
+                                            patientCode: visit.patient.patientCode,
+                                            fullName: visit.patient.fullName,
+                                            phone: visit.patient.phone,
+                                            dob: visit.patient.dob,
+                                            ageYears: visit.patient.ageYears,
+                                            gender: visit.patient.gender,
+                                            address: visit.patient.address,
+                                          },
+                                          result: {
+                                            resultSummary: order.result!.resultSummary,
+                                            resultData: order.result!.resultData,
+                                            isAbnormal: order.result!.isAbnormal,
+                                            performedAt: order.result!.performedAt,
+                                            performedByName: order.result!.performedBy?.fullName,
+                                          },
+                                          clinic: visit.clinic,
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-1 rounded-lg border border-[#BAE6FD] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#0E7490] hover:bg-[#ECFEFF]"
+                                    >
+                                      <Printer className="h-3 w-3" /> In KQ CLS
+                                    </button>
+                                  </div>
                                 </div>
                                 <p className="mt-1 whitespace-pre-wrap">
                                   {order.result.resultSummary}
@@ -1516,11 +1375,11 @@ export default function DoctorConsultationPage() {
                   </div>
                 </ClinicalSectionBar>
 
-                {/* BAR 5: Kê đơn Thuốc & Liên thông Cổng Đơn thuốc Quốc gia */}
+                {/* BAR 3: Kê đơn Thuốc Nội khoa & Liên thông Cổng Đơn thuốc Quốc gia */}
                 <ClinicalSectionBar
                   icon={Pill}
-                  title="5. Kê đơn Thuốc & Liên thông Cổng Đơn thuốc Quốc gia"
-                  subtitle="Kê thuốc nhỏ mắt/uống chuẩn mã BYT, in đơn QR & đẩy đơn lên donthuocquocgia.vn (Phím tắt F4)"
+                  title="3. Kê đơn Thuốc Nội khoa & Liên thông Cổng Đơn thuốc Quốc gia"
+                  subtitle="Kê thuốc Nội Tim Mạch chuẩn mã BYT (OP004_BYT), in đơn QR & đẩy đơn lên donthuocquocgia.vn (Phím tắt F4)"
                   tone="teal"
                   open={openSections.prescriptions}
                   onToggle={() => toggleSection('prescriptions')}
@@ -1539,6 +1398,7 @@ export default function DoctorConsultationPage() {
                   <PrescriptionPanel
                     embedded
                     autoFocusTrigger={rxFocusTrigger}
+                    reusePrescriptionRequest={reuseRxRequest}
                     visitId={visit.id}
                     visitCode={visit.visitCode}
                     roomName={visit.room?.name}
@@ -1567,47 +1427,49 @@ export default function DoctorConsultationPage() {
         </div>
       </div>
 
-      {/* Modal: Tạo Đơn Kính Mắt 2 cột (khớp đơn kính mắt.png) */}
-      {visit && opticalRxModalOpen && (
-        <OpticalPrescriptionModal
-          visitId={visit.id}
-          eyeExam={eyeExam}
-          onClose={() => setOpticalRxModalOpen(false)}
-          onNotify={notify}
-          onCreated={(created, warnings) => {
-            setOpticalRxModalOpen(false);
-            setOpenSections((prev) => ({ ...prev, optical_rx: true }));
-            notify(
-              'ok',
-              `Đã tạo Đơn kính ${created.code}${warnings?.length ? ` (Lưu ý: ${warnings[0]})` : ''}`,
-            );
-            void handleOpenVisit(visit.id, false);
-            setPrintEyeData({
-              mode: 'prescription',
-              formCode: created.code,
-              clinic: visit.clinic,
-              patient: visit.patient,
-              icd10Codes: icd10Selected,
-              diagnosisText: preliminaryDiagnosis || undefined,
-              doctorName: created.doctor?.fullName || visit.doctor?.fullName,
-              createdAt: created.createdAt,
-              eyeExam,
-              opticalPrescription: created,
-            });
-          }}
-        />
+      {/* Modal: In Phiếu Kết Quả Cận Lâm Sàng A4 */}
+      {printClsData && (
+        <ClsResultPrintModal data={printClsData} onClose={() => setPrintClsData(null)} />
       )}
 
-      {/* Modal: In Phiếu Chuẩn OP002_BYT (Đo Khúc Xạ / Đo Khúc Xạ + Đơn Kính) */}
-      {printEyeData && (
-        <OphthalmologyPrintModal data={printEyeData} onClose={() => setPrintEyeData(null)} />
-      )}
-
-      {/* Modal: Tra cứu Bệnh án Mắt cũ */}
+      {/* Modal: Bệnh án & Diễn tiến Nội Tim Mạch */}
       {visit && historyModalOpen && (
-        <PatientEyeHistoryModal
+        <PatientCardiologyHistoryModal
           patientId={visit.patient.id}
           onClose={() => setHistoryModalOpen(false)}
+          onReusePrescription={(rx, sourceVisitCode) => {
+            setOpenSections((prev) => ({ ...prev, prescriptions: true }));
+            setReuseRxRequest({ token: Date.now(), rx, visitCode: sourceVisitCode });
+          }}
+          onPrintClsResult={({ order, visit: histVisit, patient: histPatient, clinic: histClinic }) => {
+            if (!order.result) return;
+            setPrintClsData({
+              orderCode: order.orderCode,
+              visitCode: histVisit.visitCode,
+              serviceName: order.service.name,
+              serviceCode: order.service.code,
+              roomName: order.assignedRoom?.name,
+              clinicalIndication: order.clinicalIndication,
+              doctorName: histVisit.doctor?.fullName,
+              patient: {
+                patientCode: histPatient.patientCode,
+                fullName: histPatient.fullName,
+                phone: histPatient.phone,
+                dob: histPatient.dob,
+                ageYears: histPatient.ageYears,
+                gender: histPatient.gender,
+                address: histPatient.address,
+              },
+              result: {
+                resultSummary: order.result.resultSummary,
+                resultData: order.result.resultData,
+                isAbnormal: order.result.isAbnormal,
+                performedAt: order.result.performedAt,
+                performedByName: order.result.performedBy?.fullName,
+              },
+              clinic: histClinic || visit.clinic,
+            });
+          }}
         />
       )}
 

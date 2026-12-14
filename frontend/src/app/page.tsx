@@ -6,7 +6,7 @@ import {
   ClipboardList,
   Clock,
   FlaskConical,
-  Glasses,
+  HeartPulse,
   LayoutDashboard,
   MapPin,
   Phone,
@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Stethoscope,
 } from 'lucide-react';
+import { ClinicLogo } from '@/components/ui/ClinicLogo';
 import { PreferencesControls } from '@/components/ui/PreferencesControls';
 import { CLINIC_DEFAULTS } from '@/lib/clinic-defaults';
 import { useT } from '@/lib/i18n';
@@ -47,7 +48,7 @@ export default function HomePage() {
       role: t.home.modules.doctorRole,
       href: '/doctor',
       roles: ['DOCTOR', 'ADMIN'],
-      icon: Stethoscope,
+      icon: HeartPulse,
       desc: t.home.modules.doctorDesc,
     },
     {
@@ -65,14 +66,6 @@ export default function HomePage() {
       roles: ['CASHIER', 'ADMIN'],
       icon: Receipt,
       desc: t.home.modules.cashierDesc,
-    },
-    {
-      title: t.home.modules.opticalTitle,
-      role: t.home.modules.opticalRole,
-      href: '/optical',
-      roles: ['CASHIER', 'DOCTOR', 'ADMIN'],
-      icon: Glasses,
-      desc: t.home.modules.opticalDesc,
     },
     {
       title: t.home.modules.pharmacyTitle,
@@ -109,14 +102,7 @@ export default function HomePage() {
       <header className="border-b border-[#DCEBF0] bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-12 shrink-0 items-center justify-center rounded-xl border border-[#DCEBF0] bg-white p-1 shadow-xs">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={CLINIC_DEFAULTS.logoUrl}
-                alt={CLINIC_DEFAULTS.displayName}
-                className="h-full w-full object-contain"
-              />
-            </div>
+            <ClinicLogo size="sm" />
             <div className="leading-tight">
               <div className="text-sm font-bold text-[#164E63]">{t.brand.fullTitle}</div>
               <div className="text-[11px] font-medium text-emerald-700">{t.brand.bytPortal}</div>
@@ -181,14 +167,7 @@ export default function HomePage() {
             </div>
 
             <div className="flex flex-col items-center gap-3 sm:items-end">
-              <div className="flex h-24 w-32 items-center justify-center rounded-2xl border border-[#DCEBF0] bg-white p-2 shadow-xs">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={CLINIC_DEFAULTS.logoUrl}
-                  alt={CLINIC_DEFAULTS.displayName}
-                  className="h-full w-full object-contain"
-                />
-              </div>
+              <ClinicLogo size="lg" />
               <Link
                 href="/login"
                 className="inline-flex items-center gap-2 rounded-xl bg-[#0E7490] px-6 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-[#155E75]"

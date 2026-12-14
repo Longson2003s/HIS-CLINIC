@@ -29,15 +29,12 @@ export interface RouteOption {
 }
 
 export const ROUTE_OPTIONS: RouteOption[] = [
-  { code: 'DROP_OU', label: 'Nhỏ 2 mắt', eyeSide: 'OU', doseUnit: 'giọt' },
-  { code: 'DROP_OD', label: 'Nhỏ mắt phải (MP)', eyeSide: 'OD', doseUnit: 'giọt' },
-  { code: 'DROP_OS', label: 'Nhỏ mắt trái (MT)', eyeSide: 'OS', doseUnit: 'giọt' },
-  { code: 'OINT_OU', label: 'Tra mỡ 2 mắt', eyeSide: 'OU', doseUnit: 'lần' },
-  { code: 'OINT_OD', label: 'Tra mỡ mắt phải (MP)', eyeSide: 'OD', doseUnit: 'lần' },
-  { code: 'OINT_OS', label: 'Tra mỡ mắt trái (MT)', eyeSide: 'OS', doseUnit: 'lần' },
   { code: 'ORAL_AFTER', label: 'Uống sau ăn', eyeSide: 'ORAL', doseUnit: 'viên' },
   { code: 'ORAL_BEFORE', label: 'Uống trước ăn', eyeSide: 'ORAL', doseUnit: 'viên' },
   { code: 'ORAL', label: 'Uống', eyeSide: 'ORAL', doseUnit: 'viên' },
+  { code: 'SUBLINGUAL', label: 'Ngậm dưới lưỡi', eyeSide: 'ORAL', doseUnit: 'viên' },
+  { code: 'INJECTION', label: 'Tiêm / Truyền', eyeSide: 'OTHER', doseUnit: 'ống' },
+  { code: 'INHALATION', label: 'Hít / Khí dung', eyeSide: 'OTHER', doseUnit: 'nhát' },
   { code: 'TOPICAL', label: 'Dùng ngoài', eyeSide: 'OTHER', doseUnit: 'lần' },
 ];
 
@@ -149,14 +146,30 @@ export function isOphthalmicTopical(
   dosageForm?: string | null,
 ): boolean {
   const combined = `${unit || ''} ${route || ''} ${dosageForm || ''}`.toLowerCase();
+  return combined.includes('nhỏ mắt') || combined.includes('tra mắt');
+}
+
+export function isInjectionMedicine(
+  unit?: string | null,
+  route?: string | null,
+  dosageForm?: string | null,
+): boolean {
+  const combined = `${unit || ''} ${route || ''} ${dosageForm || ''}`.toLowerCase();
   return (
-    combined.includes('nhỏ mắt') ||
-    combined.includes('tra mắt') ||
-    combined.includes('lọ') ||
-    combined.includes('tuýp') ||
-    combined.includes('tép') ||
-    combined.includes('ống')
+    combined.includes('tiêm') ||
+    combined.includes('truyền') ||
+    combined.includes('ống') ||
+    combined.includes('bơm tiêm')
   );
+}
+
+export function isInhalationMedicine(
+  unit?: string | null,
+  route?: string | null,
+  dosageForm?: string | null,
+): boolean {
+  const combined = `${unit || ''} ${route || ''} ${dosageForm || ''}`.toLowerCase();
+  return combined.includes('hít') || combined.includes('khí dung') || combined.includes('xịt');
 }
 
 export function isOintment(
@@ -165,7 +178,13 @@ export function isOintment(
   dosageForm?: string | null,
 ): boolean {
   const combined = `${unit || ''} ${route || ''} ${dosageForm || ''}`.toLowerCase();
-  return combined.includes('mỡ') || combined.includes('tra mắt') || combined.includes('tuýp') || combined.includes('gel');
+  return (
+    combined.includes('mỡ') ||
+    combined.includes('bôi') ||
+    combined.includes('tuýp') ||
+    combined.includes('kem') ||
+    combined.includes('gel')
+  );
 }
 
 export function inferDefaultRouteOption(
@@ -173,11 +192,18 @@ export function inferDefaultRouteOption(
   route?: string | null,
   dosageForm?: string | null,
 ): RouteOption {
-  if (isOintment(unit, route, dosageForm)) {
-    return ROUTE_OPTIONS.find((r) => r.code === 'OINT_OU')!;
+  const combined = `${unit || ''} ${route || ''} ${dosageForm || ''}`.toLowerCase();
+  if (combined.includes('dưới lưỡi')) {
+    return ROUTE_OPTIONS.find((r) => r.code === 'SUBLINGUAL')!;
   }
-  if (isOphthalmicTopical(unit, route, dosageForm)) {
-    return ROUTE_OPTIONS.find((r) => r.code === 'DROP_OU')!;
+  if (isInjectionMedicine(unit, route, dosageForm)) {
+    return ROUTE_OPTIONS.find((r) => r.code === 'INJECTION')!;
+  }
+  if (isInhalationMedicine(unit, route, dosageForm)) {
+    return ROUTE_OPTIONS.find((r) => r.code === 'INHALATION')!;
+  }
+  if (isOintment(unit, route, dosageForm)) {
+    return ROUTE_OPTIONS.find((r) => r.code === 'TOPICAL')!;
   }
   return ROUTE_OPTIONS.find((r) => r.code === 'ORAL_AFTER')!;
 }
@@ -408,84 +434,18 @@ export function calculateSuggestedQuantity(
   return Math.max(1, Math.ceil(totalUnits));
 }
 
-const TEMPLATES_STORAGE_KEY = 'cliniceyes_rx_templates_v1';
-
-export const DEFAULT_OPHTHALMIC_TEMPLATES: SavedRxTemplate[] = [
-  {
-    id: 'tpl-allergic-conj',
-    name: 'Viêm kết mạc dị ứng (Mắt)',
-    description: 'Nhỏ chống dị ứng + nước mắt nhân tạo rửa trôi dị nguyên',
-    advice: 'Nhỏ cách nhau 5–10 phút giữa các lọ thuốc; không dụi mắt; chườm mát khi ngứa mắt.',
-    createdAt: '2026-01-01T00:00:00.000Z',
-    items: [
-      {
-        medicineName: 'Olopatadine / Pataday',
-        searchKeyword: 'olopatadine',
-        quantity: 1,
-        routeCode: 'DROP_OU',
-        dosePerTime: 1,
-        timesPerDay: 2,
-        days: 14,
-      },
-      {
-        medicineName: 'Nước mắt nhân tạo (Sanlein / Systane)',
-        searchKeyword: 'sanlein',
-        quantity: 1,
-        routeCode: 'DROP_OU',
-        dosePerTime: 1,
-        timesPerDay: 4,
-        days: 14,
-      },
-    ],
-  },
-  {
-    id: 'tpl-bacterial-conj',
-    name: 'Viêm kết mạc nhiễm khuẩn',
-    description: 'Kháng sinh nhỏ mắt phổ rộng + nước mắt nhân tạo',
-    advice: 'Rửa tay sạch trước khi nhỏ thuốc; không để đầu lọ chạm mi mắt; dùng đủ liệu trình 7 ngày.',
-    createdAt: '2026-01-01T00:00:00.000Z',
-    items: [
-      {
-        medicineName: 'Cravit 0.5% (Levofloxacin)',
-        searchKeyword: 'cravit',
-        quantity: 1,
-        routeCode: 'DROP_OU',
-        dosePerTime: 1,
-        timesPerDay: 6,
-        days: 7,
-      },
-    ],
-  },
-  {
-    id: 'tpl-dry-eye',
-    name: 'Khô mắt & Mỏi điều tiết',
-    description: 'Dưỡng ẩm bề mặt nhãn cầu cho bệnh nhân làm việc màn hình',
-    advice: 'Áp dụng quy tắc 20-20-20 khi dùng máy tính; chớp mắt chủ động; tránh gió điều hòa thổi trực tiếp.',
-    createdAt: '2026-01-01T00:00:00.000Z',
-    items: [
-      {
-        medicineName: 'Sanlein / Hyalein / Systane',
-        searchKeyword: 'hyaluronate',
-        quantity: 1,
-        routeCode: 'DROP_OU',
-        dosePerTime: 1,
-        timesPerDay: 4,
-        days: 30,
-      },
-    ],
-  },
-];
+const TEMPLATES_STORAGE_KEY = 'muongbien_rx_templates_v1';
 
 export function loadSavedTemplates(): SavedRxTemplate[] {
-  if (typeof window === 'undefined') return DEFAULT_OPHTHALMIC_TEMPLATES;
+  if (typeof window === 'undefined') return [];
   try {
     const raw = window.localStorage.getItem(TEMPLATES_STORAGE_KEY);
-    if (!raw) return DEFAULT_OPHTHALMIC_TEMPLATES;
+    if (!raw) return [];
     const parsed = JSON.parse(raw) as SavedRxTemplate[];
-    if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_OPHTHALMIC_TEMPLATES;
+    if (!Array.isArray(parsed)) return [];
     return parsed;
   } catch {
-    return DEFAULT_OPHTHALMIC_TEMPLATES;
+    return [];
   }
 }
 

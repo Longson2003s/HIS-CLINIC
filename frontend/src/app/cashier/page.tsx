@@ -42,6 +42,7 @@ import { InvoiceStatus, InvoiceType, PaymentMethod } from '@/types/his.types';
 interface PendingOrder {
   id: string;
   orderCode: string;
+  status?: 'ORDERED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
   totalPrice: number | string;
   service: { code: string; name: string; category: string };
   visit: {
@@ -881,10 +882,6 @@ export default function CashierPage() {
             { id: 'exam' as CashierTab, label: `Công khám (${pending?.examinationOrders.length ?? 0})` },
             { id: 'cls' as CashierTab, label: `Cận lâm sàng (${pending?.clsOrders.length ?? 0})` },
             {
-              id: 'optical' as CashierTab,
-              label: `Đơn Kính thuốc (${pending?.unpaidOpticalPrescriptions?.length ?? 0})`,
-            },
-            {
               id: 'medicine' as CashierTab,
               label: `Thu tiền đơn thuốc (${pending?.unpaidPrescriptions.length ?? 0})`,
             },
@@ -937,7 +934,7 @@ export default function CashierPage() {
           <div className="relative w-full max-w-md">
             <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
             <input
-              placeholder="Tìm bệnh nhân, SĐT, mã BN, mã lượt khám, dịch vụ, đơn kính, đơn thuốc..."
+              placeholder="Tìm bệnh nhân, SĐT, mã BN, mã lượt khám, dịch vụ, đơn thuốc..."
               value={pendingSearch}
               onChange={(e) => setPendingSearch(e.target.value)}
               className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm"
@@ -1160,8 +1157,18 @@ export default function CashierPage() {
                               Cận lâm sàng
                             </span>
                             <div>
-                              <div className="font-semibold text-slate-900">
-                                {order.service.name}
+                              <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900">
+                                <span>{order.service.name}</span>
+                                {order.status === 'COMPLETED' && (
+                                  <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+                                    Đã có KQ
+                                  </span>
+                                )}
+                                {order.status === 'IN_PROGRESS' && (
+                                  <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-amber-200">
+                                    Đang thực hiện
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[11px] text-slate-500">
                                 Mã CĐ: <span className="font-mono">{order.orderCode}</span> ·{' '}
@@ -1315,7 +1322,19 @@ export default function CashierPage() {
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <div className="font-medium text-slate-800">{order.service.name}</div>
+                      <div className="flex flex-wrap items-center gap-1.5 font-medium text-slate-800">
+                        <span>{order.service.name}</span>
+                        {order.status === 'COMPLETED' && (
+                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+                            Đã có KQ
+                          </span>
+                        )}
+                        {order.status === 'IN_PROGRESS' && (
+                          <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-amber-200">
+                            Đang thực hiện
+                          </span>
+                        )}
+                      </div>
                       <div className="font-mono text-[11px] text-slate-500">{order.orderCode}</div>
                     </td>
                     <td className="px-4 py-3 text-right font-bold text-teal-700">

@@ -13,6 +13,7 @@ import {
   Phone,
   User,
 } from 'lucide-react';
+import { ClinicLogo } from '@/components/ui/ClinicLogo';
 import { PreferencesControls } from '@/components/ui/PreferencesControls';
 import { apiClient } from '@/lib/api';
 import { CLINIC_DEFAULTS } from '@/lib/clinic-defaults';
@@ -78,14 +79,7 @@ export default function LoginPage() {
             </div>
 
             <div className="mt-5 flex items-center gap-3.5">
-              <div className="flex h-16 w-20 shrink-0 items-center justify-center rounded-xl bg-white p-1.5 shadow-sm ring-1 ring-white/25">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={CLINIC_DEFAULTS.logoUrl}
-                  alt={CLINIC_DEFAULTS.displayName}
-                  className="h-full w-full object-contain"
-                />
-              </div>
+              <ClinicLogo size="md" className="ring-1 ring-white/25" />
               <div className="min-w-0">
                 <h1 className="text-base font-bold leading-snug tracking-tight text-white">
                   {CLINIC_DEFAULTS.name}

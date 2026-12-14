@@ -1,11 +1,13 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   CheckCircle2,
+  Clock,
   FlaskConical,
-  Lock,
   Play,
+  Printer,
   RefreshCw,
   Send,
 } from 'lucide-react';
@@ -14,11 +16,17 @@ import {
   ClinicalEmptyState,
   ServiceOrderStatusBadge,
 } from '@/components/ui';
+import type { ClsResultPrintData } from '@/components/cls/ClsResultPrintModal';
 import { toast } from '@/store/toast.store';
 import { apiClient } from '@/lib/api';
 import { getCached, setCached } from '@/lib/client-cache';
 import { useT } from '@/lib/i18n';
-import { ServiceOrderStatus } from '@/types/his.types';
+import { ClinicConfig, ServiceOrderStatus } from '@/types/his.types';
+
+const ClsResultPrintModal = dynamic(
+  () => import('@/components/cls/ClsResultPrintModal').then((m) => m.ClsResultPrintModal),
+  { ssr: false },
+);
 
 interface ClsOrderRow {
   id: string;
@@ -39,7 +47,16 @@ interface ClsOrderRow {
     resultSummary: string;
     resultData?: Record<string, unknown> | null;
     isAbnormal: boolean;
+    performedAt?: string | null;
+    performedBy?: { fullName: string } | null;
   } | null;
+}
+
+function formatMetricsText(resultData?: Record<string, unknown> | null): string {
+  if (!resultData || typeof resultData !== 'object') return '';
+  return Object.entries(resultData)
+    .map(([k, v]) => `${k}: ${String(v ?? '')}`)
+    .join('\n');
 }
 
 export default function ClsRoomPage() {
@@ -47,32 +64,49 @@ export default function ClsRoomPage() {
   const [orders, setOrders] = useState<ClsOrderRow[]>(
     () => getCached<ClsOrderRow[]>('cls:orders:all') ?? [],
   );
+  const [clinic, setClinic] = useState<ClinicConfig | null>(null);
   const [onlyPaid, setOnlyPaid] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<ClsOrderRow | null>(null);
   const [resultSummary, setResultSummary] = useState('');
   const [metricsText, setMetricsText] = useState('');
   const [isAbnormal, setIsAbnormal] = useState(false);
+  const [printData, setPrintData] = useState<ClsResultPrintData | null>(null);
 
-  const EYE_CLS_TEMPLATES = [
+  const CARDIO_CLS_TEMPLATES = [
     {
-      label: 'OCT Võng mạc',
-      summary: 'Cấu trúc các lớp võng mạc hoàng điểm bình thường, hố trung tâm lõm rõ, không phù hoàng điểm. Lớp sợi thần kinh RNFL trong giới hạn bình thường.',
-      metrics: 'CMT MP: 248 µm\nCMT MT: 251 µm\nRNFL MP: 98 µm\nRNFL MT: 96 µm',
+      label: 'Điện tim (ECG 12 chuyển đạo)',
+      summary:
+        'Nhịp xoang đều, tần số 75 chu kỳ/phút, trục trung gian. Không dày thất, không rối loạn dẫn truyền nhĩ-thất. Không thấy biến đổi ST-T bệnh lý thiếu máu cơ tim cấp.',
+      metrics:
+        'Nhịp: Xoang đều\nTần số tim: 75 chu kỳ/phút\nTrục điện tim: Trung gian\nKhoảng PR: 0.16 giây\nPhức bộ QRS: 0.08 giây\nQTc: 410 ms\nST - T: Đẳng điện',
     },
     {
-      label: 'Chụp đáy mắt',
-      summary: 'Gai thị hồng, bờ rõ, tỷ lệ C/D 0.3 hai mắt. Mạch máu võng mạc không xuất huyết, không xuất tiết. Hoàng điểm có ánh trung tâm.',
-      metrics: 'C/D Ratio MP: 0.3\nC/D Ratio MT: 0.3\nHoàng điểm: Bình thường',
+      label: 'Siêu âm Doppler tim',
+      summary:
+        'Các buồng tim không giãn, kích thước và độ dày thành thất trái trong giới hạn bình thường. Chức năng tâm thu thất trái bảo tồn (EF 62%), không rối loạn vận động vùng. Các van tim thanh mảnh, đóng mở tốt, không hở/hẹp bệnh lý. Áp lực ĐMP bình thường, không tràn dịch màng tim.',
+      metrics:
+        'EF (Teichholz/Simpson): 62 %\nLVIDd / LVIDs: 46 / 29 mm\nIVSd / LVPWd: 9 / 9 mm\nNhĩ trái (LA): 32 mm\nĐộng mạch chủ (Ao): 30 mm\nPAPs ước tính: 24 mmHg\nVan tim: Thanh mảnh, không hở bệnh lý',
     },
     {
-      label: 'Siêu âm A/B & IOL',
-      summary: 'Dịch kính trong, võng mạc áp đều hai mắt, không khối choán chỗ nội nhãn.',
-      metrics: 'Trục nhãn cầu (AL) MP: 23.45 mm\nTrục nhãn cầu (AL) MT: 23.52 mm\nCông suất IOL gợi ý MP: +21.0 D\nCông suất IOL gợi ý MT: +20.5 D',
+      label: 'Siêu âm ổ bụng',
+      summary:
+        'Gan kích thước bình thường, nhu mô đồng nhất, không khối khu trú. Túi mật không sỏi, đường mật không giãn. Tụy, lách, hai thận và bàng quang trong giới hạn bình thường. Không dịch tự do ổ bụng.',
+      metrics:
+        'Gan: Bờ đều, nhu mô đồng nhất\nTúi mật & Đường mật: Thành mỏng, không sỏi\nThận phải / Thận trái: Không sỏi, không ứ nước\nDịch ổ bụng: Không có',
     },
     {
-      label: 'Thị trường (VF)',
-      summary: 'Thị trường 24-2 trong giới hạn bình thường, không ám điểm bệnh lý Glôcôm.',
-      metrics: 'MD MP: -0.85 dB\nMD MT: -0.92 dB\nPSD MP: 1.45 dB\nPSD MT: 1.52 dB',
+      label: 'Siêu âm tuyến giáp',
+      summary:
+        'Hai thùy tuyến giáp kích thước bình thường, bờ đều, nhu mô đồng nhất, không thấy nhân hay nang bệnh lý. Không thấy hạch cổ bất thường hai bên.',
+      metrics:
+        'Thùy phải: Kích thước bình thường, không nhân\nThùy trái: Kích thước bình thường, không nhân\nEo giáp: Mỏng, đồng nhất\nHạch vùng cổ: Không thấy hạch bệnh lý',
+    },
+    {
+      label: 'Xét nghiệm (CBC / Glucose)',
+      summary:
+        'Các chỉ số tế bào máu ngoại vi và đường huyết trong giới hạn tham chiếu bình thường.',
+      metrics:
+        'WBC (Bạch cầu): 6.8 G/L\nRBC (Hồng cầu): 4.65 T/L\nHGB (Huyết sắc tố): 138 g/L\nPLT (Tiểu cầu): 245 G/L\nGlucose máu: 5.2 mmol/L',
     },
   ];
 
@@ -105,12 +139,46 @@ export default function ClsRoomPage() {
     void loadOrders();
   }, [loadOrders]);
 
+  useEffect(() => {
+    apiClient
+      .get<ClinicConfig>('/catalogs/clinic-config')
+      .then(({ data }) => setClinic(data))
+      .catch(() => {});
+  }, []);
+
+  const openPrintForOrder = (order: ClsOrderRow) => {
+    if (!order.result) return;
+    setPrintData({
+      orderCode: order.orderCode,
+      visitCode: order.visit.visitCode,
+      serviceName: order.service.name,
+      serviceCode: order.service.code,
+      roomName: order.assignedRoom?.name,
+      clinicalIndication: order.clinicalIndication,
+      doctorName: order.visit.doctor?.fullName,
+      patient: {
+        patientCode: order.visit.patient.patientCode,
+        fullName: order.visit.patient.fullName,
+        phone: order.visit.patient.phone,
+      },
+      result: {
+        resultSummary: order.result.resultSummary,
+        resultData: order.result.resultData,
+        isAbnormal: order.result.isAbnormal,
+        performedAt: order.result.performedAt,
+        performedByName: order.result.performedBy?.fullName,
+      },
+      clinic,
+    });
+  };
+
   async function handleStart(order: ClsOrderRow) {
     try {
       await apiClient.patch(`/consultation/cls/orders/${order.id}/start`);
       notify('ok', `Đã tiếp nhận thực hiện ${order.orderCode} - ${order.service.name}`);
       setSelectedOrder({ ...order, status: 'IN_PROGRESS' });
       setResultSummary(order.result?.resultSummary || '');
+      setMetricsText(formatMetricsText(order.result?.resultData));
       setIsAbnormal(order.result?.isAbnormal || false);
       void loadOrders();
     } catch (err) {
@@ -156,8 +224,8 @@ export default function ClsRoomPage() {
     >
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DCEBF0] bg-white p-4 shadow-xs">
         <div className="flex items-center gap-2.5 text-xs text-slate-600">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-600 ring-1 ring-rose-200/80">
-            <Lock className="h-4 w-4" aria-hidden="true" />
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#ECFEFF] text-[#0E7490] ring-1 ring-[#BAE6FD]">
+            <Clock className="h-4 w-4" aria-hidden="true" />
           </div>
           <span>
             <strong className="text-[#164E63]">{t.cls.ruleTitle}</strong> {t.cls.ruleBody}
@@ -214,11 +282,7 @@ export default function ClsRoomPage() {
                     <tr
                       key={o.id}
                       className={`transition-colors ${
-                        isSelected
-                          ? 'bg-[#ECFEFF]/75'
-                          : !o.isPaid
-                            ? 'bg-rose-50/35 hover:bg-rose-50/60'
-                            : 'hover:bg-[#F7FBFD]'
+                        isSelected ? 'bg-[#ECFEFF]/75' : 'hover:bg-[#F7FBFD]'
                       }`}
                     >
                       <td className="px-4 py-3">
@@ -238,9 +302,9 @@ export default function ClsRoomPage() {
                             {t.common.paid}
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-rose-800 whitespace-nowrap">
-                            <Lock className="h-3 w-3 text-rose-600" aria-hidden="true" />{' '}
-                            {t.common.unpaid}
+                          <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 whitespace-nowrap">
+                            <Clock className="h-3 w-3 text-amber-600" aria-hidden="true" />{' '}
+                            Thu sau tại Thu ngân
                           </span>
                         )}
                       </td>
@@ -248,11 +312,7 @@ export default function ClsRoomPage() {
                         <ServiceOrderStatusBadge status={o.status} />
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {!o.isPaid ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700">
-                            <Lock className="h-3 w-3" aria-hidden="true" /> {t.cls.lockedAction}
-                          </span>
-                        ) : o.status === 'ORDERED' ? (
+                        {o.status === 'ORDERED' ? (
                           <button
                             type="button"
                             onClick={() => void handleStart(o)}
@@ -261,18 +321,31 @@ export default function ClsRoomPage() {
                             <Play className="h-3 w-3" aria-hidden="true" /> {t.cls.startBtn}
                           </button>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedOrder(o);
-                              setResultSummary(o.result?.resultSummary || '');
-                              setIsAbnormal(o.result?.isAbnormal || false);
-                            }}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#0E7490] bg-white px-3 py-1.5 text-xs font-semibold text-[#0E7490] transition hover:bg-[#ECFEFF]"
-                          >
-                            <FlaskConical className="h-3 w-3" aria-hidden="true" />{' '}
-                            {o.status === 'COMPLETED' ? t.cls.editResultBtn : t.cls.enterResultBtn}
-                          </button>
+                          <div className="flex items-center justify-end gap-1.5">
+                            {o.status === 'COMPLETED' && o.result && (
+                              <button
+                                type="button"
+                                onClick={() => openPrintForOrder(o)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                                title="In phiếu kết quả CLS A4"
+                              >
+                                <Printer className="h-3 w-3" aria-hidden="true" /> In KQ
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedOrder(o);
+                                setResultSummary(o.result?.resultSummary || '');
+                                setMetricsText(formatMetricsText(o.result?.resultData));
+                                setIsAbnormal(o.result?.isAbnormal || false);
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#0E7490] bg-white px-3 py-1.5 text-xs font-semibold text-[#0E7490] transition hover:bg-[#ECFEFF]"
+                            >
+                              <FlaskConical className="h-3 w-3" aria-hidden="true" />{' '}
+                              {o.status === 'COMPLETED' ? t.cls.editResultBtn : t.cls.enterResultBtn}
+                            </button>
+                          </div>
                         )}
                       </td>
                     </tr>
@@ -301,8 +374,8 @@ export default function ClsRoomPage() {
                 title={t.cls.noSelectionTitle}
                 description={
                   <>
-                    Chọn một chỉ định CLS <strong>đã thu phí</strong> ở bảng bên trái để nhập nhận
-                    định và trả kết quả về bàn khám bác sĩ.
+                    Chọn một chỉ định CLS ở bảng bên trái để thực hiện, nhập nhận định và trả kết
+                    quả về bàn khám bác sĩ (chi phí chưa thu sẽ gom về Thu ngân).
                   </>
                 }
               />
@@ -320,7 +393,7 @@ export default function ClsRoomPage() {
               </div>
 
               <div className="flex flex-wrap gap-1.5">
-                {EYE_CLS_TEMPLATES.map((tpl) => (
+                {CARDIO_CLS_TEMPLATES.map((tpl) => (
                   <button
                     key={tpl.label}
                     type="button"
@@ -381,6 +454,10 @@ export default function ClsRoomPage() {
           )}
         </div>
       </div>
+
+      {printData && (
+        <ClsResultPrintModal data={printData} onClose={() => setPrintData(null)} />
+      )}
     </AppShell>
   );
 }

@@ -102,9 +102,9 @@ export interface ResolvedPrintFormTemplates {
 
 export const DEFAULT_PRINT_FORM_TEMPLATES: ResolvedPrintFormTemplates = {
   header: {
-    logoUrl: '/clinic-logo.jpg',
-    logoBadgeTop: 'DR',
-    logoBadgeBottom: 'THOẠI',
+    logoUrl: '',
+    logoBadgeTop: 'PK NỘI',
+    logoBadgeBottom: 'MUỐNG BIỂN',
     clinicNameOverride: '',
     addressOverride: '',
     phoneLabel: 'ĐT',

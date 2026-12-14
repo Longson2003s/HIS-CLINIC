@@ -12,7 +12,6 @@ import {
   FileCode2,
   FileSpreadsheet,
   FileText,
-  Glasses,
   Link2,
   Pencil,
   Pill,
@@ -36,10 +35,6 @@ import { invalidateCache } from '@/lib/client-cache';
 
 const NationalRxSyncTab = dynamic(
   () => import('@/components/admin/NationalRxSyncTab').then((m) => m.NationalRxSyncTab),
-  { ssr: false },
-);
-const OpticalMasterDataTab = dynamic(
-  () => import('@/components/admin/OpticalMasterDataTab').then((m) => m.OpticalMasterDataTab),
   { ssr: false },
 );
 const PrintFormTemplatesTab = dynamic(
@@ -94,7 +89,6 @@ type AdminTab =
   | 'print-forms'
   | 'users'
   | 'doctors'
-  | 'optical'
   | 'services'
   | 'standard-technicals'
   | 'medicines'
@@ -159,34 +153,36 @@ export default function AdminCatalogsPage() {
 
   // Form states
   const [clinicForm, setClinicForm] = useState({
-    maCskcb: '79EYE',
-    clinicName: 'PHÒNG KHÁM MẮT BÁC SĨ THOẠI',
+    maCskcb: '79EWP',
+    clinicName: 'PHÒNG KHÁM NỘI TỔNG HỢP (THUỘC CÔNG TY TNHH MUỐNG BIỂN)',
     healthDepartment: 'Sở Y tế TP. Hồ Chí Minh',
-    organizationForm: 'Phòng khám chuyên khoa Mắt',
-    province: 'TP.HCM',
-    ward: 'Phường Tân Hưng',
-    address: '2/4 Đường 79, phường Tân Hưng, TP.HCM',
-    phone: '0909 997 989',
-    secondaryPhone: '0866 123 168',
-    email: '',
+    organizationForm: 'Phòng khám Nội tổng hợp',
+    province: 'Thành phố Hồ Chí Minh',
+    ward: 'Phường Thạnh Lộc, Quận 12',
+    address:
+      '359/10 Quốc lộ 1A, Khu phố 3B, Phường Thạnh Lộc, Quận 12, Thành phố Hồ Chí Minh, Việt Nam',
+    phone: '0908002651',
+    secondaryPhone: '0917078142',
+    email: 'lienhe@muongbien.vn',
     contactEmailPortal: '',
-    website: '',
-    taxCode: '41G8041059',
-    businessLicenseDate: '13/06/2019',
-    insuranceCode: '',
-    operatingLicenseNo: '07746/HCM-GPHĐ',
-    operatingLicenseDate: '18/09/2019',
+    website: 'muongbien.vn',
+    taxCode: '0316251352',
+    businessLicenseDate: '28/04/2020 (Thay đổi lần 1: 14/02/2023)',
+    insuranceCode: 'EWP',
+    operatingLicenseNo: '10300/HCM-GPHĐ',
+    operatingLicenseDate: '29/03/2024',
     operatingLicenseIssuer: 'Sở Y tế TP. Hồ Chí Minh',
-    representativeName: 'Bác sĩ Nguyễn Thanh Thoại',
-    representativeCccd: '082073000270',
-    representativeCchnNo: '012368/HCM-CCHN',
-    representativeCchnDate: '04/12/2013',
-    representativeCchnIssuer: 'Sở Y tế TP.HCM',
-    workingHours: 'Thứ 2 - Thứ 6: 17g00 - 20g00; Thứ 7: 08g00 - 12g00',
+    representativeName: 'Bác sĩ Bùi Ánh',
+    representativeCccd: '045070004400',
+    representativeCchnNo: '001427/BTH-CCHN',
+    representativeCchnDate: '07/04/2014',
+    representativeCchnIssuer: 'Sở Y tế tỉnh Bình Thuận',
+    workingHours: 'Thứ 2 đến Thứ 7: 17:00 - 21:00; Chủ nhật: 07:00 - 21:00',
     professionalScope:
-      'Thực hiện kỹ thuật chuyên môn được Giám đốc Sở Y tế phê duyệt ban hành kèm theo Giấy phép hoạt động.',
-    invoiceEntityName: 'HỘ KINH DOANH PHÒNG KHÁM MẮT BÁC SĨ THOẠI',
-    invoiceAddress: '2/4 Đường 79, phường Tân Hưng, TP.HCM',
+      'Thực hiện kỹ thuật chuyên môn được Giám đốc Sở Y tế phê duyệt ban hành kèm theo Giấy phép hoạt động (Nội tổng hợp & Nội tim mạch)',
+    invoiceEntityName: 'CÔNG TY TNHH MUỐNG BIỂN',
+    invoiceAddress:
+      '359/10 Quốc lộ 1A, Khu phố 3B, Phường Thạnh Lộc, Quận 12, Thành phố Hồ Chí Minh, Việt Nam',
     apiEndpoint: 'https://donthuocquocgia.vn/api/v1',
     clinicToken: '',
     requireExamPaymentBeforeConsult: true,
@@ -748,7 +744,6 @@ export default function AdminCatalogsPage() {
     { id: 'print-forms', label: 'Mẫu Form Phiếu In', icon: FileText },
     { id: 'users', label: 'Tài khoản RBAC', icon: Shield },
     { id: 'doctors', label: 'Bác sĩ & Phòng', icon: Stethoscope },
-    { id: 'optical', label: 'Kính thuốc & Giá hãng', icon: Glasses },
     { id: 'services', label: 'Dịch vụ kỹ thuật', icon: TestTube2 },
     { id: 'standard-technicals', label: 'DMKT Chuẩn BYT', icon: BookOpenCheck },
     { id: 'medicines', label: 'Thuốc (Mã QG)', icon: Pill },
@@ -814,9 +809,6 @@ export default function AdminCatalogsPage() {
 
       {/* TAB: PRINT FORM TEMPLATES (MASTER DATA BIỂU MẪU PHIẾU IN) */}
       {activeTab === 'print-forms' && <PrintFormTemplatesTab onNotify={notify} />}
-
-      {/* TAB: OPTICAL MASTER DATA & BRAND PRICING */}
-      {activeTab === 'optical' && <OpticalMasterDataTab onNotify={notify} />}
 
       {/* TAB 1: CLINIC CONFIG & KHAI BÁO SYT */}
       {activeTab === 'clinic' && (
