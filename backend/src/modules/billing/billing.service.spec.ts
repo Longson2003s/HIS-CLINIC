@@ -6,6 +6,7 @@ import {
   OpticalOrderStatus,
   PaymentMethod,
   ServiceCategory,
+  ServiceOrderStatus,
   VisitStatus,
 } from '@prisma/client';
 import { BillingService } from './billing.service';
@@ -369,5 +370,50 @@ describe('BillingService - Combined Patient Collection (Thu tổng tiền bệnh
         'cashier-1',
       ),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('includes unpaid COMPLETED and IN_PROGRESS CLS orders in getPendingCharges for combined billing', async () => {
+    const patientA = {
+      id: 'patient-a',
+      patientCode: 'BN0001',
+      fullName: 'Nguyễn Văn Tim',
+      phone: '0901234567',
+    };
+    const findManyMock = jest.fn().mockResolvedValue([
+      {
+        id: 'ord-cls-done',
+        orderCode: 'CLS261212-0001',
+        status: ServiceOrderStatus.COMPLETED,
+        isPaid: false,
+        totalPrice: 120000,
+        service: { id: 'svc-ecg', code: 'PKN-KT-002', name: 'Ghi điện tim thường', category: ServiceCategory.IMAGING },
+        visit: {
+          id: 'visit-1',
+          visitCode: 'LK261212-0001',
+          queueNumber: 1,
+          status: VisitStatus.COMPLETED,
+          patient: patientA,
+          room: { id: 'room-1', code: 'PK-NOI-01', name: 'Phòng Khám Nội Tổng Quát 01' },
+        },
+      },
+    ]);
+
+    const { service } = buildService({
+      serviceOrder: { findMany: findManyMock },
+    });
+
+    const result = await service.getPendingCharges('2026-12-12');
+
+    expect(findManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          isPaid: false,
+          status: { not: ServiceOrderStatus.CANCELLED },
+        }),
+      }),
+    );
+    expect(result.clsOrders).toHaveLength(1);
+    expect(result.pendingByPatient[0].totals.cls).toBe(120000);
+    expect(result.pendingByPatient[0].totals.grandTotal).toBe(120000);
   });
 });

@@ -13,6 +13,7 @@ import {
   PaymentMethod,
   Prisma,
   ServiceCategory,
+  ServiceOrderStatus,
   VisitStatus,
 } from '@prisma/client';
 import * as crypto from 'crypto';
@@ -46,7 +47,7 @@ export class BillingService {
         this.prisma.serviceOrder.findMany({
           where: {
             isPaid: false,
-            status: 'ORDERED',
+            status: { not: ServiceOrderStatus.CANCELLED },
             visit: {
               queueDate: targetDate,
               status: { not: VisitStatus.CANCELLED },
