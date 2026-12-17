@@ -135,6 +135,7 @@ export class ReceptionService {
     roomId?: string;
     doctorId?: string;
     examServiceId?: string;
+    examServiceIds?: string[];
     actorDoctorId?: string | null;
   }) {
     const clinicConfig = await this.prisma.clinicConfig.findFirst({ where: { isActive: true } });
@@ -186,23 +187,61 @@ export class ReceptionService {
       }
     }
 
-    const examService = params.examServiceId
-      ? await this.prisma.service.findUnique({ where: { id: params.examServiceId } })
-      : await this.prisma.service.findFirst({
-          where: {
-            category: ServiceCategory.EXAMINATION,
-            isActive: true,
-            OR: [{ defaultRoomId: room.id }, { defaultRoomId: null }],
-          },
-          orderBy: { defaultRoomId: 'asc' },
-        });
+    const requestedExamServiceIds = [
+      ...new Set(
+        [
+          ...(params.examServiceIds ?? []),
+          ...(params.examServiceId ? [params.examServiceId] : []),
+        ].filter(Boolean),
+      ),
+    ];
+
+    let examServices: { id: string; unitPrice: Prisma.Decimal }[] = [];
+    if (requestedExamServiceIds.length > 0) {
+      const foundServices = await this.prisma.service.findMany({
+        where: {
+          id: { in: requestedExamServiceIds },
+          isActive: true,
+        },
+      });
+      if (foundServices.length !== requestedExamServiceIds.length) {
+        throw new BadRequestException(
+          'Một số dịch vụ khám ban đầu không tồn tại hoặc đã ngừng hoạt động',
+        );
+      }
+      if (
+        foundServices.some(
+          (svc) => svc.category !== undefined && svc.category !== ServiceCategory.EXAMINATION,
+        )
+      ) {
+        throw new BadRequestException(
+          'Chỉ được chọn các dịch vụ thuộc nhóm Công khám (EXAMINATION) khi tiếp nhận',
+        );
+      }
+      const serviceById = new Map(foundServices.map((svc) => [svc.id, svc]));
+      examServices = requestedExamServiceIds
+        .map((id) => serviceById.get(id))
+        .filter((svc): svc is NonNullable<typeof svc> => Boolean(svc));
+    } else {
+      const defaultExamService = await this.prisma.service.findFirst({
+        where: {
+          category: ServiceCategory.EXAMINATION,
+          isActive: true,
+          OR: [{ defaultRoomId: room.id }, { defaultRoomId: null }],
+        },
+        orderBy: { defaultRoomId: 'asc' },
+      });
+      if (defaultExamService) {
+        examServices = [defaultExamService];
+      }
+    }
 
     const requireExamPayment = clinicConfig?.requireExamPaymentBeforeConsult ?? true;
     const initialStatus: VisitStatus = requireExamPayment
       ? VisitStatus.WAITING_PAYMENT_EXAM
       : VisitStatus.WAITING_FOR_DOCTOR;
 
-    return { room, doctorId, examService, initialStatus };
+    return { room, doctorId, examServices, initialStatus };
   }
 
   private async createVisitInTx(
@@ -213,7 +252,7 @@ export class ReceptionService {
       doctorId: string | null;
       actorId: string;
       initialStatus: VisitStatus;
-      examService: { id: string; unitPrice: Prisma.Decimal } | null;
+      examServices: { id: string; unitPrice: Prisma.Decimal }[];
       chiefComplaint?: string;
       vitalSigns?: Record<string, unknown>;
     },
@@ -262,18 +301,20 @@ export class ReceptionService {
       },
     });
 
-    if (params.examService) {
-      const orderCode = `CD${compactDate}-${String(seq).padStart(4, '0')}-K`;
+    for (let index = 0; index < params.examServices.length; index += 1) {
+      const examService = params.examServices[index];
+      const suffix = params.examServices.length === 1 ? 'K' : `K${index + 1}`;
+      const orderCode = `CD${compactDate}-${String(seq).padStart(4, '0')}-${suffix}`;
       await tx.serviceOrder.create({
         data: {
           orderCode,
           visitId: visit.id,
-          serviceId: params.examService.id,
+          serviceId: examService.id,
           orderedById: params.actorId,
           assignedRoomId: params.roomId,
           quantity: 1,
-          unitPrice: params.examService.unitPrice,
-          totalPrice: params.examService.unitPrice,
+          unitPrice: examService.unitPrice,
+          totalPrice: examService.unitPrice,
           clinicalIndication: 'Công khám bệnh ngoại trú',
           isPaid: false,
           status: 'ORDERED',
@@ -301,10 +342,11 @@ export class ReceptionService {
       }
     }
 
-    const { room, doctorId, examService, initialStatus } = await this.resolveVisitRouting({
+    const { room, doctorId, examServices, initialStatus } = await this.resolveVisitRouting({
       roomId: dto.roomId,
       doctorId: dto.doctorId,
       examServiceId: dto.examServiceId,
+      examServiceIds: dto.examServiceIds,
       actorDoctorId: actor.doctorId,
     });
 
@@ -344,7 +386,7 @@ export class ReceptionService {
         doctorId,
         actorId: actor.id,
         initialStatus,
-        examService,
+        examServices,
         chiefComplaint: dto.chiefComplaint,
         vitalSigns: Object.keys(mergedVitals).length > 0 ? mergedVitals : undefined,
       });
@@ -537,10 +579,11 @@ export class ReceptionService {
     const patient = await this.prisma.patient.findUnique({ where: { id: dto.patientId } });
     if (!patient) throw new NotFoundException('Không tìm thấy hồ sơ bệnh nhân');
 
-    const { room, doctorId, examService, initialStatus } = await this.resolveVisitRouting({
+    const { room, doctorId, examServices, initialStatus } = await this.resolveVisitRouting({
       roomId: dto.roomId,
       doctorId: dto.doctorId,
       examServiceId: dto.examServiceId,
+      examServiceIds: dto.examServiceIds,
     });
 
     const createdVisit = await this.prisma.$transaction((tx) =>
@@ -550,7 +593,7 @@ export class ReceptionService {
         doctorId,
         actorId,
         initialStatus,
-        examService,
+        examServices,
         chiefComplaint: dto.chiefComplaint,
         vitalSigns: dto.vitalSigns,
       }),

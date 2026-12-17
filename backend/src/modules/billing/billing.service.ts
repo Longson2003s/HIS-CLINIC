@@ -671,15 +671,25 @@ export class BillingService {
     for (const targetVisitId of examVisitIds) {
       const visit = await tx.visit.findUnique({ where: { id: targetVisitId } });
       if (visit) {
-        await tx.visit.update({
-          where: { id: targetVisitId },
-          data: {
-            isExamPaid: true,
-            ...(visit.status === VisitStatus.WAITING_PAYMENT_EXAM
-              ? { status: VisitStatus.WAITING_FOR_DOCTOR }
-              : {}),
+        const remainingUnpaidExamCount = await tx.serviceOrder.count({
+          where: {
+            visitId: targetVisitId,
+            isPaid: false,
+            status: { not: ServiceOrderStatus.CANCELLED },
+            service: { category: ServiceCategory.EXAMINATION },
           },
         });
+        if (remainingUnpaidExamCount === 0) {
+          await tx.visit.update({
+            where: { id: targetVisitId },
+            data: {
+              isExamPaid: true,
+              ...(visit.status === VisitStatus.WAITING_PAYMENT_EXAM
+                ? { status: VisitStatus.WAITING_FOR_DOCTOR }
+                : {}),
+            },
+          });
+        }
       }
     }
   }

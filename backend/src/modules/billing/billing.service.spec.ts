@@ -30,6 +30,7 @@ describe('BillingService - Combined Patient Collection (Thu tổng tiền bệnh
       serviceOrder: {
         findMany: jest.fn().mockResolvedValue([]),
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        count: jest.fn().mockResolvedValue(0),
       },
       prescription: {
         findMany: jest.fn().mockResolvedValue([]),
@@ -264,6 +265,7 @@ describe('BillingService - Combined Patient Collection (Thu tổng tiền bệnh
           },
         ]),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        count: jest.fn().mockResolvedValue(0),
       },
       prescription: {
         findMany: jest.fn().mockResolvedValue([
@@ -277,6 +279,7 @@ describe('BillingService - Combined Patient Collection (Thu tổng tiền bệnh
           },
         ]),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        count: jest.fn().mockResolvedValue(0),
       },
       opticalPrescription: {
         findMany: jest.fn().mockResolvedValue([
@@ -298,6 +301,7 @@ describe('BillingService - Combined Patient Collection (Thu tổng tiền bệnh
           },
         ]),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        count: jest.fn().mockResolvedValue(0),
       },
       opticalProduct: {
         findUnique: jest.fn().mockResolvedValue({ stockQuantity: 10 }),
@@ -415,5 +419,78 @@ describe('BillingService - Combined Patient Collection (Thu tổng tiền bệnh
     expect(result.clsOrders).toHaveLength(1);
     expect(result.pendingByPatient[0].totals.cls).toBe(120000);
     expect(result.pendingByPatient[0].totals.grandTotal).toBe(120000);
+  });
+
+  it('keeps visit in WAITING_PAYMENT_EXAM when only part of multiple examination orders is paid', async () => {
+    const patientA = {
+      id: 'patient-a',
+      patientCode: 'BN0001',
+      fullName: 'Nguyễn Văn A',
+      phone: '0901234567',
+    };
+    const createdInvoiceItems = [
+      {
+        id: 'ii-exam-1',
+        itemType: InvoiceItemType.EXAMINATION,
+        serviceOrderId: 'ord-exam-1',
+        serviceOrder: { visitId: 'visit-multi' },
+        quantity: 1,
+        unitPrice: 250000,
+        totalPrice: 250000,
+      },
+    ];
+    const visitUpdateMock = jest.fn();
+
+    const { service } = buildService({
+      patient: { findUnique: jest.fn().mockResolvedValue(patientA) },
+      visit: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'visit-multi',
+          status: VisitStatus.WAITING_PAYMENT_EXAM,
+          patientId: patientA.id,
+        }),
+        update: visitUpdateMock,
+      },
+      serviceOrder: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'ord-exam-1',
+            visitId: 'visit-multi',
+            quantity: 1,
+            unitPrice: 250000,
+            totalPrice: 250000,
+            isPaid: false,
+            status: 'ORDERED',
+            service: { name: 'Khám nội tổng quát', category: ServiceCategory.EXAMINATION },
+          },
+        ]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        count: jest.fn().mockResolvedValue(1), // 1 unpaid examination order still remains
+      },
+      invoice: {
+        count: jest.fn().mockResolvedValue(1),
+        create: jest.fn().mockImplementation(async ({ data }) => ({
+          id: 'inv-partial-1',
+          ...data,
+          items: createdInvoiceItems,
+        })),
+      },
+      invoiceItem: {
+        findMany: jest.fn().mockResolvedValue(createdInvoiceItems),
+      },
+    });
+
+    await service.createInvoice(
+      {
+        visitId: 'visit-multi',
+        patientId: 'patient-a',
+        invoiceType: InvoiceType.EXAMINATION,
+        paymentMethod: PaymentMethod.CASH,
+        serviceOrderIds: ['ord-exam-1'],
+      },
+      'cashier-1',
+    );
+
+    expect(visitUpdateMock).not.toHaveBeenCalled();
   });
 });

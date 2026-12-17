@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Gender } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
+  IsArray,
   IsDateString,
   IsEnum,
   IsNotEmpty,
@@ -127,6 +128,16 @@ export class CreatePatientWithVisitDto extends CreatePatientDto {
   @IsOptional()
   @IsUUID()
   examServiceId?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      'Danh sách UUID các dịch vụ tiếp nhận / Công khám (tùy chọn — cho phép chọn nhiều dịch vụ)',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsUUID(undefined, { each: true })
+  examServiceIds?: string[];
 
   @ApiPropertyOptional({ example: 'Mờ mắt nhìn xa, mỏi mắt khi đọc sách' })
   @IsOptional()

@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsArray,
   IsNotEmpty,
   IsNumber,
   IsObject,
@@ -38,6 +39,16 @@ export class CreateVisitDto {
   @IsOptional()
   @IsUUID()
   examServiceId?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      'Danh sách UUID các dịch vụ tiếp nhận / Công khám (ServiceCategory = EXAMINATION), cho phép chọn nhiều dịch vụ',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsUUID(undefined, { each: true })
+  examServiceIds?: string[];
 
   @ApiPropertyOptional({ example: 'Ho, sốt nhẹ 2 ngày nay' })
   @IsOptional()

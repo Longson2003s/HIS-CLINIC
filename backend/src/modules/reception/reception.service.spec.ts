@@ -1,5 +1,5 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
-import { Gender, Prisma, RoomType, VisitStatus } from '@prisma/client';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { Gender, Prisma, RoomType, ServiceCategory, VisitStatus } from '@prisma/client';
 import { ReceptionService } from './reception.service';
 
 describe('ReceptionService - createPatientWithVisit', () => {
@@ -25,10 +25,29 @@ describe('ReceptionService - createPatientWithVisit', () => {
       isActive: true,
     };
 
-    const examService = {
-      id: 'svc-exam-1',
-      unitPrice: new Prisma.Decimal(150000),
-    };
+    const examServicesCatalog = [
+      {
+        id: 'svc-exam-1',
+        category: ServiceCategory.EXAMINATION,
+        unitPrice: new Prisma.Decimal(250000),
+      },
+      {
+        id: 'svc-exam-2',
+        category: ServiceCategory.EXAMINATION,
+        unitPrice: new Prisma.Decimal(250000),
+      },
+      {
+        id: 'svc-exam-3',
+        category: ServiceCategory.EXAMINATION,
+        unitPrice: new Prisma.Decimal(350000),
+      },
+      {
+        id: 'svc-lab-1',
+        category: ServiceCategory.LAB,
+        unitPrice: new Prisma.Decimal(120000),
+      },
+    ];
+    const examService = examServicesCatalog[0];
 
     const tx = {
       patient: {
@@ -82,6 +101,14 @@ describe('ReceptionService - createPatientWithVisit', () => {
     const mockPrisma = {
       patient: {
         findFirst: jest.fn().mockResolvedValue(options?.existingCccd ?? null),
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'patient-existing-1',
+          patientCode: 'BN2612010001',
+          fullName: 'Nguyễn Văn A',
+          dob: new Date('1995-05-10'),
+          gender: Gender.MALE,
+          phone: '0909123456',
+        }),
       },
       clinicConfig: {
         findFirst: jest.fn().mockResolvedValue({
@@ -103,6 +130,10 @@ describe('ReceptionService - createPatientWithVisit', () => {
       service: {
         findUnique: jest.fn().mockResolvedValue(examService),
         findFirst: jest.fn().mockResolvedValue(examService),
+        findMany: jest.fn().mockImplementation(async ({ where }: { where: { id?: { in?: string[] } } }) => {
+          const ids = where?.id?.in ?? [];
+          return examServicesCatalog.filter((svc) => ids.includes(svc.id));
+        }),
       },
       $transaction: jest.fn().mockImplementation(async (cb: (client: typeof tx) => unknown) => cb(tx)),
     };
@@ -206,5 +237,91 @@ describe('ReceptionService - createPatientWithVisit', () => {
         { id: 'user-1' },
       ),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  it('creates multiple initial examination ServiceOrders with unique order codes when examServiceIds has multiple items', async () => {
+    const { service, tx } = buildService({ requireExamPayment: true, maxQueueNumber: 1 });
+
+    await service.createVisit(
+      {
+        patientId: 'patient-existing-1',
+        roomId: 'room-1',
+        examServiceIds: ['svc-exam-1', 'svc-exam-2', 'svc-exam-3', 'svc-exam-1'],
+        chiefComplaint: 'Khám tổng quát và tim mạch',
+      },
+      'user-1',
+    );
+
+    expect(tx.serviceOrder.create).toHaveBeenCalledTimes(3);
+    const createdOrders = tx.serviceOrder.create.mock.calls.map(
+      (call: [{ data: { serviceId: string; orderCode: string; unitPrice: Prisma.Decimal } }]) =>
+        call[0].data,
+    );
+    expect(createdOrders.map((o) => o.serviceId)).toEqual([
+      'svc-exam-1',
+      'svc-exam-2',
+      'svc-exam-3',
+    ]);
+    expect(createdOrders[0].orderCode).toMatch(/-K1$/);
+    expect(createdOrders[1].orderCode).toMatch(/-K2$/);
+    expect(createdOrders[2].orderCode).toMatch(/-K3$/);
+    expect(new Set(createdOrders.map((o) => o.orderCode)).size).toBe(3);
+  });
+
+  it('supports multiple examServiceIds in createPatientWithVisit', async () => {
+    const { service, tx } = buildService({ requireExamPayment: true, maxQueueNumber: 0 });
+
+    await service.createPatientWithVisit(
+      {
+        fullName: 'Lê Thị D',
+        dob: '1988-08-08',
+        gender: Gender.FEMALE,
+        phone: '0908889999',
+        examServiceIds: ['svc-exam-1', 'svc-exam-3'],
+      },
+      { id: 'user-1' },
+    );
+
+    expect(tx.serviceOrder.create).toHaveBeenCalledTimes(2);
+    expect(tx.serviceOrder.create).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        data: expect.objectContaining({ serviceId: 'svc-exam-1' }),
+      }),
+    );
+    expect(tx.serviceOrder.create).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        data: expect.objectContaining({ serviceId: 'svc-exam-3' }),
+      }),
+    );
+  });
+
+  it('rejects non-EXAMINATION or unknown service IDs in examServiceIds', async () => {
+    const { service, mockPrisma } = buildService();
+
+    await expect(
+      service.createVisit(
+        {
+          patientId: 'patient-existing-1',
+          roomId: 'room-1',
+          examServiceIds: ['svc-exam-1', 'svc-lab-1'],
+        },
+        'user-1',
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.createVisit(
+        {
+          patientId: 'patient-existing-1',
+          roomId: 'room-1',
+          examServiceIds: ['svc-exam-1', 'svc-missing'],
+        },
+        'user-1',
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
   });
 });
