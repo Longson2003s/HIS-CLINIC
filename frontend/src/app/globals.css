@@ -263,6 +263,8 @@ html.dark {
     margin: 0 !important;
     padding: 0 !important;
     color: #000000 !important;
+    -webkit-text-size-adjust: none !important;
+    text-size-adjust: none !important;
   }
 
   .his-print-doc thead {
@@ -273,6 +275,11 @@ html.dark {
   .his-print-doc .his-print-avoid-break {
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+
+  .his-print-doc .his-print-page-break {
+    break-before: page;
+    page-break-before: always;
   }
 }
 

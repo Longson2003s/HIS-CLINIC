@@ -1230,7 +1230,7 @@ export class CatalogsService {
 
   async searchIcd10(params: { search?: string; isActive?: boolean; limit?: number }) {
     const q = params.search?.trim();
-    const limit = params.limit && params.limit > 0 ? Math.min(params.limit, 100) : 30;
+    const limit = params.limit && params.limit > 0 ? Math.min(params.limit, 500) : 30;
     const isActiveFilter = typeof params.isActive === 'boolean' ? params.isActive : true;
 
     if (!q) {
@@ -1249,6 +1249,7 @@ export class CatalogsService {
           { code: { contains: q, mode: 'insensitive' } },
           { nameVi: { contains: q, mode: 'insensitive' } },
           { nameEn: { contains: q, mode: 'insensitive' } },
+          { chapter: { contains: q, mode: 'insensitive' } },
         ],
       },
       take: limit,
@@ -1257,7 +1258,13 @@ export class CatalogsService {
 
     const normQ = normalizeVietnameseKey(q);
     if (!normQ || directMatches.length >= limit) {
-      return directMatches;
+      const qUpper = q.toUpperCase();
+      return directMatches.sort((a, b) => {
+        const aStarts = a.code.toUpperCase().startsWith(qUpper) ? 0 : 1;
+        const bStarts = b.code.toUpperCase().startsWith(qUpper) ? 0 : 1;
+        if (aStarts !== bStarts) return aStarts - bStarts;
+        return a.code.localeCompare(b.code);
+      });
     }
 
     const allActive = await this.prisma.icd10Catalog.findMany({
@@ -1271,10 +1278,24 @@ export class CatalogsService {
       const codeNorm = normalizeVietnameseKey(item.code);
       const viNorm = normalizeVietnameseKey(item.nameVi);
       const enNorm = item.nameEn ? normalizeVietnameseKey(item.nameEn) : '';
-      return codeNorm.includes(normQ) || viNorm.includes(normQ) || enNorm.includes(normQ);
+      const chapterNorm = item.chapter ? normalizeVietnameseKey(item.chapter) : '';
+      return (
+        codeNorm.includes(normQ) ||
+        viNorm.includes(normQ) ||
+        enNorm.includes(normQ) ||
+        chapterNorm.includes(normQ)
+      );
     });
 
-    return [...directMatches, ...accentMatches].slice(0, limit);
+    const qUpper = q.toUpperCase();
+    return [...directMatches, ...accentMatches]
+      .sort((a, b) => {
+        const aStarts = a.code.toUpperCase().startsWith(qUpper) ? 0 : 1;
+        const bStarts = b.code.toUpperCase().startsWith(qUpper) ? 0 : 1;
+        if (aStarts !== bStarts) return aStarts - bStarts;
+        return a.code.localeCompare(b.code);
+      })
+      .slice(0, limit);
   }
 
   async createIcd10(dto: CreateIcd10Dto, actorId: string, ipAddress?: string) {

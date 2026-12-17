@@ -322,7 +322,17 @@ export class ConsultationService {
             ? { preliminaryDiagnosis: dto.preliminaryDiagnosis }
             : {}),
           ...(dto.finalIcd10Codes !== undefined
-            ? { finalIcd10Codes: dto.finalIcd10Codes as unknown as Prisma.InputJsonValue }
+            ? {
+                finalIcd10Codes: dto.finalIcd10Codes.map((c) => {
+                  const side = c.eye_side?.trim().toUpperCase();
+                  return {
+                    code: c.code.trim().toUpperCase(),
+                    name: c.name.trim() || c.code.trim().toUpperCase(),
+                    is_primary: Boolean(c.is_primary),
+                    ...(side === 'OD' || side === 'OS' || side === 'OU' ? { eye_side: side } : {}),
+                  };
+                }) as unknown as Prisma.InputJsonValue,
+              }
             : {}),
           ...(dto.doctorAdvice !== undefined ? { doctorAdvice: dto.doctorAdvice } : {}),
           ...(dto.followUpDate !== undefined

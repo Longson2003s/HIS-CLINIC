@@ -221,13 +221,14 @@ export function InvoicePrintModal({ invoiceId, onClose }: Props) {
                   <div className="text-base font-bold uppercase text-slate-900">{clinicTitle}</div>
                   <div className="text-xs text-slate-600">{clinicAddress}</div>
                   <div className="text-xs text-slate-600">
-                    {data.clinic?.phone || CLINIC_DEFAULTS.phone
-                      ? `${hdr.phoneLabel}: ${data.clinic?.phone || CLINIC_DEFAULTS.phone}`
-                      : ''}
-                    {data.clinic?.secondaryPhone
-                      ? ` · ${hdr.hotlineLabel}: ${data.clinic.secondaryPhone}`
-                      : ''}
-                    {data.clinic?.taxCode ? ` · MST: ${data.clinic.taxCode}` : ''}
+                    {[
+                      (data.clinic?.secondaryPhone || CLINIC_DEFAULTS.secondaryPhone)
+                        ? `${hdr.hotlineLabel}: ${data.clinic?.secondaryPhone || CLINIC_DEFAULTS.secondaryPhone}`
+                        : '',
+                      data.clinic?.taxCode ? `MST: ${data.clinic.taxCode}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </div>
                   {hdr.showWorkingHours &&
                     (data.clinic?.workingHours || CLINIC_DEFAULTS.workingHours) && (

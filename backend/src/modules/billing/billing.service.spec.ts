@@ -29,6 +29,7 @@ describe('BillingService - Combined Patient Collection (Thu tổng tiền bệnh
       serviceOrder: {
         findMany: jest.fn().mockResolvedValue([]),
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        count: jest.fn().mockResolvedValue(0),
       },
       prescription: {
         findMany: jest.fn().mockResolvedValue([]),
@@ -263,6 +264,7 @@ describe('BillingService - Combined Patient Collection (Thu tổng tiền bệnh
           },
         ]),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        count: jest.fn().mockResolvedValue(0),
       },
       prescription: {
         findMany: jest.fn().mockResolvedValue([
@@ -369,5 +371,76 @@ describe('BillingService - Combined Patient Collection (Thu tổng tiền bệnh
         'cashier-1',
       ),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('keeps visit in WAITING_PAYMENT_EXAM when only 1 of 2 examination services is paid', async () => {
+    const patientA = {
+      id: 'patient-a',
+      patientCode: 'BN0001',
+      fullName: 'Nguyễn Văn A',
+      phone: '0901234567',
+    };
+    const createdInvoiceItems = [
+      {
+        id: 'ii-exam-1',
+        itemType: InvoiceItemType.EXAMINATION,
+        serviceOrderId: 'ord-exam-1',
+        serviceOrder: { visitId: 'visit-multi' },
+        quantity: 1,
+        unitPrice: 300000,
+        totalPrice: 300000,
+      },
+    ];
+
+    const { service, mockPrisma } = buildService({
+      visit: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'visit-multi',
+          status: VisitStatus.WAITING_PAYMENT_EXAM,
+          patientId: patientA.id,
+          patient: patientA,
+        }),
+        update: jest.fn(),
+      },
+      serviceOrder: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'ord-exam-1',
+            visitId: 'visit-multi',
+            quantity: 1,
+            unitPrice: 300000,
+            totalPrice: 300000,
+            isPaid: false,
+            status: 'ORDERED',
+            service: { name: 'Khám mắt tổng quát', category: ServiceCategory.EXAMINATION },
+          },
+        ]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        count: jest.fn().mockResolvedValue(1), // 1 exam order (refraction) still unpaid
+      },
+      invoice: {
+        count: jest.fn().mockResolvedValue(1),
+        create: jest.fn().mockImplementation(async ({ data }) => ({
+          id: 'inv-partial-exam',
+          ...data,
+          items: createdInvoiceItems,
+        })),
+      },
+      invoiceItem: {
+        findMany: jest.fn().mockResolvedValue(createdInvoiceItems),
+      },
+    });
+
+    await service.createInvoice(
+      {
+        visitId: 'visit-multi',
+        invoiceType: InvoiceType.EXAMINATION,
+        paymentMethod: PaymentMethod.CASH,
+        serviceOrderIds: ['ord-exam-1'],
+      },
+      'cashier-1',
+    );
+
+    expect((mockPrisma.visit as { update: jest.Mock }).update).not.toHaveBeenCalled();
   });
 });

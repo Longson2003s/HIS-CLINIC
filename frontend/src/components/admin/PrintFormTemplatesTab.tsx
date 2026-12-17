@@ -18,6 +18,7 @@ import { apiClient } from '@/lib/api';
 import { CLINIC_DEFAULTS } from '@/lib/clinic-defaults';
 import {
   DEFAULT_PRINT_FORM_TEMPLATES,
+  formatPrescriptionUsageForPrint,
   InvoiceFormTemplate,
   OphthalmologyFormTemplate,
   PrescriptionFormTemplate,
@@ -25,6 +26,7 @@ import {
   PrintHeaderTemplate,
   ResolvedPrintFormTemplates,
   resolvePrintFormTemplates,
+  splitPrescriptionUsagePrefix,
 } from '@/lib/print-form-templates';
 
 type SectionKey = 'header' | 'prescription' | 'ophthalmology' | 'invoice';
@@ -260,8 +262,7 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
     form.header.addressOverride.trim() ||
     clinic?.address ||
     CLINIC_DEFAULTS.address;
-  const previewPhone = clinic?.phone || CLINIC_DEFAULTS.phone;
-  const previewHotline = clinic?.secondaryPhone || '';
+  const previewHotline = clinic?.secondaryPhone || CLINIC_DEFAULTS.secondaryPhone;
   const previewWebsite = clinic?.website || '';
   const previewHours = clinic?.workingHours || CLINIC_DEFAULTS.workingHours;
 
@@ -429,16 +430,11 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
                   className="sm:col-span-2"
                 />
                 <FieldInput
-                  label="Nhãn số điện thoại"
-                  value={form.header.phoneLabel}
-                  onChange={(v) => updateHeader('phoneLabel', v)}
-                  placeholder="ĐT"
-                />
-                <FieldInput
                   label="Nhãn số Hotline"
                   value={form.header.hotlineLabel}
                   onChange={(v) => updateHeader('hotlineLabel', v)}
                   placeholder="Hotline"
+                  className="sm:col-span-2"
                 />
                 <FieldInput
                   label="Tiền tố giờ khám bệnh"
@@ -516,6 +512,12 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
                   checked={form.prescription.showBhytRow}
                   onChange={(v) => updatePrescription('showBhytRow', v)}
                 />
+                <FieldToggle
+                  label="Hiện giờ dùng thuốc chi tiết"
+                  checked={form.prescription.showDosageScheduleTimes}
+                  onChange={(v) => updatePrescription('showDosageScheduleTimes', v)}
+                  hint="Tắt để ẩn khung giờ (07:00 - 10:00...) và hiển thị dạng: mỗi lần 1 giọt, trong 7 ngày"
+                />
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -530,9 +532,10 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
                   onChange={(v) => updatePrescription('dobLabel', v)}
                 />
                 <FieldInput
-                  label="Nhãn Cân nặng"
-                  value={form.prescription.weightLabel}
-                  onChange={(v) => updatePrescription('weightLabel', v)}
+                  label="Nhãn Số điện thoại (ĐT)"
+                  value={form.prescription.phoneLabel}
+                  onChange={(v) => updatePrescription('phoneLabel', v)}
+                  placeholder="ĐT:"
                 />
                 <FieldInput
                   label="Nhãn Giới tính"
@@ -599,6 +602,12 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
                     placeholder="Chú ý của bác sĩ:"
                   />
                 )}
+                <FieldInput
+                  label="Ghi chú chân trang (tùy chọn)"
+                  value={form.prescription.footerNote}
+                  onChange={(v) => updatePrescription('footerNote', v)}
+                  placeholder="VD: Xin vui lòng mang theo đơn thuốc khi tái khám."
+                />
               </div>
             </div>
           )}
@@ -888,7 +897,7 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
           <div className="his-print-doc rounded-xl border border-slate-300 bg-white p-4 text-[11px] leading-snug text-black shadow-sm">
             {/* Shared Header Preview */}
             {(section === 'header' || section === 'prescription' || section === 'ophthalmology') && (
-              <div className="mb-2.5 flex items-start justify-between gap-2 border-b border-black pb-2">
+              <div className="mb-2 flex items-start justify-between gap-2">
                 <div className="flex items-start gap-2">
                   {form.header.logoUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -904,7 +913,7 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
                       {form.header.logoBadgeBottom || 'THOẠI'}
                     </div>
                   )}
-                  <div className="text-[9px] leading-[1.3]">
+                  <div className="leading-[1.2]">
                     {(section === 'header' || section === 'prescription') &&
                       form.prescription.showBarcode && (
                         <>
@@ -912,20 +921,25 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
                           <div className="text-[8.5px] font-semibold">79EYE2600001-C</div>
                         </>
                       )}
-                    <div className="text-[10px] font-bold uppercase">{previewClinicName}</div>
-                    <div>{previewAddress}</div>
-                    <div>
-                      {form.header.phoneLabel}: {previewPhone}
-                      {previewHotline ? `  ${form.header.hotlineLabel}: ${previewHotline}` : ''}
+                    <div className="text-[10px] font-bold uppercase leading-tight">
+                      {previewClinicName}
                     </div>
-                    {form.header.showWebsite && previewWebsite && (
-                      <div>Website: {previewWebsite}</div>
-                    )}
-                    {form.header.showWorkingHours && previewHours && (
-                      <div className="italic">
-                        {form.header.workingHoursPrefix} {previewHours}
-                      </div>
-                    )}
+                    <div className="text-[8px] leading-[1.2]">
+                      <div>{previewAddress}</div>
+                      {previewHotline && (
+                        <div>
+                          {form.header.hotlineLabel}: {previewHotline}
+                        </div>
+                      )}
+                      {form.header.showWebsite && previewWebsite && (
+                        <div>Website: {previewWebsite}</div>
+                      )}
+                      {form.header.showWorkingHours && previewHours && (
+                        <div className="italic">
+                          {form.header.workingHoursPrefix} {previewHours}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -955,77 +969,90 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
 
             {/* Prescription Body Preview */}
             {(section === 'header' || section === 'prescription') && (
-              <div className="space-y-2">
-                <div className="text-center text-[15px] font-bold uppercase">
+              <div>
+                <div className="my-3 text-center text-[15px] leading-tight font-bold uppercase">
                   {form.prescription.title}
                 </div>
-                <div className="space-y-0.5 text-[10.5px]">
+                <div className="space-y-0.5 text-[9.5px] leading-[1.25]">
                   <div>
-                    <span className="font-bold">{form.prescription.patientNameLabel}</span>{' '}
+                    <span>{form.prescription.patientNameLabel}</span>{' '}
                     <span className="font-bold uppercase">NGUYỄN THỊ MINH ANH (BN-0001)</span>
                   </div>
                   <div className="grid grid-cols-3 gap-1">
                     <div>
-                      <span className="font-bold">{form.prescription.dobLabel}</span> 06/02/1997 - 29 tuổi
+                      <span>{form.prescription.dobLabel}</span> 06/02/1997 - 29 tuổi
                     </div>
                     <div>
-                      <span className="font-bold">{form.prescription.weightLabel}</span> 50 kg
+                      <span>{form.prescription.phoneLabel}</span> 0901 234 567
                     </div>
                     <div>
-                      <span className="font-bold">{form.prescription.genderLabel}</span> Nữ
+                      <span>{form.prescription.genderLabel}</span> Nữ
                     </div>
                   </div>
                   {form.prescription.showCccdRow && (
                     <div>
-                      <span className="font-bold">{form.prescription.cccdLabel}</span> 079197012345
+                      <span>{form.prescription.cccdLabel}</span> 079197012345
                     </div>
                   )}
                   {form.prescription.showBhytRow && (
                     <div>
-                      <span className="font-bold">{form.prescription.bhytLabel}</span> DN4795121330939
+                      <span>{form.prescription.bhytLabel}</span> DN4795121330939
                     </div>
                   )}
                   <div>
-                    <span className="font-bold">{form.prescription.addressLabel}</span> Quận 3, TP. Hồ Chí Minh
-                  </div>
-                  <div>
-                    <span>{form.prescription.diagnosisLabel}</span>{' '}
-                    <span className="font-bold">2 Mắt: Viêm kết mạc dị ứng - H10.1</span>
+                    <span>{form.prescription.addressLabel}</span> Quận 3, TP. Hồ Chí Minh
                   </div>
                 </div>
 
-                <div className="space-y-1.5 pt-1 text-[10.5px]">
-                  <div>
-                    <div className="flex justify-between font-bold">
-                      <span>1  Fluorometholon (Flumetholon 0,1) 0,1% 5ml</span>
-                      <span>01 Lọ 5 ml</span>
-                    </div>
-                    <div className="pl-4 text-[10px] font-bold">Nhỏ 2 mắt 7 ngày</div>
-                    <div className="pl-4 text-[10px] italic">Nhỏ ngày 4 lần, mỗi lần 1 giọt</div>
-                  </div>
+                <div className="my-2 text-[10.5px] leading-[1.25]">
+                  <span>{form.prescription.diagnosisLabel}</span>{' '}
+                  <span className="font-bold">2 Mắt: Viêm kết mạc dị ứng - H10.1</span>
                 </div>
 
-                <div className="text-[10.5px]">
-                  {!form.prescription.showFooterBox && (
-                    <div>{form.prescription.adviceLabel} Tránh dụi mắt, vệ sinh tay trước khi nhỏ.</div>
-                  )}
-                  <div>{form.prescription.followUpLabel} 11/12/2026</div>
-                </div>
-
-                <div
-                  className={`flex items-end gap-3 pt-2 ${
-                    form.prescription.showFooterBox ? 'justify-between' : 'justify-end'
-                  }`}
-                >
-                  {form.prescription.showFooterBox && (
-                    <div className="min-h-[40px] w-[48%] rounded-[2px] border border-black/50 px-2 py-1 text-[9px] leading-snug">
-                      <div className="font-bold">
-                        {form.prescription.doctorNoteBoxTitle || 'Chú ý của bác sĩ:'}
+                {(() => {
+                  const previewUsage = formatPrescriptionUsageForPrint(
+                    'Nhỏ 2 mắt: 6 lần/ngày (07:00 1 giọt - 10:00 1 giọt - 13:00 1 giọt - 16:00 1 giọt - 19:00 1 giọt - 22:00 1 giọt) - 7 ngày',
+                    form.prescription.showDosageScheduleTimes,
+                  );
+                  const { prefix, rest } = splitPrescriptionUsagePrefix(previewUsage);
+                  return (
+                    <div className="space-y-1 text-[9.5px] leading-[1.25]">
+                      <div>
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-[10.5px] font-bold">
+                            1  Fluorometholon (Flumetholon 0,1) 0,1% 5ml
+                          </span>
+                          <span className="shrink-0 font-normal">01 Lọ 5 ml</span>
+                        </div>
+                        <div className="pl-3.5 text-[9px] italic">
+                          {prefix && <span className="font-bold not-italic">{prefix}</span>}
+                          {rest}
+                        </div>
                       </div>
-                      <div className="italic">Tránh dụi mắt, vệ sinh tay trước khi nhỏ.</div>
                     </div>
-                  )}
-                  <div className="w-40 shrink-0 text-center text-[10px]">
+                  );
+                })()}
+
+                <div className="mt-3 flex items-stretch justify-between gap-3">
+                  <div className="flex w-[48%] flex-col justify-between gap-2">
+                    <div className="space-y-0.5 text-[9.5px] leading-snug">
+                      <div className="font-bold">{form.prescription.followUpLabel} 11/12/2026</div>
+                      {!form.prescription.showFooterBox && (
+                        <div>
+                          {form.prescription.adviceLabel} Tránh dụi mắt, vệ sinh tay trước khi nhỏ.
+                        </div>
+                      )}
+                    </div>
+                    {form.prescription.showFooterBox && (
+                      <div className="min-h-[40px] rounded-[2px] border border-black/50 px-2 py-1 text-[9px] leading-snug">
+                        <div className="font-normal">
+                          {form.prescription.doctorNoteBoxTitle || 'Chú ý của bác sĩ:'}
+                        </div>
+                        <div className="italic">Tránh dụi mắt, vệ sinh tay trước khi nhỏ.</div>
+                      </div>
+                    )}
+                  </div>
+                  <div className="w-40 shrink-0 text-center text-[10px] leading-snug">
                     <div>Ngày 04 tháng 12 năm 2026</div>
                     {form.prescription.signatureTitle && (
                       <div className="font-bold">{form.prescription.signatureTitle}</div>
@@ -1037,6 +1064,12 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
                     </div>
                   </div>
                 </div>
+
+                {form.prescription.footerNote && (
+                  <div className="mt-2 border-t border-black/30 pt-1 text-[9px] italic whitespace-pre-line">
+                    {form.prescription.footerNote}
+                  </div>
+                )}
               </div>
             )}
 
@@ -1088,9 +1121,71 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
                   <div className="font-semibold">{form.ophthalmology.currentRefractionTitle}</div>
                   <div className="font-semibold">{form.ophthalmology.cycloplegicTitle}</div>
                   <div className="font-semibold">{form.ophthalmology.skiascopyTitle}</div>
-                  <div className="pt-1 text-center text-[11px] font-bold uppercase">
+                </div>
+
+                {/* Page 2 Preview: ĐƠN KÍNH with repeated Clinic Header + Patient Info */}
+                <div className="space-y-1.5 border-t border-dashed border-slate-400 pt-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-1.5">
+                      {form.header.logoUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={form.header.logoUrl}
+                          alt="Logo"
+                          className="h-8 w-auto max-w-[44px] shrink-0 object-contain"
+                        />
+                      ) : (
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-emerald-700 bg-emerald-50 text-center text-[7px] leading-tight font-bold text-emerald-800">
+                          {form.header.logoBadgeTop || 'DR'}
+                          <br />
+                          {form.header.logoBadgeBottom || 'THOẠI'}
+                        </div>
+                      )}
+                      <div className="text-[7.5px] leading-[1.2]">
+                        <div className="text-[9px] font-bold uppercase">{previewClinicName}</div>
+                        <div>{previewAddress}</div>
+                        {previewHotline && (
+                          <div>
+                            {form.header.hotlineLabel}: {previewHotline}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-center text-[7.5px] leading-tight">
+                      <div>{form.ophthalmology.formCode}</div>
+                      <div className="font-semibold">BN-0001</div>
+                      <div>{form.ophthalmology.ticketCodeLabel} PK-26001</div>
+                    </div>
+                  </div>
+
+                  <div className="text-center text-[12px] font-bold uppercase">
                     {form.ophthalmology.opticalRxTitle}
                   </div>
+
+                  <div className="space-y-0.5 text-[9.5px]">
+                    <div>
+                      <span className="font-bold">{form.ophthalmology.patientNameLabel}</span>{' '}
+                      <span className="font-bold uppercase">NGUYỄN THỊ MINH ANH (BN-0001)</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      <div>
+                        <span className="font-bold">{form.ophthalmology.dobLabel}</span> 06/02/1997
+                      </div>
+                      <div>
+                        <span className="font-bold">{form.ophthalmology.weightLabel}</span> 50 kg
+                      </div>
+                      <div>
+                        <span className="font-bold">{form.ophthalmology.genderLabel}</span> Nữ
+                      </div>
+                    </div>
+                    <div>
+                      <span className="font-bold">{form.ophthalmology.addressLabel}</span> Quận 3, TP. HCM
+                    </div>
+                    <div>
+                      <span className="font-bold">{form.ophthalmology.diagnosisLabel}</span> Cận thị - H52.1
+                    </div>
+                  </div>
+
                   <div className="flex justify-between text-[9px]">
                     <span className="font-semibold">{form.ophthalmology.renewalTargetsTitle}</span>
                     <span className="font-semibold">{form.ophthalmology.recommendedLensTitle}</span>
@@ -1139,7 +1234,12 @@ export function PrintFormTemplatesTab({ onNotify }: PrintFormTemplatesTabProps) 
                       <div className="text-[10.5px] font-bold uppercase">{previewClinicName}</div>
                       <div>{previewAddress}</div>
                       <div>
-                        {form.header.phoneLabel}: {previewPhone}
+                        {[
+                          previewHotline ? `${form.header.hotlineLabel}: ${previewHotline}` : '',
+                          clinic?.taxCode ? `MST: ${clinic.taxCode}` : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </div>
                       {form.header.showWorkingHours && previewHours && (
                         <div className="italic">

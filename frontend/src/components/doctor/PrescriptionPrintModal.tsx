@@ -6,9 +6,12 @@ import { Code128Barcode } from '@/components/ui/Code128Barcode';
 import { PrintModalPortal } from '@/components/ui/PrintModalPortal';
 import { apiClient } from '@/lib/api';
 import { CLINIC_DEFAULTS } from '@/lib/clinic-defaults';
+import { formatGroupedDiagnoses } from '@/lib/diagnosis';
 import {
+  formatPrescriptionUsageForPrint,
   PrintFormTemplates,
   resolvePrintFormTemplates,
+  splitPrescriptionUsagePrefix,
 } from '@/lib/print-form-templates';
 import { GuardianInfo, Icd10Entry, NationalSyncStatus } from '@/types/his.types';
 
@@ -120,37 +123,14 @@ function formatAgeVi(dob?: string | null, referenceDate?: string): string {
   return `${years} tuổi`;
 }
 
-function formatWeightKg(data: PrintablePrescription): string {
-  const fromRx = data.patientWeightKg != null ? Number(data.patientWeightKg) : 0;
-  const fromVitals =
-    data.visit?.vitalSigns && typeof data.visit.vitalSigns === 'object'
-      ? Number(data.visit.vitalSigns.weight || 0)
-      : 0;
-  const fromPatient = data.patient.weightKg != null ? Number(data.patient.weightKg) : 0;
-  const resolved = fromRx > 0 ? fromRx : fromVitals > 0 ? fromVitals : fromPatient > 0 ? fromPatient : 0;
-  if (!resolved) return '';
-  return `${Number.isInteger(resolved) ? resolved : resolved.toFixed(1)} kg`;
-}
-
 function formatDiagnosisDisplay(
   icd10Codes?: Icd10Entry[] | null,
   preliminaryDiagnosis?: string | null,
 ): string {
-  const icds = icd10Codes || [];
-  const prelim = preliminaryDiagnosis?.trim() || '';
-
-  if (prelim && icds.length > 0) {
-    const missingCodes = icds
-      .map((c) => c.code.trim())
-      .filter((code) => code && !prelim.toUpperCase().includes(code.toUpperCase()));
-    return missingCodes.length > 0 ? `${prelim} - ${missingCodes.join(', ')}` : prelim;
-  }
-
-  if (icds.length > 0) {
-    return icds.map((c) => `${c.name} - ${c.code}`).join('; ');
-  }
-
-  return prelim;
+  return formatGroupedDiagnoses(icd10Codes, {
+    codePosition: 'after',
+    preliminaryDiagnosis,
+  });
 }
 
 function formatMedicineTitle(item: PrintablePrescriptionItem): string {
@@ -236,6 +216,7 @@ export function PrescriptionPrintModal({
 }) {
   const [data, setData] = useState<PrintablePrescription | null>(null);
   const [loading, setLoading] = useState(true);
+  const [hideDosageTimesOverride, setHideDosageTimesOverride] = useState<boolean | null>(null);
 
   useEffect(() => {
     async function load() {
@@ -261,6 +242,11 @@ export function PrescriptionPrintModal({
   const tpl = resolvePrintFormTemplates(data?.clinic?.printFormTemplates);
   const hdr = tpl.header;
   const rxTpl = tpl.prescription;
+  const showDosageScheduleTimes =
+    hideDosageTimesOverride !== null
+      ? !hideDosageTimesOverride
+      : rxTpl.showDosageScheduleTimes;
+  const patientPhone = data?.patient.phone || data?.guardianInfo?.phone || '';
   const clinicTitle =
     hdr.clinicNameOverride.trim() ||
     data?.clinic?.clinicName ||
@@ -283,7 +269,16 @@ export function PrescriptionPrintModal({
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-[#0E7490]/50">
+              <input
+                type="checkbox"
+                checked={!showDosageScheduleTimes}
+                onChange={(e) => setHideDosageTimesOverride(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-slate-300 accent-[#0E7490]"
+              />
+              <span>Ẩn giờ dùng thuốc</span>
+            </label>
             <button
               type="button"
               onClick={() => window.print()}
@@ -309,7 +304,7 @@ export function PrescriptionPrintModal({
         ) : (
           <div className="his-print-doc text-[13px] leading-snug text-black">
             {/* Header Row (OP004_BYT standard with top-left Barcode + Clinic Info and top-right QR) */}
-            <div className="mb-3 flex items-start justify-between gap-4 border-b border-black pb-2 print:mb-2.5">
+            <div className="flex items-start justify-between gap-4">
               <div className="flex items-start gap-3">
                 {hdr.logoUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -325,7 +320,7 @@ export function PrescriptionPrintModal({
                     {hdr.logoBadgeBottom || 'THOẠI'}
                   </div>
                 )}
-                <div className="text-[10.5px] leading-[1.32]">
+                <div className="leading-[1.25]">
                   {rxTpl.showBarcode && (
                     <>
                       <Code128Barcode
@@ -338,26 +333,28 @@ export function PrescriptionPrintModal({
                       </div>
                     </>
                   )}
-                  <div className="mt-0.5 text-[11.5px] font-bold uppercase">{clinicTitle}</div>
-                  {clinicAddress && <div>{clinicAddress}</div>}
-                  <div>
-                    {data.clinic?.phone || CLINIC_DEFAULTS.phone
-                      ? `${hdr.phoneLabel}: ${data.clinic?.phone || CLINIC_DEFAULTS.phone}`
-                      : ''}
-                    {data.clinic?.secondaryPhone
-                      ? `  ${hdr.hotlineLabel}: ${data.clinic.secondaryPhone}`
-                      : ''}
+                  <div className="mt-0.5 text-[11.5px] font-bold uppercase leading-tight">
+                    {clinicTitle}
                   </div>
-                  {hdr.showWebsite && data.clinic?.website && (
-                    <div>Website: {data.clinic.website}</div>
-                  )}
-                  {hdr.showWorkingHours &&
-                    (data.clinic?.workingHours || CLINIC_DEFAULTS.workingHours) && (
-                      <div className="italic">
-                        {hdr.workingHoursPrefix}{' '}
-                        {data.clinic?.workingHours || CLINIC_DEFAULTS.workingHours}
+                  <div className="text-[9px] leading-[1.25]">
+                    {clinicAddress && <div>{clinicAddress}</div>}
+                    {(data.clinic?.secondaryPhone || CLINIC_DEFAULTS.secondaryPhone) && (
+                      <div>
+                        {hdr.hotlineLabel}:{' '}
+                        {data.clinic?.secondaryPhone || CLINIC_DEFAULTS.secondaryPhone}
                       </div>
                     )}
+                    {hdr.showWebsite && data.clinic?.website && (
+                      <div>Website: {data.clinic.website}</div>
+                    )}
+                    {hdr.showWorkingHours &&
+                      (data.clinic?.workingHours || CLINIC_DEFAULTS.workingHours) && (
+                        <div className="italic">
+                          {hdr.workingHoursPrefix}{' '}
+                          {data.clinic?.workingHours || CLINIC_DEFAULTS.workingHours}
+                        </div>
+                      )}
+                  </div>
                 </div>
               </div>
 
@@ -379,7 +376,7 @@ export function PrescriptionPrintModal({
             </div>
 
             {/* Document Title */}
-            <h1 className="mb-3 text-center text-[20px] font-bold tracking-wide uppercase print:mb-2.5">
+            <h1 className="my-4 text-center text-[20px] leading-tight font-bold tracking-wide uppercase print:my-4">
               {rxTpl.title}
               {data.prescriptionType === 'n'
                 ? ' GÂY NGHIỆN (N)'
@@ -389,129 +386,154 @@ export function PrescriptionPrintModal({
             </h1>
 
             {/* Patient & Clinical Administrative Block */}
-            <div className="his-print-avoid-break mb-3.5 space-y-1 text-[13px] leading-[1.45]">
+            <div className="his-print-avoid-break space-y-0.5 text-[11.5px] leading-[1.25]">
               <div>
-                <span className="font-bold">{rxTpl.patientNameLabel}</span>{' '}
-                <span className="text-[14px] font-bold uppercase">
+                <span>{rxTpl.patientNameLabel}</span>{' '}
+                <span className="text-[12px] font-bold uppercase">
                   {data.patient.fullName} ({data.patient.patientCode})
                 </span>
               </div>
 
               <div className="grid grid-cols-12 gap-2">
                 <div className="col-span-5">
-                  <span className="font-bold">{rxTpl.dobLabel}</span>{' '}
+                  <span>{rxTpl.dobLabel}</span>{' '}
                   {formatDobVi(data.patient.dob)} - {formatAgeVi(data.patient.dob, data.createdAt)}
                 </div>
                 <div className="col-span-4">
-                  <span className="font-bold">{rxTpl.weightLabel}</span> {formatWeightKg(data)}
+                  <span>{rxTpl.phoneLabel}</span> {patientPhone}
                 </div>
                 <div className="col-span-3">
-                  <span className="font-bold">{rxTpl.genderLabel}</span> {genderLabel}
+                  <span>{rxTpl.genderLabel}</span> {genderLabel}
                 </div>
               </div>
 
               {rxTpl.showCccdRow && (
                 <div>
-                  <span className="font-bold">{rxTpl.cccdLabel}</span> {data.patient.cccd || ''}
+                  <span>{rxTpl.cccdLabel}</span> {data.patient.cccd || ''}
                 </div>
               )}
 
               {rxTpl.showBhytRow && data.patient.healthInsuranceNo && (
                 <div>
-                  <span className="font-bold">{rxTpl.bhytLabel}</span>{' '}
+                  <span>{rxTpl.bhytLabel}</span>{' '}
                   {data.patient.healthInsuranceNo}
                 </div>
               )}
 
               <div>
-                <span className="font-bold">{rxTpl.addressLabel}</span> {data.patient.address || ''}
-              </div>
-
-              <div>
-                <span>{rxTpl.diagnosisLabel}</span>{' '}
-                <span className="font-bold">
-                  {formatDiagnosisDisplay(data.icd10Codes, data.visit?.preliminaryDiagnosis)}
-                </span>
+                <span>{rxTpl.addressLabel}</span> {data.patient.address || ''}
               </div>
             </div>
 
-            {/* Medicine List (Open OP004_BYT typographic list) */}
-            <div className="mb-4 space-y-3">
+            {/* Diagnosis Block */}
+            <div className="his-print-avoid-break my-3 text-[13px] leading-[1.3] print:my-3">
+              <span>{rxTpl.diagnosisLabel}</span>{' '}
+              <span className="font-bold">
+                {formatDiagnosisDisplay(data.icd10Codes, data.visit?.preliminaryDiagnosis)}
+              </span>
+            </div>
+
+            {/* Medicine List (Open OP004_BYT typographic list - compact font & spacing, flows naturally across pages) */}
+            <div className="mb-2 space-y-1.5">
               {data.items.map((item, idx) => {
-                const routeDays = formatRouteAndDaysLine(item);
-                const usage = item.usageInstruction.trim();
-                const showRouteDays =
-                  Boolean(routeDays) && usage.toLowerCase() !== routeDays.toLowerCase();
+                const usage = formatPrescriptionUsageForPrint(
+                  item.usageInstruction,
+                  showDosageScheduleTimes,
+                );
+                const displayUsage = usage || formatRouteAndDaysLine(item);
+                const { prefix: usagePrefix, rest: usageRest } =
+                  splitPrescriptionUsagePrefix(displayUsage);
 
                 return (
                   <div key={item.id} className="his-print-avoid-break">
-                    <div className="flex items-baseline justify-between gap-4">
-                      <div className="flex min-w-0 items-baseline gap-2">
-                        <span className="w-5 shrink-0 text-[14px] font-bold">{idx + 1}</span>
-                        <span className="text-[14px] font-bold">{formatMedicineTitle(item)}</span>
+                    <div className="flex items-baseline justify-between gap-4 leading-[1.25]">
+                      <div className="flex min-w-0 items-baseline gap-1.5">
+                        <span className="w-4 shrink-0 text-[13.5px] font-bold">{idx + 1}</span>
+                        <span className="text-[13.5px] font-bold">{formatMedicineTitle(item)}</span>
                       </div>
-                      <div className="shrink-0 text-[14px] font-bold whitespace-nowrap tabular-nums">
+                      <div className="shrink-0 text-[12px] font-normal whitespace-nowrap tabular-nums">
                         {formatQuantityUnit(item)}
                       </div>
                     </div>
 
-                    {showRouteDays && (
-                      <div className="mt-0.5 pl-7 text-[12.5px] font-bold leading-snug">
-                        {routeDays}
+                    {displayUsage && (
+                      <div className="pl-[22px] text-[11px] italic leading-[1.2]">
+                        {usagePrefix && (
+                          <span className="font-bold not-italic">{usagePrefix}</span>
+                        )}
+                        {usageRest}
                       </div>
-                    )}
-
-                    {usage && (
-                      <div className="mt-0.5 pl-7 text-[12.5px] italic leading-snug">{usage}</div>
                     )}
                   </div>
                 );
               })}
             </div>
 
-            {/* Follow-up (and Advice fallback if Doctor Note Box is hidden) */}
-            {(data.followUpDate || (!rxTpl.showFooterBox && doctorNote)) && (
-              <div className="his-print-avoid-break mb-3 space-y-1 text-[13.5px]">
-                {!rxTpl.showFooterBox && doctorNote && (
-                  <div>
-                    {rxTpl.adviceLabel} {doctorNote}
+            {/* Bottom Row: Follow-up (aligned with Date) + Doctor Note Box (bottom-left) + Date & Doctor Signature (bottom-right) */}
+            {(() => {
+              const hasLeftColumn = Boolean(
+                data.followUpDate || rxTpl.showFooterBox || (!rxTpl.showFooterBox && doctorNote),
+              );
+              return (
+                <div
+                  className={`his-print-avoid-break mt-4 flex items-stretch gap-6 print:mt-3.5 ${
+                    hasLeftColumn ? 'justify-between' : 'justify-end'
+                  }`}
+                >
+                  {hasLeftColumn && (
+                    <div className="flex w-[48%] max-w-[330px] flex-col justify-between gap-2.5">
+                      {(data.followUpDate || (!rxTpl.showFooterBox && doctorNote)) && (
+                        <div className="space-y-0.5 text-[12.5px] leading-snug">
+                          {data.followUpDate && (
+                            <div className="font-bold">
+                              {rxTpl.followUpLabel} {formatDobVi(data.followUpDate)}
+                            </div>
+                          )}
+                          {!rxTpl.showFooterBox && doctorNote && (
+                            <div className="text-[11.5px]">
+                              {rxTpl.adviceLabel} {doctorNote}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {rxTpl.showFooterBox && (
+                        <div
+                          className={`min-h-[52px] rounded-[3px] border border-black/50 px-2.5 py-1.5 text-[11.5px] leading-[1.4] text-black ${
+                            !data.followUpDate ? 'mt-auto' : ''
+                          }`}
+                        >
+                          <div className={`${doctorNote ? 'mb-0.5 ' : ''}text-[11px] font-normal`}>
+                            {rxTpl.doctorNoteBoxTitle || 'Chú ý của bác sĩ:'}
+                          </div>
+                          {doctorNote && (
+                            <div className="whitespace-pre-line break-words italic">
+                              {doctorNote}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="w-60 shrink-0 text-center text-[13px] leading-snug">
+                    <div>{formatDateVi(data.createdAt)}</div>
+                    {rxTpl.signatureTitle && (
+                      <div className="mt-0.5 font-bold">{rxTpl.signatureTitle}</div>
+                    )}
+                    <div className="mt-14 font-bold print:mt-12">
+                      {formatDoctorSignatureName(data.doctor.fullName, rxTpl.doctorPrefix)}
+                    </div>
                   </div>
-                )}
-                {data.followUpDate && (
-                  <div>
-                    {rxTpl.followUpLabel} {formatDobVi(data.followUpDate)}
-                  </div>
-                )}
+                </div>
+              );
+            })()}
+
+            {rxTpl.footerNote && (
+              <div className="his-print-avoid-break mt-4 border-t border-black/40 pt-1.5 text-[11px] italic whitespace-pre-line">
+                {rxTpl.footerNote}
               </div>
             )}
-
-            {/* Bottom Row: Compact Doctor Note Box (bottom-left) + Date & Doctor Signature (bottom-right) */}
-            <div
-              className={`his-print-avoid-break mt-6 flex items-end gap-6 print:mt-5 ${
-                rxTpl.showFooterBox ? 'justify-between' : 'justify-end'
-              }`}
-            >
-              {rxTpl.showFooterBox && (
-                <div className="min-h-[52px] w-[48%] max-w-[330px] rounded-[3px] border border-black/50 px-2.5 py-1.5 text-[11.5px] leading-[1.4] text-black">
-                  <div className="mb-0.5 text-[11px] font-bold">
-                    {rxTpl.doctorNoteBoxTitle || 'Chú ý của bác sĩ:'}
-                  </div>
-                  {doctorNote && (
-                    <div className="whitespace-pre-line break-words italic">{doctorNote}</div>
-                  )}
-                </div>
-              )}
-
-              <div className="w-60 shrink-0 text-center text-[13px]">
-                <div>{formatDateVi(data.createdAt)}</div>
-                {rxTpl.signatureTitle && (
-                  <div className="mt-0.5 font-bold">{rxTpl.signatureTitle}</div>
-                )}
-                <div className="mt-14 font-bold print:mt-12">
-                  {formatDoctorSignatureName(data.doctor.fullName, rxTpl.doctorPrefix)}
-                </div>
-              </div>
-            </div>
           </div>
         )}
       </div>

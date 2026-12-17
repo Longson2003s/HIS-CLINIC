@@ -110,11 +110,15 @@ export class PrescriptionsService {
       );
     }
     const hasPrimaryIcd = params.icd10Codes.some((c) => c.is_primary);
-    const normalizedIcd10 = params.icd10Codes.map((c, idx) => ({
-      code: c.code.trim().toUpperCase(),
-      name: c.name.trim(),
-      is_primary: hasPrimaryIcd ? Boolean(c.is_primary) : idx === 0,
-    }));
+    const normalizedIcd10 = params.icd10Codes.map((c, idx) => {
+      const side = c.eye_side?.trim().toUpperCase();
+      return {
+        code: c.code.trim().toUpperCase(),
+        name: c.name.trim(),
+        is_primary: hasPrimaryIcd ? Boolean(c.is_primary) : idx === 0,
+        ...(side === 'OD' || side === 'OS' || side === 'OU' ? { eye_side: side } : {}),
+      };
+    });
 
     // Rule 2: Medicines & national_drug_code validation
     if (!params.items || params.items.length === 0) {

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Eye, Glasses, History, Printer, X } from 'lucide-react';
 import { apiClient } from '@/lib/api';
+import { formatGroupedDiagnoses } from '@/lib/diagnosis';
 import {
   EyeExamRecord,
   Icd10Entry,
@@ -173,7 +174,7 @@ export function PatientEyeHistoryModal({
                       <div className="font-bold text-slate-700">Chẩn đoán ICD-10:</div>
                       <div className="mt-0.5 text-slate-600">
                         {Array.isArray(v.finalIcd10Codes) && v.finalIcd10Codes.length > 0
-                          ? v.finalIcd10Codes.map((c) => `${c.code} - ${c.name}`).join('; ')
+                          ? formatGroupedDiagnoses(v.finalIcd10Codes, { codePosition: 'before' })
                           : v.eyeExam?.conclusion || '—'}
                       </div>
                       {(v.eyeExam?.iopOd != null || v.eyeExam?.iopOs != null) && (

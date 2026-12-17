@@ -668,6 +668,16 @@ export class BillingService {
       }
     }
     for (const targetVisitId of examVisitIds) {
+      const remainingUnpaidExam = await tx.serviceOrder.count({
+        where: {
+          visitId: targetVisitId,
+          isPaid: false,
+          status: { not: 'CANCELLED' },
+          service: { category: ServiceCategory.EXAMINATION },
+        },
+      });
+      if (remainingUnpaidExam > 0) continue;
+
       const visit = await tx.visit.findUnique({ where: { id: targetVisitId } });
       if (visit) {
         await tx.visit.update({

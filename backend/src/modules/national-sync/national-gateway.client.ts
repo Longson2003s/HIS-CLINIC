@@ -66,8 +66,30 @@ export class NationalGatewayClient {
     const genderCode = patient.gender === 'MALE' ? 2 : patient.gender === 'FEMALE' ? 3 : 1;
 
     const icdList = Array.isArray(prescription.icd10Codes)
-      ? (prescription.icd10Codes as { code: string; name: string; is_primary?: boolean }[])
+      ? (prescription.icd10Codes as {
+          code: string;
+          name: string;
+          is_primary?: boolean;
+          eye_side?: string | null;
+        }[])
       : [];
+
+    const formatDiagnosisNameWithEyeSide = (name: string, eyeSide?: string | null) => {
+      const trimmed = name.trim();
+      const side = eyeSide?.trim().toUpperCase();
+      const sideLabel =
+        side === 'OD' ? 'Mắt phải' : side === 'OS' ? 'Mắt trái' : side === 'OU' ? '2 mắt' : '';
+      if (!sideLabel) return trimmed;
+      const lower = trimmed.toLowerCase();
+      if (
+        (side === 'OD' && (lower.includes('mắt phải') || /\b(mp|od)\b/i.test(trimmed))) ||
+        (side === 'OS' && (lower.includes('mắt trái') || /\b(mt|os)\b/i.test(trimmed))) ||
+        (side === 'OU' && (lower.includes('2 mắt') || lower.includes('hai mắt') || /\bou\b/i.test(trimmed)))
+      ) {
+        return trimmed;
+      }
+      return `${trimmed} (${sideLabel})`;
+    };
 
     const guardian =
       prescription.guardianInfo && typeof prescription.guardianInfo === 'object'
@@ -97,7 +119,7 @@ export class NationalGatewayClient {
         : null,
       chan_doan: icdList.map((icd) => ({
         ma_chan_doan: icd.code,
-        ten_chan_doan: icd.name,
+        ten_chan_doan: formatDiagnosisNameWithEyeSide(icd.name, icd.eye_side),
         ket_luan: icd.is_primary ? 'Bệnh chính' : 'Bệnh kèm theo',
       })),
       thong_tin_don_thuoc: prescription.items.map((item) => ({

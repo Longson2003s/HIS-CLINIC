@@ -10,6 +10,7 @@ import * as bcrypt from 'bcryptjs';
 import { encryptSecret } from '../src/common/utils/crypto.util';
 import { officialMedicines } from './data/official-medicines';
 import { officialLensBrands, officialLensProducts } from './data/official-optical-lenses';
+import { officialEyeIcd10 } from './data/official-icd10-eye';
 
 const prisma = new PrismaClient();
 
@@ -253,42 +254,24 @@ async function main() {
     },
   });
 
-  // 5. ICD-10 Chuyên khoa Mắt (Chương VII: Bệnh mắt và phần phụ của mắt H00–H59)
-  const eyeIcd10 = [
-    { code: 'H52.1', nameVi: 'Cận thị', nameEn: 'Myopia', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H52.2', nameVi: 'Loạn thị', nameEn: 'Astigmatism', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H52.0', nameVi: 'Viễn thị', nameEn: 'Hypermetropia', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H52.4', nameVi: 'Lão thị', nameEn: 'Presbyopia', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H52.3', nameVi: 'Bất đồng khúc xạ và bất đồng ảnh', nameEn: 'Anisometropia and aniseikonia', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H52.7', nameVi: 'Rối loạn khúc xạ, không đặc hiệu', nameEn: 'Disorder of refraction, unspecified', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H53.0', nameVi: 'Nhược thị do mất kích thích (Nhược thị)', nameEn: 'Amblyopia ex anopsia', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H53.1', nameVi: 'Rối loạn thị giác chủ quan (Mỏi điều tiết)', nameEn: 'Subjective visual disturbances', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H04.1', nameVi: 'Các rối loạn khác của tuyến lệ (Hội chứng khô mắt)', nameEn: 'Other disorders of lacrimal gland (Dry eye)', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H10.9', nameVi: 'Viêm kết mạc, không đặc hiệu', nameEn: 'Conjunctivitis, unspecified', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H10.1', nameVi: 'Viêm kết mạc dị ứng cấp', nameEn: 'Acute atopic conjunctivitis', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H00.0', nameVi: 'Lẹo và viêm sâu khác của mí mắt', nameEn: 'Hordeolum and other deep inflammation of eyelid', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H00.1', nameVi: 'Chắp mí mắt', nameEn: 'Chalazion', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H01.0', nameVi: 'Viêm bờ mi', nameEn: 'Blepharitis', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H11.0', nameVi: 'Mộng thịt (Pterygium)', nameEn: 'Pterygium', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H11.3', nameVi: 'Xuất huyết kết mạc', nameEn: 'Conjunctival haemorrhage', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H16.9', nameVi: 'Viêm giác mạc, không đặc hiệu', nameEn: 'Keratitis, unspecified', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H25.9', nameVi: 'Đục thủy tinh thể tuổi già, không đặc hiệu', nameEn: 'Senile cataract, unspecified', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H26.9', nameVi: 'Đục thủy tinh thể khác, không đặc hiệu', nameEn: 'Cataract, unspecified', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H40.1', nameVi: 'Glôcôm góc mở nguyên phát', nameEn: 'Primary open-angle glaucoma', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H40.2', nameVi: 'Glôcôm góc đóng nguyên phát', nameEn: 'Primary angle-closure glaucoma', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H40.0', nameVi: 'Nghi ngờ Glôcôm (Tăng nhãn áp)', nameEn: 'Glaucoma suspect', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H35.3', nameVi: 'Thoái hóa hoàng điểm và cực sau (AMD)', nameEn: 'Degeneration of macula and posterior pole', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H36.0', nameVi: 'Bệnh võng mạc đái tháo đường', nameEn: 'Diabetic retinopathy', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H43.3', nameVi: 'Đục dịch kính khác (Ruồi bay)', nameEn: 'Other vitreous opacities', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'H50.9', nameVi: 'Lác mắt, không đặc hiệu', nameEn: 'Strabismus, unspecified', chapter: 'Bệnh mắt và phần phụ của mắt' },
-    { code: 'T15.0', nameVi: 'Dị vật ở giác mạc', nameEn: 'Foreign body on cornea', chapter: 'Chấn thương mắt' },
-    { code: 'T15.1', nameVi: 'Dị vật ở túi cùng kết mạc', nameEn: 'Foreign body in conjunctival sac', chapter: 'Chấn thương mắt' },
-  ];
-
-  for (const icd of eyeIcd10) {
+  // 5. ICD-10 Chuyên khoa Mắt (Chương VII đầy đủ H00–H59 từ Tong_hop_ICD10_Chuong_VII_H00-H59.xlsx: 307 mã + 2 mã dị vật mắt T15)
+  const supersededIcdCodes = officialEyeIcd10
+    .filter((icd) => icd.code.endsWith('*'))
+    .map((icd) => icd.code.slice(0, -1));
+  if (supersededIcdCodes.length > 0) {
+    await prisma.icd10Catalog.deleteMany({
+      where: { code: { in: supersededIcdCodes } },
+    });
+  }
+  for (const icd of officialEyeIcd10) {
     await prisma.icd10Catalog.upsert({
       where: { code: icd.code },
-      update: { nameVi: icd.nameVi, nameEn: icd.nameEn, chapter: icd.chapter },
+      update: {
+        nameVi: icd.nameVi,
+        nameEn: icd.nameEn,
+        chapter: icd.chapter,
+        isActive: true,
+      },
       create: icd,
     });
   }

@@ -135,6 +135,7 @@ export class ReceptionService {
     roomId?: string;
     doctorId?: string;
     examServiceId?: string;
+    examServiceIds?: string[];
     actorDoctorId?: string | null;
   }) {
     const clinicConfig = await this.prisma.clinicConfig.findFirst({ where: { isActive: true } });
@@ -186,23 +187,60 @@ export class ReceptionService {
       }
     }
 
-    const examService = params.examServiceId
-      ? await this.prisma.service.findUnique({ where: { id: params.examServiceId } })
-      : await this.prisma.service.findFirst({
-          where: {
-            category: ServiceCategory.EXAMINATION,
-            isActive: true,
-            OR: [{ defaultRoomId: room.id }, { defaultRoomId: null }],
-          },
-          orderBy: { defaultRoomId: 'asc' },
-        });
+    const requestedExamIds = Array.from(
+      new Set(
+        [
+          ...(params.examServiceIds ?? []),
+          ...(params.examServiceId ? [params.examServiceId] : []),
+        ].filter((id): id is string => Boolean(id && id.trim())),
+      ),
+    );
+
+    let examServices: {
+      id: string;
+      name?: string;
+      unitPrice: Prisma.Decimal;
+      category?: ServiceCategory;
+    }[] = [];
+
+    if (requestedExamIds.length > 0) {
+      const found = await this.prisma.service.findMany({
+        where: { id: { in: requestedExamIds }, isActive: true },
+      });
+      const byId = new Map(found.map((svc) => [svc.id, svc]));
+      const missingIds = requestedExamIds.filter((id) => !byId.has(id));
+      if (missingIds.length > 0) {
+        throw new NotFoundException('Dịch vụ công khám không tồn tại hoặc đã ngừng sử dụng');
+      }
+      examServices = requestedExamIds.map((id) => byId.get(id)!);
+      const nonExam = examServices.find(
+        (svc) => svc.category !== undefined && svc.category !== ServiceCategory.EXAMINATION,
+      );
+      if (nonExam) {
+        throw new BadRequestException(
+          `Dịch vụ "${nonExam.name || nonExam.id}" không thuộc nhóm Công khám (EXAMINATION)`,
+        );
+      }
+    } else {
+      const defaultExamService = await this.prisma.service.findFirst({
+        where: {
+          category: ServiceCategory.EXAMINATION,
+          isActive: true,
+          OR: [{ defaultRoomId: room.id }, { defaultRoomId: null }],
+        },
+        orderBy: { defaultRoomId: 'asc' },
+      });
+      if (defaultExamService) {
+        examServices = [defaultExamService];
+      }
+    }
 
     const requireExamPayment = clinicConfig?.requireExamPaymentBeforeConsult ?? true;
     const initialStatus: VisitStatus = requireExamPayment
       ? VisitStatus.WAITING_PAYMENT_EXAM
       : VisitStatus.WAITING_FOR_DOCTOR;
 
-    return { room, doctorId, examService, initialStatus };
+    return { room, doctorId, examServices, initialStatus };
   }
 
   private async createVisitInTx(
@@ -213,7 +251,7 @@ export class ReceptionService {
       doctorId: string | null;
       actorId: string;
       initialStatus: VisitStatus;
-      examService: { id: string; unitPrice: Prisma.Decimal } | null;
+      examServices: { id: string; name?: string; unitPrice: Prisma.Decimal }[];
       chiefComplaint?: string;
       vitalSigns?: Record<string, unknown>;
     },
@@ -262,19 +300,23 @@ export class ReceptionService {
       },
     });
 
-    if (params.examService) {
-      const orderCode = `CD${compactDate}-${String(seq).padStart(4, '0')}-K`;
+    for (let idx = 0; idx < params.examServices.length; idx += 1) {
+      const examService = params.examServices[idx];
+      const suffix = idx === 0 ? 'K' : `K${idx + 1}`;
+      const orderCode = `CD${compactDate}-${String(seq).padStart(4, '0')}-${suffix}`;
       await tx.serviceOrder.create({
         data: {
           orderCode,
           visitId: visit.id,
-          serviceId: params.examService.id,
+          serviceId: examService.id,
           orderedById: params.actorId,
           assignedRoomId: params.roomId,
           quantity: 1,
-          unitPrice: params.examService.unitPrice,
-          totalPrice: params.examService.unitPrice,
-          clinicalIndication: 'Công khám bệnh ngoại trú',
+          unitPrice: examService.unitPrice,
+          totalPrice: examService.unitPrice,
+          clinicalIndication: examService.name
+            ? `Công khám: ${examService.name}`
+            : 'Công khám bệnh ngoại trú',
           isPaid: false,
           status: 'ORDERED',
         },
@@ -301,10 +343,11 @@ export class ReceptionService {
       }
     }
 
-    const { room, doctorId, examService, initialStatus } = await this.resolveVisitRouting({
+    const { room, doctorId, examServices, initialStatus } = await this.resolveVisitRouting({
       roomId: dto.roomId,
       doctorId: dto.doctorId,
       examServiceId: dto.examServiceId,
+      examServiceIds: dto.examServiceIds,
       actorDoctorId: actor.doctorId,
     });
 
@@ -344,7 +387,7 @@ export class ReceptionService {
         doctorId,
         actorId: actor.id,
         initialStatus,
-        examService,
+        examServices,
         chiefComplaint: dto.chiefComplaint,
         vitalSigns: Object.keys(mergedVitals).length > 0 ? mergedVitals : undefined,
       });
@@ -377,6 +420,7 @@ export class ReceptionService {
           roomCode: room.code,
           queueNumber: visit.queueNumber,
           status: visit.status,
+          examServiceIds: examServices.map((s) => s.id),
           autoCreatedWithPatient: true,
         },
         ipAddress,
@@ -537,10 +581,11 @@ export class ReceptionService {
     const patient = await this.prisma.patient.findUnique({ where: { id: dto.patientId } });
     if (!patient) throw new NotFoundException('Không tìm thấy hồ sơ bệnh nhân');
 
-    const { room, doctorId, examService, initialStatus } = await this.resolveVisitRouting({
+    const { room, doctorId, examServices, initialStatus } = await this.resolveVisitRouting({
       roomId: dto.roomId,
       doctorId: dto.doctorId,
       examServiceId: dto.examServiceId,
+      examServiceIds: dto.examServiceIds,
     });
 
     const createdVisit = await this.prisma.$transaction((tx) =>
@@ -550,7 +595,7 @@ export class ReceptionService {
         doctorId,
         actorId,
         initialStatus,
-        examService,
+        examServices,
         chiefComplaint: dto.chiefComplaint,
         vitalSigns: dto.vitalSigns,
       }),
@@ -567,6 +612,7 @@ export class ReceptionService {
         roomCode: room.code,
         queueNumber: createdVisit.queueNumber,
         status: createdVisit.status,
+        examServiceIds: examServices.map((s) => s.id),
       },
       ipAddress,
     });

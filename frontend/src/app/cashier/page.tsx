@@ -482,6 +482,34 @@ export default function CashierPage() {
     setCollectNotes('');
   }
 
+  function openCollectExamGroupModal(orders: PendingOrder[]) {
+    if (orders.length === 0) return;
+    if (orders.length === 1) {
+      openCollectOrderModal(orders[0], 'EXAMINATION');
+      return;
+    }
+    const first = orders[0];
+    const subtotal = orders.reduce((sum, o) => sum + Number(o.totalPrice), 0);
+    setCollectTarget({
+      title: `${first.visit.patient.fullName} (${first.visit.visitCode})`,
+      subtitle: `${orders.length} dịch vụ Công khám · ${first.visit.room.name}`,
+      visitId: first.visit.id,
+      patientId: first.visit.patient.id,
+      invoiceType: 'EXAMINATION',
+      serviceOrderIds: orders.map((o) => o.id),
+      subtotal,
+      itemsPreview: orders.map((o) => ({
+        label: `${o.service.name} (${o.orderCode})`,
+        amount: Number(o.totalPrice),
+        category: 'EXAM' as const,
+      })),
+    });
+    setCollectMethod('CASH');
+    setCollectDiscount('0');
+    setCollectCashGiven(String(subtotal));
+    setCollectNotes('');
+  }
+
   function openCollectPrescriptionModal(rx: PendingPrescription) {
     setCollectTarget({
       title: `${rx.patient.fullName} (${rx.visit.visitCode})`,
@@ -735,6 +763,23 @@ export default function CashierPage() {
   }, [patientSummaries, pendingSearch]);
 
   const filteredExamOrders = (pending?.examinationOrders || []).filter(filterPendingOrder);
+  const groupedExamVisits = useMemo(() => {
+    const map = new Map<string, { visit: PendingOrder['visit']; orders: PendingOrder[]; totalPrice: number }>();
+    for (const order of filteredExamOrders) {
+      const existing = map.get(order.visit.id);
+      if (existing) {
+        existing.orders.push(order);
+        existing.totalPrice += Number(order.totalPrice);
+      } else {
+        map.set(order.visit.id, {
+          visit: order.visit,
+          orders: [order],
+          totalPrice: Number(order.totalPrice),
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [filteredExamOrders]);
   const filteredClsOrders = (pending?.clsOrders || []).filter(filterPendingOrder);
   const filteredPrescriptions = (pending?.unpaidPrescriptions || []).filter((rx) => {
     const q = pendingSearch.trim().toLowerCase();
@@ -1296,14 +1341,68 @@ export default function CashierPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {(tab === 'exam' ? filteredExamOrders : filteredClsOrders).length === 0 ? (
+              {tab === 'exam' ? (
+                groupedExamVisits.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="px-4 py-8 text-center text-xs text-slate-500">
+                      Không có khoản chờ thu nào.
+                    </td>
+                  </tr>
+                ) : (
+                  groupedExamVisits.map((group) => (
+                    <tr key={group.visit.id}>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-slate-900">
+                          {group.visit.patient.fullName}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {group.visit.visitCode} • SĐT: {group.visit.patient.phone} •{' '}
+                          {group.visit.room.name}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="space-y-1">
+                          {group.orders.map((order) => (
+                            <div key={order.id} className="flex flex-wrap items-center gap-2">
+                              <span className="font-medium text-slate-800">{order.service.name}</span>
+                              <span className="font-mono text-[11px] text-slate-500">
+                                {order.orderCode}
+                              </span>
+                              {group.orders.length > 1 && (
+                                <span className="font-mono text-[11px] text-slate-600 tabular-nums">
+                                  ({Number(order.totalPrice).toLocaleString('vi-VN')} đ)
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right font-bold text-teal-700 tabular-nums">
+                        {group.totalPrice.toLocaleString('vi-VN')} đ
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => openCollectExamGroupModal(group.orders)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-teal-700"
+                        >
+                          <Banknote className="h-3.5 w-3.5" />
+                          {group.orders.length > 1
+                            ? `Thu ${group.orders.length} DV & In phiếu`
+                            : 'Thu tiền & In phiếu'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )
+              ) : filteredClsOrders.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="px-4 py-8 text-center text-xs text-slate-500">
                     Không có khoản chờ thu nào.
                   </td>
                 </tr>
               ) : (
-                (tab === 'exam' ? filteredExamOrders : filteredClsOrders).map((order) => (
+                filteredClsOrders.map((order) => (
                   <tr key={order.id}>
                     <td className="px-4 py-3">
                       <div className="font-semibold text-slate-900">
@@ -1324,9 +1423,7 @@ export default function CashierPage() {
                     <td className="px-4 py-3 text-right">
                       <button
                         type="button"
-                        onClick={() =>
-                          openCollectOrderModal(order, tab === 'exam' ? 'EXAMINATION' : 'CLS')
-                        }
+                        onClick={() => openCollectOrderModal(order, 'CLS')}
                         className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-teal-700"
                       >
                         <Banknote className="h-3.5 w-3.5" /> Thu tiền & In phiếu

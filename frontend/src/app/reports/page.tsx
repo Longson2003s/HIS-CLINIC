@@ -255,6 +255,9 @@ interface Icd10ReportData {
     totalCases: number;
     primaryCases: number;
     secondaryCases: number;
+    odCases?: number;
+    osCases?: number;
+    ouCases?: number;
     percentage: number;
   }[];
 }
@@ -1607,6 +1610,9 @@ export default function ReportsDashboardPage() {
                 <th className="px-4 py-3">Tên mặt bệnh</th>
                 <th className="px-4 py-3 text-right">Bệnh chính</th>
                 <th className="px-4 py-3 text-right">Bệnh kèm</th>
+                <th className="px-3 py-3 text-right text-sky-700">Mắt phải</th>
+                <th className="px-3 py-3 text-right text-violet-700">Mắt trái</th>
+                <th className="px-3 py-3 text-right text-emerald-700">2 mắt</th>
                 <th className="px-4 py-3 text-right">Tổng ca</th>
                 <th className="w-40 px-4 py-3">Tỷ trọng</th>
               </tr>
@@ -1614,7 +1620,7 @@ export default function ReportsDashboardPage() {
             <tbody className="divide-y divide-slate-100 text-xs">
               {!icd10?.items.length ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
                     Chưa có lượt khám hoàn tất có mã chẩn đoán ICD-10 trong kỳ.
                   </td>
                 </tr>
@@ -1625,6 +1631,15 @@ export default function ReportsDashboardPage() {
                     <td className="px-4 py-3 font-medium text-slate-900">{row.name}</td>
                     <td className="px-4 py-3 text-right">{row.primaryCases}</td>
                     <td className="px-4 py-3 text-right">{row.secondaryCases}</td>
+                    <td className="px-3 py-3 text-right font-mono text-sky-700">
+                      {row.odCases ?? 0}
+                    </td>
+                    <td className="px-3 py-3 text-right font-mono text-violet-700">
+                      {row.osCases ?? 0}
+                    </td>
+                    <td className="px-3 py-3 text-right font-mono text-emerald-700">
+                      {row.ouCases ?? 0}
+                    </td>
                     <td className="px-4 py-3 text-right font-bold">{row.totalCases}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">

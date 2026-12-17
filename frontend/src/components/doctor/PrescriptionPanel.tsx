@@ -30,6 +30,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
+import { getDiagnosisEntryKey, getDiagnosisEyeSideMeta } from '@/lib/diagnosis';
 import {
   EyeSide,
   GuardianInfo,
@@ -53,6 +54,7 @@ import {
   inferDoseUnit,
   isOintment,
   isOphthalmicTopical,
+  isPackOrContainerUnit,
   loadSavedTemplates,
   nextUid,
   parseQuickPrescriptionSyntax,
@@ -218,6 +220,8 @@ export function PrescriptionPanel({
   autoFocusTrigger,
 }: PrescriptionPanelProps) {
   const medSearchRef = useRef<HTMLInputElement>(null);
+  const medSearchContainerRef = useRef<HTMLDivElement>(null);
+  const lastVisitIdRef = useRef<string>(visitId);
 
   // Workbench UI state
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -275,8 +279,10 @@ export function PrescriptionPanel({
     setTemplates(loadSavedTemplates());
   }, []);
 
-  // Reset state when switching visits
+  // Reset state ONLY when switching to a different visit (never wipe draftItems on clinical chart save / re-hydration)
   useEffect(() => {
+    if (lastVisitIdRef.current === visitId) return;
+    lastVisitIdRef.current = visitId;
     setPatientWeightKg(
       vitalWeight ? String(vitalWeight) : patient.weightKg ? String(patient.weightKg) : '',
     );
@@ -293,11 +299,34 @@ export function PrescriptionPanel({
     setCancelReason('');
     setMedQuery('');
     setMedResults([]);
+    setSearchFocused(false);
     setAdvice('');
     setEditingAdvice(false);
     setEnableFollowUp(false);
     setFollowUpDays(7);
   }, [visitId, patient, vitalWeight]);
+
+  // Sync vital weight updates without wiping prescription draft items
+  useEffect(() => {
+    if (vitalWeight) {
+      setPatientWeightKg(String(vitalWeight));
+    }
+  }, [vitalWeight]);
+
+  // Close medicine autocomplete dropdown on outside click (avoids onBlur/focus timeout race conditions)
+  useEffect(() => {
+    if (!searchFocused) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (
+        medSearchContainerRef.current &&
+        !medSearchContainerRef.current.contains(e.target as Node)
+      ) {
+        setSearchFocused(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => document.removeEventListener('mousedown', handlePointerDown);
+  }, [searchFocused]);
 
   // Focus medicine search when triggered externally (F4)
   useEffect(() => {
@@ -354,28 +383,35 @@ export function PrescriptionPanel({
   // Parsed quick syntax from medQuery
   const parsedSyntax = useMemo(() => parseQuickPrescriptionSyntax(medQuery), [medQuery]);
 
-  // Fast medicine autocomplete (uses parsedSyntax.searchTerm)
+  // Fast medicine autocomplete (supports browsing when focused and filtering by parsedSyntax.searchTerm)
   useEffect(() => {
-    const keyword = parsedSyntax.searchTerm;
-    if (!keyword) {
-      setMedResults([]);
+    if (!searchFocused && !parsedSyntax.searchTerm) {
       return;
     }
+    let cancelled = false;
+    const keyword = parsedSyntax.searchTerm;
     const timer = setTimeout(async () => {
       setSearchingMeds(true);
       try {
         const { data } = await apiClient.get<MedicineItem[]>('/catalogs/medicines', {
-          params: { search: keyword, isActive: true, limit: 15 },
+          params: {
+            ...(keyword ? { search: keyword } : {}),
+            isActive: true,
+            limit: keyword ? 20 : 30,
+          },
         });
-        setMedResults(data);
+        if (!cancelled) setMedResults(data);
       } catch {
-        setMedResults([]);
+        if (!cancelled) setMedResults([]);
       } finally {
-        setSearchingMeds(false);
+        if (!cancelled) setSearchingMeds(false);
       }
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [parsedSyntax.searchTerm]);
+    }, keyword ? 150 : 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [parsedSyntax.searchTerm, searchFocused]);
 
   const filteredMedResults = useMemo(() => {
     if (categoryFilter === 'ALL') return medResults;
@@ -455,7 +491,53 @@ export function PrescriptionPanel({
     };
   }
 
+  function finalizeRichItem(item: RichDraftRxItem): RichDraftRxItem {
+    return {
+      ...item,
+      ...deriveBytFields(item.courses, item.routeLabel, item.doseUnit, item.note),
+    };
+  }
+
+  function mergeEditorIntoDrafts(
+    currentDrafts: RichDraftRxItem[],
+    editor: RichDraftRxItem | null,
+    editId: string | null,
+  ): { nextItems: RichDraftRxItem[]; updatedExisting: boolean } {
+    if (!editor) {
+      return { nextItems: currentDrafts, updatedExisting: false };
+    }
+    const finalized = finalizeRichItem(editor);
+    if (editId) {
+      return {
+        nextItems: currentDrafts.map((item) => (item.id === editId ? finalized : item)),
+        updatedExisting: true,
+      };
+    }
+    const existingIdx = currentDrafts.findIndex(
+      (i) => i.medicineId === finalized.medicineId && i.eyeSide === finalized.eyeSide,
+    );
+    if (existingIdx >= 0) {
+      return {
+        nextItems: currentDrafts.map((item, i) => (i === existingIdx ? finalized : item)),
+        updatedExisting: true,
+      };
+    }
+    return {
+      nextItems: [...currentDrafts, finalized],
+      updatedExisting: false,
+    };
+  }
+
   function handleSelectMedicineFromSearch(med: MedicineItem) {
+    // Auto-commit the currently open medicine into the draft list so selecting a 2nd medicine never overwrites the 1st
+    if (activeEditor) {
+      const editorSnapshot = activeEditor;
+      const editIdSnapshot = editingDraftId;
+      setDraftItems(
+        (prev) => mergeEditorIntoDrafts(prev, editorSnapshot, editIdSnapshot).nextItems,
+      );
+    }
+
     const overrides: Parameters<typeof buildRichItemFromMedicine>[1] = {};
     if (parsedSyntax.mode === 'xyz') {
       overrides.timesPerDay = parsedSyntax.timesPerDay;
@@ -470,7 +552,6 @@ export function PrescriptionPanel({
     setEditingDraftId(null);
     setShowQuickNoteMenu(false);
     setMedQuery('');
-    setMedResults([]);
     setSearchFocused(false);
   }
 
@@ -503,9 +584,11 @@ export function PrescriptionPanel({
   function updateCourse(courseId: string, updater: (c: RegimenCourse) => RegimenCourse) {
     updateEditor((prev) => {
       const nextCourses = prev.courses.map((c) => (c.id === courseId ? updater(c) : c));
-      const recalcQty = isOphthalmicTopical(prev.unit, prev.route, prev.dosageForm)
-        ? prev.quantity
-        : calculateSuggestedQuantity(nextCourses, prev.unit, prev.route, prev.dosageForm);
+      const recalcQty =
+        isOphthalmicTopical(prev.unit, prev.route, prev.dosageForm) ||
+        isPackOrContainerUnit(prev.unit)
+          ? prev.quantity
+          : calculateSuggestedQuantity(nextCourses, prev.unit, prev.route, prev.dosageForm);
       return { ...prev, courses: nextCourses, quantity: recalcQty };
     });
   }
@@ -523,41 +606,36 @@ export function PrescriptionPanel({
         startDate: nextStart,
       });
       const nextCourses = [...prev.courses, newCourse];
-      const recalcQty = isOphthalmicTopical(prev.unit, prev.route, prev.dosageForm)
-        ? prev.quantity
-        : calculateSuggestedQuantity(nextCourses, prev.unit, prev.route, prev.dosageForm);
+      const recalcQty =
+        isOphthalmicTopical(prev.unit, prev.route, prev.dosageForm) ||
+        isPackOrContainerUnit(prev.unit)
+          ? prev.quantity
+          : calculateSuggestedQuantity(nextCourses, prev.unit, prev.route, prev.dosageForm);
       return { ...prev, courses: nextCourses, quantity: recalcQty };
     });
   }
 
   function handleCommitEditorToDraft() {
     if (!activeEditor) return;
-    const finalized: RichDraftRxItem = {
-      ...activeEditor,
-      ...deriveBytFields(
-        activeEditor.courses,
-        activeEditor.routeLabel,
-        activeEditor.doseUnit,
-        activeEditor.note,
-      ),
-    };
-
-    if (editingDraftId) {
-      setDraftItems((prev) => prev.map((item) => (item.id === editingDraftId ? finalized : item)));
-    } else {
-      const existingIdx = draftItems.findIndex((i) => i.medicineId === finalized.medicineId);
-      if (existingIdx >= 0) {
-        setDraftItems((prev) => prev.map((item, i) => (i === existingIdx ? finalized : item)));
-        onNotify('ok', `Đã cập nhật thuốc "${finalized.medicineName}" trong đơn thuốc mới`);
-      } else {
-        setDraftItems((prev) => [...prev, finalized]);
-      }
+    const editorSnapshot = activeEditor;
+    const editIdSnapshot = editingDraftId;
+    const { nextItems, updatedExisting } = mergeEditorIntoDrafts(
+      draftItems,
+      editorSnapshot,
+      editIdSnapshot,
+    );
+    setDraftItems(nextItems);
+    if (!editIdSnapshot && updatedExisting) {
+      onNotify('ok', `Đã cập nhật thuốc "${editorSnapshot.medicineName}" trong đơn thuốc mới`);
     }
 
     setActiveEditor(null);
     setEditingDraftId(null);
     setShowQuickNoteMenu(false);
-    setTimeout(() => medSearchRef.current?.focus(), 40);
+    setTimeout(() => {
+      medSearchRef.current?.focus();
+      setSearchFocused(true);
+    }, 40);
   }
 
   function handleEditDraftItem(item: RichDraftRxItem) {
@@ -588,7 +666,7 @@ export function PrescriptionPanel({
       onNotify('err', 'Vui lòng nhập tên toa mẫu');
       return;
     }
-    if (draftItems.length === 0) {
+    if (effectiveDraftItems.length === 0) {
       onNotify('err', 'Vui lòng thêm ít nhất 1 thuốc vào đơn trước khi tạo toa mẫu');
       return;
     }
@@ -596,10 +674,10 @@ export function PrescriptionPanel({
     const newTpl: SavedRxTemplate = {
       id: nextUid('tpl'),
       name: trimmed,
-      description: `${draftItems.length} thuốc • ${draftItems.map((i) => i.medicineName).join(', ')}`,
+      description: `${effectiveDraftItems.length} thuốc • ${effectiveDraftItems.map((i) => i.medicineName).join(', ')}`,
       advice: advice.trim() || undefined,
       createdAt: new Date().toISOString(),
-      items: draftItems.map((item) => ({
+      items: effectiveDraftItems.map((item) => ({
         medicineId: item.medicineId,
         medicineName: item.medicineName,
         searchKeyword: item.medicineName,
@@ -684,29 +762,36 @@ export function PrescriptionPanel({
     saveTemplatesToStorage(next);
   }
 
+  // Combine committed draft items + currently open editor item (if any) so no selected medicine is ever dropped
+  const effectiveDraftItems = useMemo(
+    () => mergeEditorIntoDrafts(draftItems, activeEditor, editingDraftId).nextItems,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [draftItems, activeEditor, editingDraftId],
+  );
+
   // Overall draft summaries
   const draftTotalAmount = useMemo(
-    () => draftItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
-    [draftItems],
+    () => effectiveDraftItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
+    [effectiveDraftItems],
   );
 
   const overallDateRange = useMemo(() => {
-    if (draftItems.length === 0) return '';
-    let minStart = draftItems[0].courses[0]?.startDate || todayIsoDate();
-    let maxEnd = addDaysIso(minStart, Math.max(1, draftItems[0].days) - 1);
-    for (const item of draftItems) {
+    if (effectiveDraftItems.length === 0) return '';
+    let minStart = effectiveDraftItems[0].courses[0]?.startDate || todayIsoDate();
+    let maxEnd = addDaysIso(minStart, Math.max(1, effectiveDraftItems[0].days) - 1);
+    for (const item of effectiveDraftItems) {
       const start = item.courses[0]?.startDate || todayIsoDate();
       const end = addDaysIso(start, Math.max(1, item.days) - 1);
       if (start < minStart) minStart = start;
       if (end > maxEnd) maxEnd = end;
     }
     return `${formatIsoToVi(minStart)} - ${formatIsoToVi(maxEnd)}`;
-  }, [draftItems]);
+  }, [effectiveDraftItems]);
 
   const maxTreatmentDays = useMemo(() => {
-    if (draftItems.length === 0) return 7;
-    return Math.max(...draftItems.map((i) => Math.max(1, i.days)));
-  }, [draftItems]);
+    if (effectiveDraftItems.length === 0) return 7;
+    return Math.max(...effectiveDraftItems.map((i) => Math.max(1, i.days)));
+  }, [effectiveDraftItems]);
 
   const activeExistingPrescriptions = useMemo(
     () => existingPrescriptions.filter((rx) => rx.status === 'ACTIVE'),
@@ -724,7 +809,7 @@ export function PrescriptionPanel({
     if (icd10Codes.length === 0) {
       errors.push('Thiếu mã chẩn đoán ICD-10 (nhấn "Sửa chẩn đoán" để chọn)');
     }
-    if (draftItems.length === 0) {
+    if (effectiveDraftItems.length === 0) {
       errors.push('Chưa có thuốc nào trong Đơn thuốc mới');
     }
     if (patient.isUnder72Months) {
@@ -741,7 +826,7 @@ export function PrescriptionPanel({
       errors.push('Bắt buộc nhập lý do hủy đơn cũ để kê lại đơn mới');
     }
     return errors;
-  }, [icd10Codes, draftItems, patient, guardian, patientWeightKg, recreateTarget, cancelReason]);
+  }, [icd10Codes, effectiveDraftItems, patient, guardian, patientWeightKg, recreateTarget, cancelReason]);
 
   const extractErr = (err: unknown) => {
     const msg = (err as { response?: { data?: { message?: string | string[] } } })?.response?.data
@@ -765,7 +850,7 @@ export function PrescriptionPanel({
 
       const commonPayload = {
         icd10Codes,
-        items: draftItems.map((i) => ({
+        items: effectiveDraftItems.map((i) => ({
           medicineId: i.medicineId,
           quantity: Number(i.quantity),
           dosageMorning: i.dosageMorning,
@@ -980,22 +1065,32 @@ export function PrescriptionPanel({
           <div className="text-[11px] font-semibold text-slate-500">Chẩn đoán của tôi</div>
           {icd10Codes.length > 0 ? (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              {icd10Codes.map((entry) => (
-                <div
-                  key={entry.code}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-800"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 fill-emerald-500 text-white" />
-                  <span>
-                    {entry.code} - {entry.name}
-                  </span>
-                  {entry.is_primary && (
-                    <span className="rounded bg-amber-100 px-1 py-0.5 text-[10px] font-bold text-amber-800">
-                      Chính
+              {icd10Codes.map((entry, idx) => {
+                const sideMeta = getDiagnosisEyeSideMeta(entry.eye_side);
+                return (
+                  <div
+                    key={`${getDiagnosisEntryKey(entry)}-${idx}`}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-800"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 fill-emerald-500 text-white" />
+                    {sideMeta && (
+                      <span
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${sideMeta.badgeClass}`}
+                      >
+                        {sideMeta.label}
+                      </span>
+                    )}
+                    <span>
+                      {entry.code} - {entry.name}
                     </span>
-                  )}
-                </div>
-              ))}
+                    {entry.is_primary && (
+                      <span className="rounded bg-amber-100 px-1 py-0.5 text-[10px] font-bold text-amber-800">
+                        Chính
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <div className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700">
@@ -1147,7 +1242,7 @@ export function PrescriptionPanel({
           {leftTab === 'prescribe' && (
             <div className="flex flex-1 flex-col p-3">
               {/* Filter + Search Input */}
-              <div className="relative">
+              <div ref={medSearchContainerRef} className="relative">
                 <div className="flex items-center overflow-hidden rounded-lg border border-slate-300 bg-white focus-within:border-[#0D9488] focus-within:ring-2 focus-within:ring-teal-100">
                   <select
                     value={categoryFilter}
@@ -1164,12 +1259,17 @@ export function PrescriptionPanel({
                     ref={medSearchRef}
                     value={medQuery}
                     onFocus={() => setSearchFocused(true)}
-                    onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
-                    onChange={(e) => setMedQuery(e.target.value)}
+                    onClick={() => setSearchFocused(true)}
+                    onChange={(e) => {
+                      setMedQuery(e.target.value);
+                      setSearchFocused(true);
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && filteredMedResults.length > 0) {
                         e.preventDefault();
                         handleSelectMedicineFromSearch(filteredMedResults[0]);
+                      } else if (e.key === 'Escape') {
+                        setSearchFocused(false);
                       }
                     }}
                     placeholder="Nhập tên biệt dược, hoạt chất hoặc cú pháp /XYZ..."
@@ -1180,7 +1280,7 @@ export function PrescriptionPanel({
                       type="button"
                       onClick={() => {
                         setMedQuery('');
-                        setMedResults([]);
+                        setSearchFocused(true);
                         medSearchRef.current?.focus();
                       }}
                       className="p-1.5 text-slate-400 hover:text-slate-600"
@@ -1200,7 +1300,7 @@ export function PrescriptionPanel({
                 )}
 
                 {/* Autocomplete Dropdown */}
-                {searchFocused && parsedSyntax.searchTerm && (
+                {searchFocused && (
                   <div className="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-xl">
                     {searchingMeds ? (
                       <div className="px-3 py-3 text-center text-xs text-slate-400">
@@ -1208,41 +1308,55 @@ export function PrescriptionPanel({
                       </div>
                     ) : filteredMedResults.length === 0 ? (
                       <div className="px-3 py-3 text-center text-xs text-slate-400">
-                        Không tìm thấy thuốc khớp &ldquo;{parsedSyntax.searchTerm}&rdquo;
+                        {parsedSyntax.searchTerm
+                          ? `Không tìm thấy thuốc khớp "${parsedSyntax.searchTerm}"`
+                          : 'Không có thuốc khả dụng trong danh mục'}
                       </div>
                     ) : (
-                      filteredMedResults.map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            handleSelectMedicineFromSearch(m);
-                          }}
-                          className="flex w-full items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 text-left text-xs last:border-b-0 hover:bg-teal-50/70"
-                        >
-                          <div className="min-w-0">
-                            <div className="truncate font-bold text-slate-900">
-                              {m.name}
-                              {m.concentration ? ` ${m.concentration}` : ''}
+                      filteredMedResults.map((m) => {
+                        const alreadyInDraft = effectiveDraftItems.some(
+                          (item) => item.medicineId === m.id,
+                        );
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              handleSelectMedicineFromSearch(m);
+                            }}
+                            className="flex w-full items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 text-left text-xs last:border-b-0 hover:bg-teal-50/70"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate font-bold text-slate-900">
+                                  {m.name}
+                                  {m.concentration ? ` ${m.concentration}` : ''}
+                                </span>
+                                {alreadyInDraft && (
+                                  <span className="shrink-0 rounded bg-teal-100 px-1.5 py-0.5 text-[9px] font-bold text-teal-800">
+                                    Đã trong toa
+                                  </span>
+                                )}
+                              </div>
+                              <div className="truncate text-[11px] text-slate-500">
+                                {m.activeIngredient} • {m.unit}
+                              </div>
+                              <div className="font-mono text-[10px] text-teal-700">
+                                Mã BYT: {m.nationalDrugCode}
+                              </div>
                             </div>
-                            <div className="truncate text-[11px] text-slate-500">
-                              {m.activeIngredient} • {m.unit}
+                            <div className="shrink-0 text-right">
+                              <div className="font-bold text-slate-800 tabular-nums">
+                                {Number(m.unitPrice).toLocaleString('vi-VN')}đ
+                              </div>
+                              <div className="text-[10px] text-slate-500">
+                                Tồn: <strong className="text-slate-700">{m.stockQuantity}</strong>
+                              </div>
                             </div>
-                            <div className="font-mono text-[10px] text-teal-700">
-                              Mã BYT: {m.nationalDrugCode}
-                            </div>
-                          </div>
-                          <div className="shrink-0 text-right">
-                            <div className="font-bold text-slate-800 tabular-nums">
-                              {Number(m.unitPrice).toLocaleString('vi-VN')}đ
-                            </div>
-                            <div className="text-[10px] text-slate-500">
-                              Tồn: <strong className="text-slate-700">{m.stockQuantity}</strong>
-                            </div>
-                          </div>
-                        </button>
-                      ))
+                          </button>
+                        );
+                      })
                     )}
                   </div>
                 )}
@@ -2041,9 +2155,9 @@ export function PrescriptionPanel({
 
             {/* Sub-bar: Tổng N thuốc/vật tư + Xem chi tiết toggle */}
             <div className="flex flex-wrap items-center gap-4 text-xs">
-              {draftItems.length > 0 && (
+              {effectiveDraftItems.length > 0 && (
                 <span className="text-slate-600">
-                  Tổng: <strong className="text-slate-900">{draftItems.length}</strong> thuốc/vật tư
+                  Tổng: <strong className="text-slate-900">{effectiveDraftItems.length}</strong> thuốc/vật tư
                 </span>
               )}
               <button
@@ -2100,7 +2214,7 @@ export function PrescriptionPanel({
                   <button
                     type="button"
                     onClick={() => {
-                      if (draftItems.length === 0) {
+                      if (effectiveDraftItems.length === 0) {
                         onNotify('err', 'Hãy thêm ít nhất 1 thuốc vào toa trước khi tạo toa mẫu');
                         return;
                       }
@@ -2180,7 +2294,9 @@ export function PrescriptionPanel({
             {/* Draft Prescription List Card (Matches Image 1 empty / Image 2 populated) */}
             {draftItems.length === 0 ? (
               <div className="rounded-lg border border-slate-200 bg-white px-4 py-4 text-center text-xs font-medium text-teal-700/80 shadow-2xs">
-                Chưa có thuốc nào vừa được thêm
+                {activeEditor
+                  ? `Đang chọn "${activeEditor.medicineName}" — nhấn "Thêm vào toa" để tiếp tục chọn thuốc khác, hoặc nhấn "Cho thuốc" để lưu ngay`
+                  : 'Chưa có thuốc nào vừa được thêm'}
               </div>
             ) : (
               <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-2xs">
@@ -2546,8 +2662,8 @@ export function PrescriptionPanel({
             {submitting
               ? 'Đang lưu...'
               : recreateTarget
-                ? 'Hủy & Kê lại'
-                : 'Cho thuốc'}
+                ? `Hủy & Kê lại${effectiveDraftItems.length > 0 ? ` (${effectiveDraftItems.length})` : ''}`
+                : `Cho thuốc${effectiveDraftItems.length > 0 ? ` (${effectiveDraftItems.length})` : ''}`}
           </button>
         </div>
       </div>

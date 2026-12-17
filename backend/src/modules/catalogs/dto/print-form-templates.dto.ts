@@ -115,6 +115,12 @@ export class PrescriptionFormTemplateDto {
   @MaxLength(80)
   weightLabel?: string;
 
+  @ApiPropertyOptional({ example: 'ĐT:' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  phoneLabel?: string;
+
   @ApiPropertyOptional({ example: 'Giới tính:' })
   @IsOptional()
   @IsString()
@@ -144,6 +150,11 @@ export class PrescriptionFormTemplateDto {
   @IsOptional()
   @IsBoolean()
   showBhytRow?: boolean;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  showDosageScheduleTimes?: boolean;
 
   @ApiPropertyOptional({ example: 'Địa chỉ:' })
   @IsOptional()
@@ -191,6 +202,12 @@ export class PrescriptionFormTemplateDto {
   @IsString()
   @MaxLength(120)
   doctorNoteBoxTitle?: string;
+
+  @ApiPropertyOptional({ description: 'Ghi chú chân trang đơn thuốc (tùy chọn)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  footerNote?: string;
 
   @ApiPropertyOptional({
     description: 'Các dòng lưu ý cố định trong khung chân trang (legacy)',
@@ -260,6 +277,12 @@ export class OphthalmologyFormTemplateDto {
   @IsString()
   @MaxLength(80)
   weightLabel?: string;
+
+  @ApiPropertyOptional({ example: 'ĐT:' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  phoneLabel?: string;
 
   @ApiPropertyOptional({ example: 'Giới tính:' })
   @IsOptional()

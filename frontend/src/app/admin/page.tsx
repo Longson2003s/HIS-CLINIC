@@ -129,6 +129,7 @@ export default function AdminCatalogsPage() {
   const [stdSearch, setStdSearch] = useState('');
   const [medSearch, setMedSearch] = useState('');
   const [icdSearch, setIcdSearch] = useState('');
+  const [icdChapterFilter, setIcdChapterFilter] = useState('');
 
   // Excel import states
   const serviceFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -366,7 +367,7 @@ export default function AdminCatalogsPage() {
         setMedicines(data);
       } else if (tab === 'icd10') {
         const { data } = await apiClient.get<Icd10Item[]>('/catalogs/icd10', {
-          params: { search: icdSearch || undefined, limit: 50 },
+          params: { search: icdSearch || undefined, limit: 500 },
         });
         setIcd10List(data);
       }
@@ -2626,16 +2627,23 @@ export default function AdminCatalogsPage() {
       {activeTab === 'national-rx' && <NationalRxSyncTab onNotify={notify} />}
 
       {/* TAB 6: ICD-10 */}
-      {activeTab === 'icd10' && (
+      {activeTab === 'icd10' && (() => {
+        const icdChapters = Array.from(
+          new Set(icd10List.map((i) => i.chapter).filter((c): c is string => Boolean(c))),
+        );
+        const filteredIcdList = icdChapterFilter
+          ? icd10List.filter((i) => i.chapter === icdChapterFilter)
+          : icd10List;
+        return (
         <div className="grid gap-6 lg:grid-cols-3">
           <form
             onSubmit={handleCreateIcd10}
-            className="space-y-3 rounded-xl border border-slate-200 bg-white p-5"
+            className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 self-start"
           >
             <h3 className="text-sm font-bold text-slate-900">Thêm / Cập nhật mã ICD-10</h3>
             <input
               required
-              placeholder="Mã ICD-10 (VD: J06.9)"
+              placeholder="Mã ICD-10 (VD: H52.1, H25.9)"
               value={newIcd.code}
               onChange={(e) => setNewIcd({ ...newIcd, code: e.target.value })}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm uppercase"
@@ -2654,7 +2662,7 @@ export default function AdminCatalogsPage() {
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
             <input
-              placeholder="Chương bệnh"
+              placeholder="Nhóm / Chương bệnh (VD: H49-H52: Bệnh cơ vận nhãn, điều tiết và khúc xạ)"
               value={newIcd.chapter}
               onChange={(e) => setNewIcd({ ...newIcd, chapter: e.target.value })}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
@@ -2668,33 +2676,60 @@ export default function AdminCatalogsPage() {
           </form>
 
           <div className="space-y-3 lg:col-span-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
-              <input
-                placeholder="Tra cứu nhanh theo mã (J06, I10...) hoặc tên bệnh..."
-                value={icdSearch}
-                onChange={(e) => setIcdSearch(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm"
-              />
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-[220px] flex-1">
+                <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+                <input
+                  placeholder="Tra cứu mã H00–H59 (VD: H52.1, H10.1, đục thủy tinh thể, glôcôm)..."
+                  value={icdSearch}
+                  onChange={(e) => setIcdSearch(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm"
+                />
+              </div>
+              <select
+                value={icdChapterFilter}
+                onChange={(e) => setIcdChapterFilter(e.target.value)}
+                aria-label="Lọc theo nhóm bệnh ICD-10"
+                className="max-w-xs rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700"
+              >
+                <option value="">Tất cả nhóm bệnh ({icd10List.length} mã)</option>
+                {icdChapters.map((ch) => (
+                  <option key={ch} value={ch}>
+                    {ch}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <div className="flex items-center justify-between text-xs text-slate-500">
+              <span>
+                Hiển thị <strong className="text-slate-800">{filteredIcdList.length}</strong> mã ICD-10
+                (Chương VII H00–H59 chuẩn Bộ Y tế / icd10.kcb.vn)
+              </span>
+            </div>
+
+            <div className="max-h-[65vh] overflow-auto rounded-xl border border-slate-200 bg-white">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600 uppercase">
+                <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-xs text-slate-600 uppercase">
                   <tr>
-                    <th className="w-28 px-4 py-3">Mã ICD-10</th>
-                    <th className="px-4 py-3">Tên bệnh (Tiếng Việt)</th>
-                    <th className="px-4 py-3">Chương</th>
+                    <th className="w-24 px-4 py-3">Mã ICD-10</th>
+                    <th className="px-4 py-3">Tên bệnh (Tiếng Việt / Tiếng Anh)</th>
+                    <th className="px-4 py-3">Nhóm bệnh</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {icd10List.map((item) => (
-                    <tr key={item.code}>
-                      <td className="px-4 py-3 font-mono text-xs font-bold text-teal-700">
+                  {filteredIcdList.map((item) => (
+                    <tr key={item.code} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-2.5 font-mono text-xs font-bold text-teal-700">
                         {item.code}
                       </td>
-                      <td className="px-4 py-3 font-medium text-slate-900">{item.nameVi}</td>
-                      <td className="px-4 py-3 text-xs text-slate-500">{item.chapter || '—'}</td>
+                      <td className="px-4 py-2.5">
+                        <div className="font-medium text-slate-900">{item.nameVi}</div>
+                        {item.nameEn && (
+                          <div className="text-xs text-slate-400">{item.nameEn}</div>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5 text-xs text-slate-500">{item.chapter || '—'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -2702,7 +2737,8 @@ export default function AdminCatalogsPage() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
       {/* Edit Modals: Phân quyền RBAC, Phòng khám/CLS, Bác sĩ, Dịch vụ, DMKT chuẩn BYT & Thuốc */}
       {editingUser && (
         <EditUserRbacModal

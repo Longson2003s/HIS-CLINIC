@@ -5,6 +5,7 @@ import {
   IsArray,
   IsBoolean,
   IsDateString,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsNumber,
@@ -17,13 +18,15 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+export type DiagnosisEyeSide = 'OD' | 'OS' | 'OU';
+
 export class Icd10SelectionDto {
-  @ApiProperty({ example: 'J06.9' })
+  @ApiProperty({ example: 'H52.1' })
   @IsString()
   @IsNotEmpty()
   code!: string;
 
-  @ApiProperty({ example: 'Nhiễm trùng đường hô hấp trên cấp, không đặc hiệu' })
+  @ApiProperty({ example: 'Cận thị' })
   @IsString()
   @IsNotEmpty()
   name!: string;
@@ -31,6 +34,15 @@ export class Icd10SelectionDto {
   @ApiProperty({ example: true })
   @IsBoolean()
   is_primary!: boolean;
+
+  @ApiPropertyOptional({
+    enum: ['OD', 'OS', 'OU'],
+    example: 'OU',
+    description: 'Phân loại chẩn đoán theo mắt: OD (Mắt phải), OS (Mắt trái), OU (2 mắt)',
+  })
+  @IsOptional()
+  @IsIn(['OD', 'OS', 'OU'])
+  eye_side?: DiagnosisEyeSide | null;
 }
 
 export class EyeExamInputDto {

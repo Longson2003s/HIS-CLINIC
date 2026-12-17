@@ -294,10 +294,13 @@ export interface VitalSigns {
   bmi?: number;
 }
 
+export type DiagnosisEyeSide = 'OD' | 'OS' | 'OU';
+
 export interface Icd10Entry {
   code: string;
   name: string;
   is_primary: boolean;
+  eye_side?: DiagnosisEyeSide | null;
 }
 
 export interface GuardianInfo {

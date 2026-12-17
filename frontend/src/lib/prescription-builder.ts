@@ -143,19 +143,55 @@ export function formatCourseDateRange(startDate: string, days: number, short = f
   return `${formatIsoToVi(startDate, short)} - ${formatIsoToVi(endDate, short)}`;
 }
 
+function hasStandaloneWord(text: string, word: string): boolean {
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|[^\\p{L}])${escaped}(?:$|[^\\p{L}])`, 'iu').test(text);
+}
+
+export function isPackOrContainerUnit(unit?: string | null): boolean {
+  const unitLower = (unit || '').trim().toLowerCase();
+  if (!unitLower) return false;
+  return (
+    /^\d+\s+/.test(unitLower) ||
+    hasStandaloneWord(unitLower, 'hộp') ||
+    hasStandaloneWord(unitLower, 'lọ') ||
+    hasStandaloneWord(unitLower, 'vỉ') ||
+    hasStandaloneWord(unitLower, 'chai') ||
+    hasStandaloneWord(unitLower, 'tuýp') ||
+    hasStandaloneWord(unitLower, 'tép')
+  );
+}
+
 export function isOphthalmicTopical(
   unit?: string | null,
   route?: string | null,
   dosageForm?: string | null,
 ): boolean {
-  const combined = `${unit || ''} ${route || ''} ${dosageForm || ''}`.toLowerCase();
-  return (
+  const routeLower = (route || '').toLowerCase();
+  const dosageLower = (dosageForm || '').toLowerCase();
+  const combined = `${unit || ''} ${routeLower} ${dosageLower}`.toLowerCase();
+
+  if (
     combined.includes('nhỏ mắt') ||
     combined.includes('tra mắt') ||
-    combined.includes('lọ') ||
-    combined.includes('tuýp') ||
-    combined.includes('tép') ||
-    combined.includes('ống')
+    combined.includes('chườm mắt')
+  ) {
+    return true;
+  }
+
+  if (
+    hasStandaloneWord(routeLower, 'uống') ||
+    hasStandaloneWord(dosageLower, 'uống') ||
+    hasStandaloneWord(dosageLower, 'viên')
+  ) {
+    return false;
+  }
+
+  return (
+    hasStandaloneWord(combined, 'lọ') ||
+    hasStandaloneWord(combined, 'tuýp') ||
+    hasStandaloneWord(combined, 'tép') ||
+    hasStandaloneWord(combined, 'ống')
   );
 }
 
@@ -190,9 +226,10 @@ export function inferDoseUnit(
   if (routeOpt.code.startsWith('DROP_')) return 'giọt';
   if (routeOpt.code.startsWith('OINT_')) return 'lần';
   const combined = `${unit || ''} ${dosageForm || ''}`.toLowerCase();
-  if (combined.includes('gói')) return 'gói';
-  if (combined.includes('ml') || combined.includes('siro')) return 'ml';
-  if (combined.includes('ống')) return 'ống';
+  if (hasStandaloneWord(combined, 'viên')) return 'viên';
+  if (hasStandaloneWord(combined, 'gói')) return 'gói';
+  if (hasStandaloneWord(combined, 'ml') || combined.includes('siro')) return 'ml';
+  if (hasStandaloneWord(combined, 'ống')) return 'ống';
   return routeOpt.doseUnit || 'viên';
 }
 
@@ -397,7 +434,7 @@ export function calculateSuggestedQuantity(
   route?: string | null,
   dosageForm?: string | null,
 ): number {
-  if (isOphthalmicTopical(unit, route, dosageForm)) {
+  if (isOphthalmicTopical(unit, route, dosageForm) || isPackOrContainerUnit(unit)) {
     return 1;
   }
   const totalUnits = courses.reduce((sum, c) => {

@@ -1148,13 +1148,17 @@ export class ReportsService {
         total_cases: bigint;
         primary_cases: bigint;
         secondary_cases: bigint;
+        od_cases: bigint;
+        os_cases: bigint;
+        ou_cases: bigint;
       }[]
     >(Prisma.sql`
       WITH icd_entries AS (
         SELECT
           UPPER(elem->>'code') AS code,
           COALESCE(elem->>'name', elem->>'code') AS name,
-          COALESCE((elem->>'is_primary')::boolean, false) AS is_primary
+          COALESCE((elem->>'is_primary')::boolean, false) AS is_primary,
+          UPPER(COALESCE(elem->>'eye_side', '')) AS eye_side
         FROM visits v,
              jsonb_array_elements(v.final_icd10_codes) AS elem
         WHERE v.status = 'COMPLETED'
@@ -1168,7 +1172,10 @@ export class ReportsService {
         MAX(name) AS name,
         COUNT(*) AS total_cases,
         COUNT(*) FILTER (WHERE is_primary = true) AS primary_cases,
-        COUNT(*) FILTER (WHERE is_primary = false) AS secondary_cases
+        COUNT(*) FILTER (WHERE is_primary = false) AS secondary_cases,
+        COUNT(*) FILTER (WHERE eye_side = 'OD') AS od_cases,
+        COUNT(*) FILTER (WHERE eye_side = 'OS') AS os_cases,
+        COUNT(*) FILTER (WHERE eye_side = 'OU') AS ou_cases
       FROM icd_entries
       WHERE code IS NOT NULL AND length(trim(code)) > 0
       GROUP BY code
@@ -1189,6 +1196,9 @@ export class ReportsService {
           totalCases: total,
           primaryCases: Number(r.primary_cases),
           secondaryCases: Number(r.secondary_cases),
+          odCases: Number(r.od_cases),
+          osCases: Number(r.os_cases),
+          ouCases: Number(r.ou_cases),
           percentage:
             totalMentions > 0 ? Number(((total / totalMentions) * 100).toFixed(1)) : 0,
         };

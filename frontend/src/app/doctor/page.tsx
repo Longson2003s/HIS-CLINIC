@@ -69,7 +69,15 @@ const QuickNewPatientModal = dynamic(
 );
 import { useT } from '@/lib/i18n';
 import {
+  DIAGNOSIS_EYE_SIDES,
+  getDiagnosisEntryKey,
+  getDiagnosisEyeSideMeta,
+  groupIcd10ByEyeSide,
+  normalizeDiagnosisEyeSide,
+} from '@/lib/diagnosis';
+import {
   CreatePatientWithVisitResponse,
+  DiagnosisEyeSide,
   EyeExamRecord,
   Icd10Entry,
   Icd10Item,
@@ -228,6 +236,7 @@ export default function DoctorConsultationPage() {
   const [icdSuggestions, setIcdSuggestions] = useState<Icd10Item[]>([]);
   const [icdDropdownOpen, setIcdDropdownOpen] = useState(false);
   const [icdLoading, setIcdLoading] = useState(false);
+  const [activeDiagnosisEyeSide, setActiveDiagnosisEyeSide] = useState<DiagnosisEyeSide>('OU');
   const icdContainerRef = useRef<HTMLDivElement>(null);
 
   // CLS Order selector
@@ -325,7 +334,7 @@ export default function DoctorConsultationPage() {
         const { data } = await apiClient.get<Icd10Item[]>('/catalogs/icd10', {
           params: {
             ...(q ? { search: q } : {}),
-            limit: 50,
+            limit: 500,
           },
         });
         if (!cancelled) setIcdSuggestions(data);
@@ -378,10 +387,15 @@ export default function DoctorConsultationPage() {
           chiefComplaint,
           clinicalNotes,
           preliminaryDiagnosis,
-          finalIcd10Codes: icd10Selected.map((c) => ({
-            ...c,
-            name: c.name.trim() || c.code,
-          })),
+          finalIcd10Codes: icd10Selected.map((c) => {
+            const side = normalizeDiagnosisEyeSide(c.eye_side);
+            return {
+              code: c.code,
+              name: c.name.trim() || c.code,
+              is_primary: c.is_primary,
+              ...(side ? { eye_side: side } : {}),
+            };
+          }),
           doctorAdvice,
           followUpDate: followUpDate || null,
           eyeExam: {
@@ -441,34 +455,62 @@ export default function DoctorConsultationPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleSaveClinical, handleOpenVisit, queue, visit]);
 
-  function addIcd10(item: Icd10Item) {
-    if (icd10Selected.some((x) => x.code === item.code)) {
+  function addIcd10(item: Icd10Item, targetEyeSide: DiagnosisEyeSide = activeDiagnosisEyeSide) {
+    const existsSameSide = icd10Selected.some(
+      (x) =>
+        x.code === item.code &&
+        normalizeDiagnosisEyeSide(x.eye_side) === targetEyeSide,
+    );
+    if (existsSameSide) {
       setIcdDropdownOpen(false);
       return;
     }
     const next: Icd10Entry[] = [
       ...icd10Selected,
-      { code: item.code, name: item.nameVi, is_primary: icd10Selected.length === 0 },
+      {
+        code: item.code,
+        name: item.nameVi,
+        is_primary: icd10Selected.length === 0,
+        eye_side: targetEyeSide,
+      },
     ];
     setIcd10Selected(next);
     setIcdQuery('');
     setIcdDropdownOpen(false);
   }
 
-  function updateIcd10Name(code: string, name: string) {
+  function updateIcd10Name(index: number, name: string) {
     setIcd10Selected((prev) =>
-      prev.map((x) => (x.code === code ? { ...x, name } : x)),
+      prev.map((x, idx) => (idx === index ? { ...x, name } : x)),
     );
   }
 
-  function setPrimaryIcd10(code: string) {
+  function updateIcd10EyeSide(index: number, eyeSide: DiagnosisEyeSide) {
+    setIcd10Selected((prev) => {
+      const target = prev[index];
+      if (!target) return prev;
+      const duplicate = prev.some(
+        (x, idx) =>
+          idx !== index &&
+          x.code === target.code &&
+          normalizeDiagnosisEyeSide(x.eye_side) === eyeSide,
+      );
+      if (duplicate) {
+        notify('err', `Mã ${target.code} đã có trong nhóm ${getDiagnosisEyeSideMeta(eyeSide)?.label || eyeSide}`);
+        return prev;
+      }
+      return prev.map((x, idx) => (idx === index ? { ...x, eye_side: eyeSide } : x));
+    });
+  }
+
+  function setPrimaryIcd10(index: number) {
     setIcd10Selected((prev) =>
-      prev.map((x) => ({ ...x, is_primary: x.code === code })),
+      prev.map((x, idx) => ({ ...x, is_primary: idx === index })),
     );
   }
 
-  function removeIcd10(code: string) {
-    const filtered = icd10Selected.filter((x) => x.code !== code);
+  function removeIcd10(index: number) {
+    const filtered = icd10Selected.filter((_, idx) => idx !== index);
     if (filtered.length > 0 && !filtered.some((x) => x.is_primary)) {
       filtered[0] = { ...filtered[0], is_primary: true };
     }
@@ -526,6 +568,9 @@ export default function DoctorConsultationPage() {
     }
   }
 
+  const examOrders = (visit?.serviceOrders || []).filter(
+    (o) => o.service.category === 'EXAMINATION',
+  );
   const clsOrders = (visit?.serviceOrders || []).filter(
     (o) => o.service.category !== 'EXAMINATION',
   );
@@ -744,6 +789,19 @@ export default function DoctorConsultationPage() {
                             Phòng: <strong className="text-[#164E63]">{visit.room.name}</strong>
                           </span>
                         </div>
+                        {examOrders.length > 0 && (
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="font-semibold text-slate-500">Dịch vụ đăng ký:</span>
+                            {examOrders.map((order) => (
+                              <span
+                                key={order.id}
+                                className="inline-flex items-center rounded-md border border-[#CBE4EC] bg-[#ECFEFF] px-2 py-0.5 font-semibold text-[#164E63]"
+                              >
+                                {order.service.name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         {visit.patient.allergies && (
                           <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-800">
                             <AlertTriangle className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
@@ -1024,10 +1082,22 @@ export default function DoctorConsultationPage() {
                         </span>
                       ) : null}
                       {icd10Selected.length > 0 ? (
-                        <span className="rounded-full bg-[#ECFEFF] px-2 py-0.5 text-[11px] font-semibold text-[#0E7490]">
-                          ICD-10: {icd10Selected[0].code}
-                          {icd10Selected.length > 1 ? ` (+${icd10Selected.length - 1})` : ''}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {groupIcd10ByEyeSide(icd10Selected).map((group) => (
+                            <span
+                              key={group.side || 'NONE'}
+                              className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                                group.meta
+                                  ? group.meta.badgeClass
+                                  : 'border-[#CBE4EC] bg-[#ECFEFF] text-[#0E7490]'
+                              }`}
+                            >
+                              {group.side ? `${group.shortLabel}: ` : 'ICD-10: '}
+                              {group.items[0].entry.code}
+                              {group.items.length > 1 ? ` (+${group.items.length - 1})` : ''}
+                            </span>
+                          ))}
+                        </div>
                       ) : preliminaryDiagnosis ? (
                         <span className="max-w-[240px] truncate rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
                           {preliminaryDiagnosis}
@@ -1189,11 +1259,53 @@ export default function DoctorConsultationPage() {
                       </div>
                     </div>
 
-                    {/* ICD-10 Autocomplete Selector */}
-                    <div ref={icdContainerRef}>
-                      <label className="mb-1 block text-xs font-semibold text-[#164E63]">
-                        Chẩn đoán chuẩn ICD-10 (Bệnh chính &amp; Bệnh kèm)
-                      </label>
+                    {/* ICD-10 Autocomplete Selector + Phân loại Mắt phải / Mắt trái / 2 mắt */}
+                    <div ref={icdContainerRef} className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="block text-xs font-semibold text-[#164E63]">
+                          Chẩn đoán chuẩn ICD-10 (H00–H59) — Phân loại Mắt phải / Mắt trái / 2 mắt
+                        </label>
+                        <div
+                          role="radiogroup"
+                          aria-label="Chọn vị trí mắt cho chẩn đoán"
+                          className="inline-flex items-center gap-1 rounded-xl border border-[#CBE4EC] bg-[#F4FAFC] p-1"
+                        >
+                          {DIAGNOSIS_EYE_SIDES.map((sideMeta) => {
+                            const count = icd10Selected.filter(
+                              (x) => normalizeDiagnosisEyeSide(x.eye_side) === sideMeta.code,
+                            ).length;
+                            const isActive = activeDiagnosisEyeSide === sideMeta.code;
+                            return (
+                              <button
+                                key={sideMeta.code}
+                                type="button"
+                                role="radio"
+                                aria-checked={isActive}
+                                onClick={() => setActiveDiagnosisEyeSide(sideMeta.code)}
+                                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                                  isActive
+                                    ? sideMeta.activeTabClass
+                                    : 'border-transparent bg-transparent text-slate-600 hover:bg-white hover:text-slate-900'
+                                }`}
+                              >
+                                <span>{sideMeta.label}</span>
+                                <span
+                                  className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+                                    isActive
+                                      ? 'bg-white/25 text-white'
+                                      : count > 0
+                                        ? 'bg-[#0E7490]/10 text-[#0E7490]'
+                                        : 'bg-slate-200/70 text-slate-500'
+                                  }`}
+                                >
+                                  {count}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
                       <div className="relative">
                         <Search
                           className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
@@ -1211,7 +1323,9 @@ export default function DoctorConsultationPage() {
                               setIcdDropdownOpen(false);
                             }
                           }}
-                          placeholder="Gõ mã ICD-10 (VD: H52.1, H10.9) hoặc tên bệnh..."
+                          placeholder={`Tìm mã H00–H59 (VD: H52.1, H25.9, khô mắt, viêm kết mạc...) để thêm vào ${
+                            getDiagnosisEyeSideMeta(activeDiagnosisEyeSide)?.label || '2 mắt'
+                          }...`}
                           className="w-full rounded-xl border border-[#CBE4EC] bg-[#FBFDFE] py-2 pr-9 pl-9 text-sm outline-none focus:border-[#0E7490] focus:ring-2 focus:ring-cyan-100"
                         />
                         {icdQuery && (
@@ -1232,7 +1346,7 @@ export default function DoctorConsultationPage() {
                         <div
                           role="listbox"
                           aria-label="Danh sách mã bệnh ICD-10"
-                          className="mt-1.5 max-h-64 overflow-y-auto overscroll-contain rounded-xl border border-[#CBE4EC] bg-white py-1 shadow-md"
+                          className="mt-1.5 max-h-72 overflow-y-auto overscroll-contain rounded-xl border border-[#CBE4EC] bg-white py-1 shadow-md"
                         >
                           {icdLoading && icdSuggestions.length === 0 ? (
                             <div className="px-3.5 py-3 text-center text-xs text-slate-400">
@@ -1245,33 +1359,59 @@ export default function DoctorConsultationPage() {
                             </div>
                           ) : (
                             icdSuggestions.map((s) => {
-                              const alreadySelected = icd10Selected.some(
-                                (x) => x.code === s.code,
-                              );
+                              const selectedSides = icd10Selected
+                                .filter((x) => x.code === s.code)
+                                .map((x) => normalizeDiagnosisEyeSide(x.eye_side));
+                              const alreadyOnActiveSide = selectedSides.includes(activeDiagnosisEyeSide);
                               return (
                                 <button
                                   key={s.code}
                                   type="button"
                                   role="option"
-                                  aria-selected={alreadySelected}
-                                  onClick={() => addIcd10(s)}
+                                  aria-selected={alreadyOnActiveSide}
+                                  onClick={() => addIcd10(s, activeDiagnosisEyeSide)}
                                   className={`flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs transition ${
-                                    alreadySelected
+                                    alreadyOnActiveSide
                                       ? 'bg-[#ECFEFF]/60 text-slate-500'
                                       : 'hover:bg-[#ECFEFF]'
                                   }`}
                                 >
-                                  <span className="flex min-w-0 items-center gap-2">
-                                    <span className="shrink-0 font-mono font-bold text-[#0E7490]">
+                                  <span className="flex min-w-0 flex-1 items-center gap-2">
+                                    <span className="w-16 shrink-0 font-mono font-bold text-[#0E7490]">
                                       {s.code}
                                     </span>
-                                    <span className="truncate text-slate-800">{s.nameVi}</span>
-                                  </span>
-                                  {alreadySelected && (
-                                    <span className="shrink-0 rounded-md bg-[#ECFEFF] px-1.5 py-0.5 text-[10px] font-semibold text-[#0E7490]">
-                                      Đã chọn
+                                    <span className="min-w-0 flex-1 truncate text-slate-800">
+                                      <span className="font-medium">{s.nameVi}</span>
+                                      {s.nameEn && (
+                                        <span className="ml-1.5 text-[11px] text-slate-400">
+                                          · {s.nameEn}
+                                        </span>
+                                      )}
                                     </span>
-                                  )}
+                                  </span>
+                                  <span className="flex shrink-0 items-center gap-1">
+                                    {selectedSides.length > 0 &&
+                                      selectedSides.map((sd, sIdx) => {
+                                        const m = getDiagnosisEyeSideMeta(sd);
+                                        return (
+                                          <span
+                                            key={`${s.code}-${sd || 'none'}-${sIdx}`}
+                                            className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                              m
+                                                ? m.badgeClass
+                                                : 'border-[#CBE4EC] bg-[#ECFEFF] text-[#0E7490]'
+                                            }`}
+                                          >
+                                            {m ? m.shortLabel : 'Đã chọn'}
+                                          </span>
+                                        );
+                                      })}
+                                    {!alreadyOnActiveSide && (
+                                      <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                                        + {getDiagnosisEyeSideMeta(activeDiagnosisEyeSide)?.shortLabel}
+                                      </span>
+                                    )}
+                                  </span>
                                 </button>
                               );
                             })
@@ -1280,75 +1420,132 @@ export default function DoctorConsultationPage() {
                       )}
 
                       {icd10Selected.length > 0 && (
-                        <div className="mt-2.5 space-y-2">
+                        <div className="mt-2.5 space-y-2.5">
                           <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
                             <Lock className="h-3 w-3 text-[#0E7490]" aria-hidden="true" />
                             <span>
-                              Mã ICD-10 được khóa cố định; bác sĩ có thể chỉnh sửa tên chẩn đoán chi tiết bên cạnh (VD: thêm Mắt Phải / Mắt Trái).
+                              Mã ICD-10 được khóa cố định; chọn nhanh <strong>MP / MT / 2 mắt</strong> trên từng dòng hoặc chỉnh sửa tên chẩn đoán chi tiết.
                             </span>
                           </div>
-                          {icd10Selected.map((entry) => (
+
+                          {groupIcd10ByEyeSide(icd10Selected).map((section) => (
                             <div
-                              key={entry.code}
-                              className={`flex flex-wrap items-center gap-2 rounded-xl border px-2.5 py-2 transition sm:flex-nowrap ${
-                                entry.is_primary
-                                  ? 'border-[#0E7490] bg-[#ECFEFF]/70'
-                                  : 'border-[#CBE4EC] bg-[#F7FBFD]'
+                              key={section.side || 'UNSPECIFIED'}
+                              className={`overflow-hidden rounded-xl border bg-white ${
+                                section.meta ? section.meta.groupBorderClass : 'border-[#CBE4EC]'
                               }`}
                             >
-                              <span
-                                title="Mã ICD-10 cố định, không cho phép chỉnh sửa"
-                                className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-xs font-bold select-none ${
-                                  entry.is_primary
-                                    ? 'bg-[#0E7490] text-white'
-                                    : 'border border-[#CBE4EC] bg-white text-[#164E63]'
+                              <div
+                                className={`flex items-center justify-between border-b px-3 py-1.5 text-xs font-bold ${
+                                  section.meta
+                                    ? section.meta.groupHeaderClass
+                                    : 'border-[#CBE4EC] bg-[#F4FAFC] text-[#164E63]'
                                 }`}
                               >
-                                <Lock className="h-3 w-3 opacity-75" aria-hidden="true" />
-                                {entry.code}
-                              </span>
-
-                              <div className="relative min-w-[200px] flex-1">
-                                <Pencil
-                                  className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
-                                  aria-hidden="true"
-                                />
-                                <input
-                                  type="text"
-                                  value={entry.name}
-                                  onChange={(e) => updateIcd10Name(entry.code, e.target.value)}
-                                  placeholder="Nhập tên chẩn đoán chi tiết..."
-                                  aria-label={`Tên chẩn đoán cho mã ${entry.code}`}
-                                  className="w-full rounded-lg border border-[#CBE4EC] bg-white py-1.5 pr-2.5 pl-8 text-xs font-semibold text-slate-900 outline-none focus:border-[#0E7490] focus:ring-2 focus:ring-cyan-100"
-                                />
+                                <span className="inline-flex items-center gap-1.5">
+                                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                  {section.meta ? section.meta.fullLabel : section.label}
+                                </span>
+                                <span className="text-[11px] font-semibold opacity-80">
+                                  {section.items.length} chẩn đoán
+                                </span>
                               </div>
 
-                              <button
-                                type="button"
-                                onClick={() => setPrimaryIcd10(entry.code)}
-                                title={
-                                  entry.is_primary
-                                    ? 'Chẩn đoán chính'
-                                    : 'Đặt làm chẩn đoán chính'
-                                }
-                                className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                                  entry.is_primary
-                                    ? 'bg-[#0E7490] text-white'
-                                    : 'border border-[#CBE4EC] bg-white text-slate-600 hover:border-[#0E7490] hover:text-[#0E7490]'
-                                }`}
-                              >
-                                {entry.is_primary ? 'Bệnh chính' : 'Đặt chính'}
-                              </button>
+                              <div className="divide-y divide-slate-100 p-2 space-y-1.5">
+                                {section.items.map(({ entry, index }) => {
+                                  const currentSide = normalizeDiagnosisEyeSide(entry.eye_side);
+                                  return (
+                                    <div
+                                      key={`${getDiagnosisEntryKey(entry)}-${index}`}
+                                      className={`flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-1.5 transition sm:flex-nowrap ${
+                                        entry.is_primary
+                                          ? 'border-[#0E7490] bg-[#ECFEFF]/60'
+                                          : 'border-slate-200/80 bg-[#FBFDFE]'
+                                      }`}
+                                    >
+                                      <span
+                                        title="Mã ICD-10 cố định, không cho phép chỉnh sửa"
+                                        className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 font-mono text-xs font-bold select-none ${
+                                          entry.is_primary
+                                            ? 'bg-[#0E7490] text-white'
+                                            : 'border border-[#CBE4EC] bg-white text-[#164E63]'
+                                        }`}
+                                      >
+                                        <Lock className="h-3 w-3 opacity-75" aria-hidden="true" />
+                                        {entry.code}
+                                      </span>
 
-                              <button
-                                type="button"
-                                onClick={() => removeIcd10(entry.code)}
-                                aria-label={`Xóa mã ${entry.code}`}
-                                title="Xóa chẩn đoán này"
-                                className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
+                                      {/* Quick Eye Side Switcher: MP / MT / 2 mắt */}
+                                      <div
+                                        role="group"
+                                        aria-label={`Chọn mắt cho mã ${entry.code}`}
+                                        className="inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5"
+                                      >
+                                        {DIAGNOSIS_EYE_SIDES.map((opt) => {
+                                          const active = currentSide === opt.code;
+                                          return (
+                                            <button
+                                              key={opt.code}
+                                              type="button"
+                                              onClick={() => updateIcd10EyeSide(index, opt.code)}
+                                              title={opt.fullLabel}
+                                              className={`rounded-md px-2 py-0.5 text-[11px] font-bold transition ${
+                                                active
+                                                  ? opt.activeTabClass
+                                                  : 'text-slate-500 hover:bg-white hover:text-slate-800'
+                                              }`}
+                                            >
+                                              {opt.shortLabel}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+
+                                      <div className="relative min-w-[180px] flex-1">
+                                        <Pencil
+                                          className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                                          aria-hidden="true"
+                                        />
+                                        <input
+                                          type="text"
+                                          value={entry.name}
+                                          onChange={(e) => updateIcd10Name(index, e.target.value)}
+                                          placeholder="Nhập tên chẩn đoán chi tiết..."
+                                          aria-label={`Tên chẩn đoán cho mã ${entry.code}`}
+                                          className="w-full rounded-lg border border-[#CBE4EC] bg-white py-1 pr-2.5 pl-8 text-xs font-semibold text-slate-900 outline-none focus:border-[#0E7490] focus:ring-2 focus:ring-cyan-100"
+                                        />
+                                      </div>
+
+                                      <button
+                                        type="button"
+                                        onClick={() => setPrimaryIcd10(index)}
+                                        title={
+                                          entry.is_primary
+                                            ? 'Chẩn đoán chính'
+                                            : 'Đặt làm chẩn đoán chính'
+                                        }
+                                        className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                                          entry.is_primary
+                                            ? 'bg-[#0E7490] text-white'
+                                            : 'border border-[#CBE4EC] bg-white text-slate-600 hover:border-[#0E7490] hover:text-[#0E7490]'
+                                        }`}
+                                      >
+                                        {entry.is_primary ? 'Bệnh chính' : 'Đặt chính'}
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        onClick={() => removeIcd10(index)}
+                                        aria-label={`Xóa mã ${entry.code}`}
+                                        title="Xóa chẩn đoán này"
+                                        className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                                      >
+                                        <X className="h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
                             </div>
                           ))}
                         </div>

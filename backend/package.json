@@ -16,6 +16,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "prisma:seed": "ts-node prisma/seed.ts",
+    "prisma:seed-icd10": "ts-node prisma/seed-icd10-eye.ts",
     "prisma:studio": "prisma studio"
   },
   "dependencies": {

@@ -103,7 +103,7 @@ export default function ReceptionPage() {
     return {
       roomId: firstRoom?.id || '',
       doctorId: defaultDoc?.id || '',
-      examServiceId: defaultSvc?.id || '',
+      examServiceIds: defaultSvc ? [defaultSvc.id] : ([] as string[]),
       chiefComplaint: '',
       pulse: '',
       temperature: '',
@@ -175,7 +175,12 @@ export default function ReceptionPage() {
             ...prev,
             roomId: prev.roomId || firstRoom.id,
             doctorId: prev.doctorId || defaultDoc?.id || '',
-            examServiceId: prev.examServiceId || defaultSvc?.id || '',
+            examServiceIds:
+              prev.examServiceIds.length > 0
+                ? prev.examServiceIds
+                : defaultSvc
+                  ? [defaultSvc.id]
+                  : [],
           }));
         }
       } catch (err) {
@@ -264,16 +269,47 @@ export default function ReceptionPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [loadQueue, openNewPatientForm]);
 
+  function getDefaultExamServiceIds(roomId: string, services: ServiceItem[] = examServices) {
+    const defaultSvc = services.find((s) => s.defaultRoomId === roomId) || services[0];
+    return defaultSvc ? [defaultSvc.id] : [];
+  }
+
   function handleRoomChange(roomId: string) {
     const defaultDoc = doctors.find((d) => d.defaultRoomId === roomId);
-    const defaultSvc = examServices.find((s) => s.defaultRoomId === roomId) || examServices[0];
+    const defaultIds = getDefaultExamServiceIds(roomId);
     setVisitForm((prev) => ({
       ...prev,
       roomId,
       doctorId: defaultDoc?.id || '',
-      examServiceId: defaultSvc?.id || prev.examServiceId,
+      examServiceIds: prev.examServiceIds.length > 1 ? prev.examServiceIds : defaultIds,
     }));
   }
+
+  function toggleExamService(serviceId: string) {
+    setVisitForm((prev) => {
+      const exists = prev.examServiceIds.includes(serviceId);
+      const nextSet = new Set(prev.examServiceIds);
+      if (exists) nextSet.delete(serviceId);
+      else nextSet.add(serviceId);
+      const ordered = examServices.map((s) => s.id).filter((id) => nextSet.has(id));
+      return { ...prev, examServiceIds: ordered };
+    });
+  }
+
+  function selectAllExamServices() {
+    setVisitForm((prev) => ({
+      ...prev,
+      examServiceIds: examServices.map((s) => s.id),
+    }));
+  }
+
+  const selectedExamTotal = useMemo(
+    () =>
+      examServices
+        .filter((s) => visitForm.examServiceIds.includes(s.id))
+        .reduce((sum, s) => sum + Number(s.unitPrice), 0),
+    [examServices, visitForm.examServiceIds],
+  );
 
   async function handleCreatePatient(e: FormEvent) {
     e.preventDefault();
@@ -322,13 +358,19 @@ export default function ReceptionPage() {
       };
 
       if (autoCreateVisit) {
+        if (examServices.length > 0 && visitForm.examServiceIds.length === 0) {
+          notify('err', 'Vui lòng chọn ít nhất 1 dịch vụ công khám');
+          setSubmittingPatient(false);
+          return;
+        }
         const { data } = await apiClient.post<CreatePatientWithVisitResponse>(
           '/reception/patients/with-visit',
           {
             ...payload,
             roomId: visitForm.roomId || undefined,
             doctorId: visitForm.doctorId || undefined,
-            examServiceId: visitForm.examServiceId || undefined,
+            examServiceIds:
+              visitForm.examServiceIds.length > 0 ? visitForm.examServiceIds : undefined,
             chiefComplaint: visitForm.chiefComplaint.trim() || undefined,
           },
         );
@@ -339,7 +381,11 @@ export default function ReceptionPage() {
         ]);
         setShowNewPatient(false);
         resetPatientForm();
-        setVisitForm((prev) => ({ ...prev, chiefComplaint: '' }));
+        setVisitForm((prev) => ({
+          ...prev,
+          chiefComplaint: '',
+          examServiceIds: getDefaultExamServiceIds(prev.roomId),
+        }));
         notify(
           'ok',
           `Đã tạo ${data.patient.patientCode} (${data.patient.fullName}) • ${data.visit.visitCode} • STT #${String(data.visit.queueNumber).padStart(2, '0')} (${visitStatusLabel(data.visit.status)})`,
@@ -367,6 +413,10 @@ export default function ReceptionPage() {
       notify('err', 'Vui lòng chọn hoặc tạo hồ sơ bệnh nhân trước khi tiếp nhận');
       return;
     }
+    if (examServices.length > 0 && visitForm.examServiceIds.length === 0) {
+      notify('err', 'Vui lòng chọn ít nhất 1 dịch vụ công khám');
+      return;
+    }
 
     const vitalSigns: Record<string, number> = {};
     if (visitForm.pulse) vitalSigns.pulse = Number(visitForm.pulse);
@@ -381,7 +431,8 @@ export default function ReceptionPage() {
         patientId: selectedPatient.id,
         roomId: visitForm.roomId,
         doctorId: visitForm.doctorId || undefined,
-        examServiceId: visitForm.examServiceId || undefined,
+        examServiceIds:
+          visitForm.examServiceIds.length > 0 ? visitForm.examServiceIds : undefined,
         chiefComplaint: visitForm.chiefComplaint.trim() || undefined,
         vitalSigns: Object.keys(vitalSigns).length > 0 ? vitalSigns : undefined,
       });
@@ -392,6 +443,7 @@ export default function ReceptionPage() {
       );
       setVisitForm((prev) => ({
         ...prev,
+        examServiceIds: getDefaultExamServiceIds(prev.roomId),
         chiefComplaint: '',
         pulse: '',
         temperature: '',
@@ -688,7 +740,7 @@ export default function ReceptionPage() {
 
                 {autoCreateVisit && (
                   <div className="mt-2.5 space-y-2 border-t border-[#DCEBF0] pt-2.5">
-                    <div className="grid gap-2 md:grid-cols-3">
+                    <div className="grid gap-2 md:grid-cols-2">
                       <div>
                         <label className="mb-0.5 block text-[11px] font-medium text-slate-600">
                           Phòng khám *
@@ -725,25 +777,69 @@ export default function ReceptionPage() {
                           ))}
                         </select>
                       </div>
-                      <div>
-                        <label className="mb-0.5 block text-[11px] font-medium text-slate-600">
-                          Dịch vụ Công khám
-                        </label>
-                        <select
-                          value={visitForm.examServiceId}
-                          onChange={(e) =>
-                            setVisitForm({ ...visitForm, examServiceId: e.target.value })
-                          }
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                        >
-                          {examServices.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.name} ({Number(s.unitPrice).toLocaleString('vi-VN')}đ)
-                            </option>
-                          ))}
-                        </select>
-                      </div>
                     </div>
+
+                    <div>
+                      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-slate-600">
+                          Dịch vụ Công khám (có thể chọn nhiều dịch vụ cùng lúc) *
+                        </span>
+                        <div className="flex items-center gap-2 text-[11px]">
+                          {examServices.length > 1 &&
+                            visitForm.examServiceIds.length < examServices.length && (
+                              <button
+                                type="button"
+                                onClick={selectAllExamServices}
+                                className="font-semibold text-[#0E7490] hover:underline"
+                              >
+                                {examServices.length === 2
+                                  ? 'Chọn cả 2 dịch vụ'
+                                  : `Chọn tất cả (${examServices.length})`}
+                              </button>
+                            )}
+                          {visitForm.examServiceIds.length > 0 && (
+                            <span className="font-semibold text-[#164E63] tabular-nums">
+                              {visitForm.examServiceIds.length} DV •{' '}
+                              {selectedExamTotal.toLocaleString('vi-VN')}đ
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="grid gap-1.5 sm:grid-cols-2">
+                        {examServices.map((s) => {
+                          const checked = visitForm.examServiceIds.includes(s.id);
+                          return (
+                            <label
+                              key={s.id}
+                              className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition ${
+                                checked
+                                  ? 'border-[#0891B2] bg-[#ECFEFF] text-[#164E63] ring-1 ring-[#0891B2]/20'
+                                  : 'border-slate-300 bg-white text-slate-700 hover:border-[#0891B2]/60'
+                              }`}
+                            >
+                              <span className="flex min-w-0 items-center gap-2">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleExamService(s.id)}
+                                  className="h-3.5 w-3.5 shrink-0 rounded border-[#0E7490] accent-[#0E7490]"
+                                />
+                                <span className="truncate font-medium">{s.name}</span>
+                              </span>
+                              <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums">
+                                {Number(s.unitPrice).toLocaleString('vi-VN')}đ
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                      {examServices.length > 0 && visitForm.examServiceIds.length === 0 && (
+                        <p className="mt-1 text-[11px] font-medium text-amber-700">
+                          Vui lòng chọn ít nhất 1 dịch vụ công khám.
+                        </p>
+                      )}
+                    </div>
+
                     <input
                       value={visitForm.chiefComplaint}
                       onChange={(e) =>
@@ -809,7 +905,7 @@ export default function ReceptionPage() {
                 </div>
               )}
 
-              <div className="grid gap-3 md:grid-cols-3">
+              <div className="grid gap-3 md:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
                     Phòng khám *
@@ -845,23 +941,70 @@ export default function ReceptionPage() {
                     ))}
                   </select>
                 </div>
+              </div>
 
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Dịch vụ Công khám
-                  </label>
-                  <select
-                    value={visitForm.examServiceId}
-                    onChange={(e) => setVisitForm({ ...visitForm, examServiceId: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  >
-                    {examServices.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({Number(s.unitPrice).toLocaleString('vi-VN')}đ)
-                      </option>
-                    ))}
-                  </select>
+              <div>
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-700">
+                    Dịch vụ Công khám *{' '}
+                    <span className="font-normal text-slate-500">
+                      (chọn 1 hoặc nhiều dịch vụ cùng lúc)
+                    </span>
+                  </span>
+                  <div className="flex items-center gap-2.5 text-xs">
+                    {examServices.length > 1 &&
+                      visitForm.examServiceIds.length < examServices.length && (
+                        <button
+                          type="button"
+                          onClick={selectAllExamServices}
+                          className="font-semibold text-[#0E7490] hover:underline"
+                        >
+                          {examServices.length === 2
+                            ? 'Chọn cả 2 dịch vụ'
+                            : `Chọn tất cả (${examServices.length})`}
+                        </button>
+                      )}
+                    {visitForm.examServiceIds.length > 0 && (
+                      <span className="rounded-full border border-[#CBE4EC] bg-[#ECFEFF] px-2.5 py-0.5 font-semibold text-[#164E63] tabular-nums">
+                        {visitForm.examServiceIds.length} DV •{' '}
+                        {selectedExamTotal.toLocaleString('vi-VN')}đ
+                      </span>
+                    )}
+                  </div>
                 </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {examServices.map((s) => {
+                    const checked = visitForm.examServiceIds.includes(s.id);
+                    return (
+                      <label
+                        key={s.id}
+                        className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm transition ${
+                          checked
+                            ? 'border-[#0891B2] bg-[#ECFEFF]/85 text-[#164E63] ring-1 ring-[#0891B2]/20'
+                            : 'border-slate-300 bg-white text-slate-700 hover:border-[#0891B2]/60 hover:bg-[#F7FBFD]'
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleExamService(s.id)}
+                            className="h-4 w-4 shrink-0 rounded border-[#0E7490] accent-[#0E7490]"
+                          />
+                          <span className="truncate font-semibold">{s.name}</span>
+                        </span>
+                        <span className="shrink-0 font-mono text-xs font-bold text-[#0E7490] tabular-nums">
+                          {Number(s.unitPrice).toLocaleString('vi-VN')}đ
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {examServices.length > 0 && visitForm.examServiceIds.length === 0 && (
+                  <p className="mt-1 text-xs font-medium text-amber-700">
+                    Vui lòng chọn ít nhất 1 dịch vụ công khám.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -1057,13 +1200,48 @@ export default function ReceptionPage() {
                         <VisitStatusBadge status={v.status} />
                       </td>
                       <td className="px-3 py-3 text-xs">
-                        {v.isExamPaid ? (
-                          <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> Đã thu phí
-                          </span>
-                        ) : (
-                          <span className="font-semibold text-amber-700">Chưa thu</span>
-                        )}
+                        {(() => {
+                          const examOrders = (v.serviceOrders || []).filter(
+                            (o) => o.service.category === 'EXAMINATION' && o.status !== 'CANCELLED',
+                          );
+                          const paidExamCount = examOrders.filter((o) => o.isPaid).length;
+                          const totalExamFee = examOrders.reduce(
+                            (sum, o) => sum + Number(o.totalPrice),
+                            0,
+                          );
+                          return (
+                            <div className="space-y-1">
+                              {v.isExamPaid ? (
+                                <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> Đã thu phí
+                                </span>
+                              ) : paidExamCount > 0 && paidExamCount < examOrders.length ? (
+                                <span className="font-semibold text-amber-700 tabular-nums">
+                                  Đã thu {paidExamCount}/{examOrders.length}
+                                </span>
+                              ) : (
+                                <span className="font-semibold text-amber-700 tabular-nums">
+                                  Chưa thu
+                                  {totalExamFee > 0
+                                    ? ` (${totalExamFee.toLocaleString('vi-VN')}đ)`
+                                    : ''}
+                                </span>
+                              )}
+                              {examOrders.length > 0 && (
+                                <div className="flex flex-wrap gap-1">
+                                  {examOrders.map((o) => (
+                                    <span
+                                      key={o.id}
+                                      className="inline-flex rounded-md border border-[#DCEBF0] bg-[#F8FCFD] px-1.5 py-0.5 text-[10px] font-medium text-[#164E63]"
+                                    >
+                                      {o.service.name}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="px-3 py-3 text-right">
                         {canModify && (

@@ -65,10 +65,17 @@ export function QuickNewPatientModal({ open, onClose, onCreated }: QuickNewPatie
     guardianRel: 'Cha/Mẹ',
     roomId: '',
     doctorId: '',
-    examServiceId: '',
+    examServiceIds: [] as string[],
   });
 
   const isChild = useMemo(() => calcAgeMonthsClient(form.dob) < 72, [form.dob]);
+  const selectedExamTotal = useMemo(
+    () =>
+      examServices
+        .filter((s) => form.examServiceIds.includes(s.id))
+        .reduce((sum, s) => sum + Number(s.unitPrice), 0),
+    [examServices, form.examServiceIds],
+  );
 
   // Load catalogs & preselect doctor's room/profile on open
   useEffect(() => {
@@ -96,7 +103,12 @@ export function QuickNewPatientModal({ open, onClose, onCreated }: QuickNewPatie
         ...prev,
         roomId: prev.roomId || preferredRoomId,
         doctorId: prev.doctorId || preferredDoctorId,
-        examServiceId: prev.examServiceId || preferredServiceId,
+        examServiceIds:
+          prev.examServiceIds.length > 0
+            ? prev.examServiceIds
+            : preferredServiceId
+              ? [preferredServiceId]
+              : [],
       }));
     };
 
@@ -155,20 +167,46 @@ export function QuickNewPatientModal({ open, onClose, onCreated }: QuickNewPatie
 
   if (!open) return null;
 
+  function getDefaultExamServiceIds(roomId: string) {
+    const defaultSvc = examServices.find((s) => s.defaultRoomId === roomId) || examServices[0];
+    return defaultSvc ? [defaultSvc.id] : [];
+  }
+
   function handleRoomChange(roomId: string) {
     const defaultDoc = doctors.find((d) => d.defaultRoomId === roomId);
-    const defaultSvc = examServices.find((s) => s.defaultRoomId === roomId) || examServices[0];
+    const defaultIds = getDefaultExamServiceIds(roomId);
     setForm((prev) => ({
       ...prev,
       roomId,
       doctorId: defaultDoc?.id || '',
-      examServiceId: defaultSvc?.id || prev.examServiceId,
+      examServiceIds: prev.examServiceIds.length > 1 ? prev.examServiceIds : defaultIds,
+    }));
+  }
+
+  function toggleExamService(serviceId: string) {
+    setForm((prev) => {
+      const nextSet = new Set(prev.examServiceIds);
+      if (nextSet.has(serviceId)) nextSet.delete(serviceId);
+      else nextSet.add(serviceId);
+      const ordered = examServices.map((s) => s.id).filter((id) => nextSet.has(id));
+      return { ...prev, examServiceIds: ordered };
+    });
+  }
+
+  function selectAllExamServices() {
+    setForm((prev) => ({
+      ...prev,
+      examServiceIds: examServices.map((s) => s.id),
     }));
   }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (submitting) return;
+    if (examServices.length > 0 && form.examServiceIds.length === 0) {
+      toast.err('Vui lòng chọn ít nhất 1 dịch vụ công khám');
+      return;
+    }
     setSubmitting(true);
     try {
       const hasGuardian =
@@ -195,7 +233,7 @@ export function QuickNewPatientModal({ open, onClose, onCreated }: QuickNewPatie
             : undefined,
           roomId: form.roomId || undefined,
           doctorId: form.doctorId || undefined,
-          examServiceId: form.examServiceId || undefined,
+          examServiceIds: form.examServiceIds.length > 0 ? form.examServiceIds : undefined,
           chiefComplaint: form.chiefComplaint.trim() || undefined,
         },
       );
@@ -215,6 +253,7 @@ export function QuickNewPatientModal({ open, onClose, onCreated }: QuickNewPatie
         guardianCccd: '',
         guardianPhone: '',
         guardianRel: 'Cha/Mẹ',
+        examServiceIds: getDefaultExamServiceIds(prev.roomId),
       }));
       onCreated(data);
       onClose();
@@ -410,7 +449,7 @@ export function QuickNewPatientModal({ open, onClose, onCreated }: QuickNewPatie
               )}
             </div>
 
-            <div className="grid gap-2 md:grid-cols-3">
+            <div className="grid gap-2 md:grid-cols-2">
               <div>
                 <label className="mb-0.5 block text-[11px] font-medium text-slate-600">
                   Phòng khám
@@ -444,22 +483,65 @@ export function QuickNewPatientModal({ open, onClose, onCreated }: QuickNewPatie
                   ))}
                 </select>
               </div>
-              <div>
-                <label className="mb-0.5 block text-[11px] font-medium text-slate-600">
-                  Dịch vụ Công khám
-                </label>
-                <select
-                  value={form.examServiceId}
-                  onChange={(e) => setForm({ ...form, examServiceId: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                >
-                  {examServices.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({Number(s.unitPrice).toLocaleString('vi-VN')}đ)
-                    </option>
-                  ))}
-                </select>
+            </div>
+
+            <div className="mt-2">
+              <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-slate-600">
+                  Dịch vụ Công khám (có thể chọn nhiều dịch vụ cùng lúc) *
+                </span>
+                <div className="flex items-center gap-2 text-[11px]">
+                  {examServices.length > 1 && form.examServiceIds.length < examServices.length && (
+                    <button
+                      type="button"
+                      onClick={selectAllExamServices}
+                      className="font-semibold text-[#0E7490] hover:underline"
+                    >
+                      {examServices.length === 2
+                        ? 'Chọn cả 2 dịch vụ'
+                        : `Chọn tất cả (${examServices.length})`}
+                    </button>
+                  )}
+                  {form.examServiceIds.length > 0 && (
+                    <span className="font-semibold text-[#164E63] tabular-nums">
+                      {form.examServiceIds.length} DV • {selectedExamTotal.toLocaleString('vi-VN')}đ
+                    </span>
+                  )}
+                </div>
               </div>
+              <div className="grid gap-1.5 sm:grid-cols-2">
+                {examServices.map((s) => {
+                  const checked = form.examServiceIds.includes(s.id);
+                  return (
+                    <label
+                      key={s.id}
+                      className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition ${
+                        checked
+                          ? 'border-[#0891B2] bg-[#ECFEFF] text-[#164E63] ring-1 ring-[#0891B2]/20'
+                          : 'border-slate-300 bg-white text-slate-700 hover:border-[#0891B2]/60'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleExamService(s.id)}
+                          className="h-3.5 w-3.5 shrink-0 rounded border-[#0E7490] accent-[#0E7490]"
+                        />
+                        <span className="truncate font-medium">{s.name}</span>
+                      </span>
+                      <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums">
+                        {Number(s.unitPrice).toLocaleString('vi-VN')}đ
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+              {examServices.length > 0 && form.examServiceIds.length === 0 && (
+                <p className="mt-1 text-[11px] font-medium text-amber-700">
+                  Vui lòng chọn ít nhất 1 dịch vụ công khám.
+                </p>
+              )}
             </div>
 
             <input

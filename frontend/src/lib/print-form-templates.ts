@@ -20,11 +20,13 @@ export interface PrescriptionFormTemplate {
   patientNameLabel: string;
   dobLabel: string;
   weightLabel: string;
+  phoneLabel: string;
   genderLabel: string;
   cccdLabel: string;
   showCccdRow: boolean;
   bhytLabel: string;
   showBhytRow: boolean;
+  showDosageScheduleTimes: boolean;
   addressLabel: string;
   diagnosisLabel: string;
   adviceLabel: string;
@@ -33,6 +35,7 @@ export interface PrescriptionFormTemplate {
   doctorPrefix: string;
   showFooterBox: boolean;
   doctorNoteBoxTitle: string;
+  footerNote: string;
   footerNotes: string;
   footerPhoneLabel: string;
   footerGuardianLabel: string;
@@ -122,12 +125,14 @@ export const DEFAULT_PRINT_FORM_TEMPLATES: ResolvedPrintFormTemplates = {
     patientNameLabel: 'Họ tên BN:',
     dobLabel: 'Ngày sinh:',
     weightLabel: 'Cân nặng:',
+    phoneLabel: 'ĐT:',
     genderLabel: 'Giới tính:',
     cccdLabel:
       'Số định danh cá nhân/số căn cước công dân/số căn cước/số hộ chiếu của người bệnh (nếu có):',
     showCccdRow: true,
     bhytLabel: 'Số BHYT:',
     showBhytRow: true,
+    showDosageScheduleTimes: true,
     addressLabel: 'Địa chỉ:',
     diagnosisLabel: 'Chẩn đoán:',
     adviceLabel: 'Lời dặn:',
@@ -136,6 +141,7 @@ export const DEFAULT_PRINT_FORM_TEMPLATES: ResolvedPrintFormTemplates = {
     doctorPrefix: 'BS',
     showFooterBox: true,
     doctorNoteBoxTitle: 'Chú ý của bác sĩ:',
+    footerNote: '',
     footerNotes: '',
     footerPhoneLabel: '',
     footerGuardianLabel: '',
@@ -211,4 +217,80 @@ export function resolvePrintFormTemplates(
     ophthalmology: mergeSection(DEFAULT_PRINT_FORM_TEMPLATES.ophthalmology, raw?.ophthalmology),
     invoice: mergeSection(DEFAULT_PRINT_FORM_TEMPLATES.invoice, raw?.invoice),
   };
+}
+
+function classifySlotPeriod(time: string): string {
+  const [hh, mm] = time.split(':').map(Number);
+  const mins = (Number.isFinite(hh) ? hh : 8) * 60 + (Number.isFinite(mm) ? mm : 0);
+  if (mins < 11 * 60 + 30) return 'Sáng';
+  if (mins < 13 * 60 + 30) return 'Trưa';
+  if (mins < 17 * 60 + 30) return 'Chiều';
+  return 'Tối';
+}
+
+export function formatPrescriptionUsageForPrint(
+  usageInstruction: string,
+  showDosageScheduleTimes: boolean,
+): string {
+  const trimmed = usageInstruction.trim();
+  if (!trimmed || showDosageScheduleTimes) {
+    return trimmed;
+  }
+
+  const pattern =
+    /(\d+\s*lần\/ngày)\s*,?\s*\(([^()]*\d{1,2}:\d{2}[^()]*)\)(?:\s*[-–]\s*(\d+)\s*ngày)?/gi;
+
+  return trimmed.replace(
+    pattern,
+    (fullMatch, freqPart: string, slotsPart: string, daysPart?: string) => {
+      const rawSlots = slotsPart
+        .split(/\s*-\s*/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      const parsedSlots = rawSlots
+        .map((s) => {
+          const m = s.match(/^(\d{1,2}:\d{2})\s+(.+)$/);
+          if (!m) return null;
+          return { time: m[1], doseText: m[2].trim() };
+        })
+        .filter((s): s is { time: string; doseText: string } => Boolean(s));
+
+      if (parsedSlots.length === 0) {
+        return fullMatch;
+      }
+
+      const uniqueDoses = Array.from(
+        new Set(parsedSlots.map((s) => s.doseText.toLowerCase())),
+      );
+
+      let doseClause = '';
+      if (uniqueDoses.length === 1) {
+        const doseText = parsedSlots[0].doseText;
+        if (!/^1\s+lần$/i.test(doseText)) {
+          doseClause = `, mỗi lần ${doseText}`;
+        }
+      } else {
+        const periodSummary = parsedSlots
+          .map((s) => `${classifySlotPeriod(s.time)} ${s.doseText}`)
+          .join(', ');
+        doseClause = ` (${periodSummary})`;
+      }
+
+      const daysClause = daysPart ? `, trong ${daysPart} ngày` : '';
+      return `${freqPart.trim()}${doseClause}${daysClause}`;
+    },
+  );
+}
+
+export function splitPrescriptionUsagePrefix(usage: string): {
+  prefix: string;
+  rest: string;
+} {
+  const trimmed = usage.trim();
+  const match = trimmed.match(/^([^:,.;\n]{1,40}:)(\s*[\s\S]+)$/);
+  if (match && !/\d:$/.test(match[1]) && !/^ghi\s*chú:/i.test(match[1])) {
+    return { prefix: match[1], rest: match[2] };
+  }
+  return { prefix: '', rest: trimmed };
 }

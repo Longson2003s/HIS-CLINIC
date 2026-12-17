@@ -1,5 +1,5 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
-import { Gender, Prisma, RoomType, VisitStatus } from '@prisma/client';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { Gender, Prisma, RoomType, ServiceCategory, VisitStatus } from '@prisma/client';
 import { ReceptionService } from './reception.service';
 
 describe('ReceptionService - createPatientWithVisit', () => {
@@ -15,6 +15,12 @@ describe('ReceptionService - createPatientWithVisit', () => {
     maxQueueNumber?: number | null;
     actorDefaultRoomId?: string | null;
     roomsExist?: boolean;
+    servicesCatalog?: {
+      id: string;
+      name: string;
+      category: ServiceCategory;
+      unitPrice: Prisma.Decimal;
+    }[];
   }) {
     const room1 = {
       id: 'room-1',
@@ -25,10 +31,19 @@ describe('ReceptionService - createPatientWithVisit', () => {
       isActive: true,
     };
 
-    const examService = {
+    const examService1 = {
       id: 'svc-exam-1',
-      unitPrice: new Prisma.Decimal(150000),
+      name: 'Khám mắt tổng quát',
+      category: ServiceCategory.EXAMINATION,
+      unitPrice: new Prisma.Decimal(300000),
     };
+    const examService2 = {
+      id: 'svc-exam-2',
+      name: 'Khám, tư vấn khúc xạ',
+      category: ServiceCategory.EXAMINATION,
+      unitPrice: new Prisma.Decimal(300000),
+    };
+    const catalog = options?.servicesCatalog ?? [examService1, examService2];
 
     const tx = {
       patient: {
@@ -82,6 +97,14 @@ describe('ReceptionService - createPatientWithVisit', () => {
     const mockPrisma = {
       patient: {
         findFirst: jest.fn().mockResolvedValue(options?.existingCccd ?? null),
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'patient-existing-1',
+          patientCode: 'BN2612120001',
+          fullName: 'Nguyễn Văn A',
+          dob: new Date('1995-05-10'),
+          gender: Gender.MALE,
+          phone: '0909123456',
+        }),
       },
       clinicConfig: {
         findFirst: jest.fn().mockResolvedValue({
@@ -101,8 +124,12 @@ describe('ReceptionService - createPatientWithVisit', () => {
         findFirst: jest.fn().mockResolvedValue({ id: 'doc-1', fullName: 'BS. Nguyễn Thanh Thoại' }),
       },
       service: {
-        findUnique: jest.fn().mockResolvedValue(examService),
-        findFirst: jest.fn().mockResolvedValue(examService),
+        findUnique: jest.fn().mockResolvedValue(examService1),
+        findFirst: jest.fn().mockResolvedValue(examService1),
+        findMany: jest.fn().mockImplementation(async ({ where }) => {
+          const ids: string[] = where?.id?.in ?? [];
+          return catalog.filter((s) => ids.includes(s.id));
+        }),
       },
       $transaction: jest.fn().mockImplementation(async (cb: (client: typeof tx) => unknown) => cb(tx)),
     };
@@ -204,6 +231,102 @@ describe('ReceptionService - createPatientWithVisit', () => {
           phone: '0903334444',
         },
         { id: 'user-1' },
+      ),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('creates two distinct service orders when both consultation and refraction services are selected in createVisit', async () => {
+    const { service, tx } = buildService({ requireExamPayment: true, maxQueueNumber: 3 });
+
+    const visit = await service.createVisit(
+      {
+        patientId: 'patient-existing-1',
+        roomId: 'room-1',
+        examServiceIds: ['svc-exam-1', 'svc-exam-2'],
+        chiefComplaint: 'Khám mắt và đo khúc xạ cắt kính',
+      },
+      'user-1',
+      '127.0.0.1',
+    );
+
+    expect(visit.queueNumber).toBe(4);
+    expect(tx.serviceOrder.create).toHaveBeenCalledTimes(2);
+    const firstOrderData = tx.serviceOrder.create.mock.calls[0][0].data;
+    const secondOrderData = tx.serviceOrder.create.mock.calls[1][0].data;
+
+    expect(firstOrderData.serviceId).toBe('svc-exam-1');
+    expect(secondOrderData.serviceId).toBe('svc-exam-2');
+    expect(firstOrderData.orderCode).toMatch(/-K$/);
+    expect(secondOrderData.orderCode).toMatch(/-K2$/);
+    expect(firstOrderData.orderCode).not.toBe(secondOrderData.orderCode);
+    expect(mockAuditLog.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'VISIT_CREATE',
+        newValues: expect.objectContaining({
+          examServiceIds: ['svc-exam-1', 'svc-exam-2'],
+        }),
+      }),
+    );
+  });
+
+  it('creates two exam orders atomically in createPatientWithVisit when examServiceIds has 2 services', async () => {
+    const { service, tx } = buildService({ requireExamPayment: true, maxQueueNumber: 0 });
+
+    await service.createPatientWithVisit(
+      {
+        fullName: 'Lê Thị D',
+        dob: '1998-08-15',
+        gender: Gender.FEMALE,
+        phone: '0908887777',
+        examServiceIds: ['svc-exam-1', 'svc-exam-2'],
+      },
+      { id: 'user-1' },
+    );
+
+    expect(tx.serviceOrder.create).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects non-EXAMINATION services in examServiceIds', async () => {
+    const { service } = buildService({
+      servicesCatalog: [
+        {
+          id: 'svc-exam-1',
+          name: 'Khám mắt tổng quát',
+          category: ServiceCategory.EXAMINATION,
+          unitPrice: new Prisma.Decimal(300000),
+        },
+        {
+          id: 'svc-cls-1',
+          name: 'Đo nhãn áp',
+          category: ServiceCategory.IMAGING,
+          unitPrice: new Prisma.Decimal(100000),
+        },
+      ],
+    });
+
+    await expect(
+      service.createVisit(
+        {
+          patientId: 'patient-existing-1',
+          roomId: 'room-1',
+          examServiceIds: ['svc-exam-1', 'svc-cls-1'],
+        },
+        'user-1',
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('throws NotFoundException when an examServiceId does not exist or is inactive', async () => {
+    const { service } = buildService();
+
+    await expect(
+      service.createVisit(
+        {
+          patientId: 'patient-existing-1',
+          roomId: 'room-1',
+          examServiceIds: ['svc-exam-1', 'svc-missing'],
+        },
+        'user-1',
       ),
     ).rejects.toThrow(NotFoundException);
   });
